@@ -1062,7 +1062,7 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (b.title < 1) problems.push(`the title has ${b.title}px`);
         if (problems.length) throw new Error(`${where}: ${problems.join("; ")}`);
       };
-      await w.page.evaluate(() => { for (const id of ["groupBtn", "resetBtn", "sbsBtn", "copyTop"]) document.getElementById(id)!.hidden = false; });
+      await w.page.evaluate(() => { for (const id of ["groupBtn", "resetBtn", "copyTop"]) document.getElementById(id)!.hidden = false; });
       await check("at 390 wide", false);
 
       await w.page.setViewportSize({ width: 1100, height: 800 });

@@ -111,9 +111,11 @@
   #canvas { position:absolute; left:0; top:0; transform-origin:0 0; }
   #canvas img { -webkit-user-drag:none; pointer-events:none; }
   #hint { position:absolute; right:16px; bottom:12px; max-width:300px; color:var(--muted); font-size:12px; pointer-events:none; background:rgba(11,13,16,.72); padding:4px 10px; border-radius:12px; }
-  #zoomGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
-  #zoomGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
-  #zoomGroup button:hover:not(:disabled) { background:#202833; }
+  #zoomGroup, #compareGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
+  #zoomGroup button, #compareGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
+  #zoomGroup button:hover:not(:disabled), #compareGroup button:hover:not(:disabled) { background:#202833; }
+  #compareGroup button.active { background:rgba(232,176,74,.12); color:var(--warn); }
+  #compareGroup button:disabled { opacity:.45; cursor:default; }
   #zlabel { align-self:stretch; display:flex; align-items:center; justify-content:center; min-width:42px; text-align:center; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
   #empty { position:absolute; left:calc((100% - var(--dock-right)) / 2); top:38%; transform:translate(-50%, -50%); width:min(560px, calc(100% - var(--dock-right) - 32px)); padding:24px; text-align:center; color:var(--muted); cursor:default; user-select:text; -webkit-user-select:text; }
   #empty h2 { margin:0 0 8px; font-size:22px; line-height:1.3; color:var(--fg); }
@@ -293,7 +295,9 @@
     </form>
     <span id="groupMsg" role="status"></span>
     <button id="resetBtn" hidden title="Forget the positions you dragged and use the automatic layout">Reset layout</button>
-    <button id="sbsBtn" hidden title="Draw each screen as before | after on the map">Before | After</button>
+    <div id="compareGroup" role="group" aria-label="What the map draws" title="After: the current captures. Before: the earlier ones, in the same places. Both: side by side.">
+      <button data-mode="after">After</button><button data-mode="before">Before</button><button data-mode="both">Both</button>
+    </div>
     <button id="edgesBtn" aria-pressed="true" title="Hide or show the connections between screens (E)">Connections</button>
     <button id="changesBtn" title="Every capture of every screen, newest first">Changes</button>
     <button id="copyTop" hidden>Copy annotations</button>
@@ -534,12 +538,13 @@ function updateLegend() {
 // ---------- map ----------
 const aspect = s => s.width && s.height ? s.width / s.height : (DATA.platform === 'web' ? 1.6 : .46);
 const thumbW = s => Math.round(Math.min(480, Math.max(130, THUMB_H * aspect(s))));
-// A screen with a "before" is drawn on the map as a pair, before and after side by side.
+// What the map draws for a screen that has a "before": its current capture (`after`), its earlier one in the same place and size
+// (`before`) or both side by side (`both`, twice as wide). A screen without a "before" always draws its current capture.
 const hasBefore = screens.some(beforeOf);
-let sbs = hasBefore;
-if (store.get('sbs')) sbs = store.get('sbs') === 'on';
+const MODES = ['after', 'before', 'both'];
+let mode = !hasBefore ? 'after' : MODES.includes(store.get('compare')) ? store.get('compare') : 'both';
 const PAIR_GAP = 14;
-const nodeW = s => sbs && beforeOf(s) ? 2 * thumbW(s) + PAIR_GAP : thumbW(s);
+const nodeW = s => mode === 'both' && beforeOf(s) ? 2 * thumbW(s) + PAIR_GAP : thumbW(s);
 const pos = {};
 
 // Positions left by the person dragging; they take precedence over the automatic layout. With `flowmap.py serve` they are saved in
@@ -727,12 +732,12 @@ function drawNodes() {
     img.alt = s.title; img.style.height = THUMB_H + 'px';
     img.dataset.thumb = thumbOf(s); img.dataset.full = s.image;
     let body = img;
-    if (sbs && beforeOf(s)) {
+    if (mode !== 'after' && beforeOf(s)) {
       const before = thumbImg(beforeThumbOf(s));
       before.alt = s.title + ' (before)'; before.style.height = THUMB_H + 'px';
       before.dataset.thumb = beforeThumbOf(s); before.dataset.full = beforeOf(s);
       const half = (cap, im) => { const h = el('span', 'half', null, el('span', 'cap', cap), im); h.dataset.side = cap.toLowerCase(); return h; };
-      body = el('span', 'pair', null, half('Before', before), half('After', img));
+      body = mode === 'both' ? el('span', 'pair', null, half('Before', before), half('After', img)) : half('Before', before);
     }
     const b = el('button', 'node', null, tag, body);
     b.id = NODE_PREFIX + s.id;
@@ -1012,10 +1017,17 @@ function revealFlowOf(id) {
 $('zin').onclick = () => zoomCenter(1.25);
 $('zout').onclick = () => zoomCenter(.8);
 $('zfit').onclick = fit;
-$('sbsBtn').hidden = !hasBefore;
-const syncSbs = () => setToggle('sbsBtn', sbs);
-syncSbs();
-$('sbsBtn').onclick = () => { sbs = !sbs; syncSbs(); store.set('sbs', sbs ? 'on' : 'off'); rebuildMap(); fit(); };
+// The choice keeps the zoom and the position of the view: only "both" changes the layout, and "Fit" is there for that.
+const syncCompare = () => document.querySelectorAll('#compareGroup button').forEach(b => {
+  b.classList.toggle('active', b.dataset.mode === mode);
+  b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  b.disabled = !hasBefore && b.dataset.mode !== 'after';
+  b.title = b.disabled ? 'No screen has a "before" yet: add one with `flowmap.py add --before` or by re-capturing a changed screen' : '';
+});
+syncCompare();
+document.querySelectorAll('#compareGroup button').forEach(b => b.onclick = () => {
+  mode = b.dataset.mode; syncCompare(); store.set('compare', mode); rebuildMap();
+});
 
 // ---------- groups ----------
 const GROUP_PAD = 24, GROUP_HEAD = 80;  // the gap on top leaves room for the flow title and the group label

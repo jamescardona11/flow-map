@@ -99,7 +99,7 @@ If a screen changed so much that its edges no longer hold, recapture the neighbo
 
 ## Compare the current app with a redesign
 
-1. For each screen: `add ... --image <redesign> --before <today's app>`; for a screen already added, `flowmap.py baseline <folder> --id <id> --image <today's app>`. The «before» is kept in `baselines/` and the screen stays `ok`, with no «changed» marks. The app draws both side by side in the map («Before | After» button) and in the detail.
+1. For each screen: `add ... --image <redesign> --before <today's app>`; for a screen already added, `flowmap.py baseline <folder> --id <id> --image <today's app>`. The «before» is kept in `baselines/` and the screen stays `ok`, with no «changed» marks. The app draws the after, the before or both side by side in the map (the «After | Before | Both» control) and in the detail.
 2. Edges come from the design's real navigation (what links to what), they are not invented. Screens without a capture of today's app have no «before»: count them when delivering, they are what is left to capture.
 3. Tell the user to open the folder in the app to annotate, per screen, what they keep and what they want to re-evaluate, and then read their comments with `flowmap.py annotations`.
 
