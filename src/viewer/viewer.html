@@ -48,8 +48,14 @@
   #askState.ok { color:var(--ok); border-color:rgba(111,207,151,.45); }
   #askState.warn { color:var(--warn); border-color:rgba(232,176,74,.5); }
   #askHelpWrap { position:relative; }
-  #askHelpBtn, #dockToggle { width:28px; height:28px; padding:0; }
-  #ask.collapsed .dockPane { display:none; }
+  #askHelpBtn { width:28px; height:28px; padding:0; }
+  /* Idle dock: nothing typed, attached or answered, no screen picked or open and the focus elsewhere. It shrinks to a one-line bar and opens by itself as soon as any of that changes. */
+  body:not(:has(#nav:not([hidden]), .node.picked)) #ask:not(:focus-within):not(:has(#askText:not(:placeholder-shown), #askImages:not([hidden]), #askMsg:not(:empty), #tabChange[aria-selected=false])) {
+    width:min(520px, calc(100vw - var(--dock-right) - 32px)); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.45);
+    & :is(#dockTop, .dockOpts) { display:none; }
+    & .dockPane { padding:6px; }
+    & :is(#askText, #askSend) { height:34px; min-height:0; }
+  }
   #askHelp { position:absolute; bottom:calc(100% + 8px); right:0; width:340px; max-width:calc(100vw - 32px); background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:12px; font-size:12px; color:var(--muted); box-shadow:0 18px 48px rgba(0,0,0,.55); }
   #askHelp ol { margin:0; padding-left:18px; }
   #askHelp pre { margin:8px 0 0; padding:8px 10px; overflow:auto; white-space:pre-wrap; font:11px ui-monospace,Menlo,monospace; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:8px; }
@@ -326,7 +332,6 @@
       <button id="askHelpBtn" class="ghost" type="button" aria-expanded="false" aria-label="How to link a Claude session">?</button>
       <div id="askHelp" hidden></div>
     </div>
-    <button id="dockToggle" class="ghost" type="button" aria-expanded="true" aria-label="Collapse the Claude panel" title="Collapse"></button>
   </div>
 
   <form id="askForm" class="dockPane" role="tabpanel" aria-labelledby="tabChange">
@@ -1710,22 +1715,7 @@ function selectTab(selected) {
     tab.tabIndex = tab === selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = tab !== selected;
   }
-  setDockCollapsed(false);  // choosing a tab, or an answer to show, opens the dock
 }
-// The dock folds down to its row of tabs so it covers less of the map; the button's choice is kept per browser.
-function setDockCollapsed(on) {
-  $('ask').classList.toggle('collapsed', on);
-  const toggle = $('dockToggle');
-  toggle.setAttribute('aria-expanded', String(!on));
-  toggle.setAttribute('aria-label', on ? 'Expand the Claude panel' : 'Collapse the Claude panel');
-  toggle.title = on ? 'Expand' : 'Collapse';
-  toggle.textContent = on ? '▴' : '▾';
-}
-$('dockToggle').onclick = () => {
-  const on = !$('ask').classList.contains('collapsed');
-  setDockCollapsed(on); store.set('dock', on ? 'collapsed' : null);
-};
-setDockCollapsed(store.get('dock') === 'collapsed');
 dockTabs.forEach(tab => { tab.onclick = () => selectTab(tab); });
 // the tabs pattern: arrows move between the tabs (wrapping), Home and End jump to the ends; the selected tab is the only one in the Tab order
 $('dockTabs').addEventListener('keydown', ev => {
