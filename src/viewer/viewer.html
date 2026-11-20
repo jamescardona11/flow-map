@@ -148,20 +148,32 @@
   .node .tag .pill { margin-left:auto; }
   .node img { display:block; background:#000; border-radius:10px; border:2px solid var(--c); object-fit:contain; width:100%; }
   .node:hover img, .node.cur img { filter:brightness(1.15); box-shadow:0 0 0 3px var(--c); }
-  /* A piece of a system (meta.kind = "piece"): the node is a text card, and its diagram shows on request. */
-  .node .piece { display:block; position:relative; border:2px solid var(--c); border-radius:10px; background:var(--panel); overflow:hidden; transition:background .12s; }
-  .node:hover .piece, .node.cur .piece { background:var(--panel2); box-shadow:0 0 0 2px var(--c); }
-  .node .piece .card { display:flex; flex-direction:column; gap:10px; height:100%; padding:16px 18px; white-space:normal; }
-  .node .piece .sub { color:var(--muted); font-size:13px; }
-  .node .piece ul { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:14px; line-height:1.4; color:var(--fg); flex:1; min-height:0; overflow:hidden; }
-  .node .piece .file { font:11px ui-monospace,Menlo,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .node .piece img { display:none; border:0; border-radius:0; height:100%; background:var(--bg); }
-  .node .piece.gfx img { display:block; }
-  .node .piece.gfx .card > :not(.gfxbtn) { display:none; }
-  .node .piece.gfx .card { position:absolute; inset:auto 0 0 auto; height:auto; padding:8px; }
+  /* A piece of a system (meta.kind = "piece"): a compact card. Its type sets --t; the diagram shows on request. */
+  .node .tag.kind span { font-size:10px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
+  .node .piece { --t:var(--line2); display:block; position:relative; box-sizing:border-box; border:1.5px solid var(--t); border-radius:12px; background:var(--panel); transition:background .12s, border-color .12s; }
+  .node:hover .piece, .node.cur .piece { background:var(--panel2); border-color:var(--accent); }
+  .node .piece .card { display:flex; flex-direction:column; gap:3px; padding:14px 16px; white-space:normal; }
+  .node .piece .name { font:600 15px ui-monospace,"SF Mono",Menlo,monospace; color:var(--fg); margin-bottom:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .node .piece .line { font-size:13px; line-height:1.35; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .node .piece.t-database { --t:#3f8f86; border-radius:12px 12px 22px 22px / 12px 12px 14px 14px; border-bottom-width:4px; }
+  .node .piece.t-external { --t:#5b6675; border-style:dashed; background:transparent; }
+  .node .piece.t-actor { --t:#6f7c8c; border-radius:999px; }
+  .node .piece.t-actor .card { padding:14px 26px; }
+  .node .piece.t-diagram { --t:#7a6fd0; border-style:dashed; }
+  .node .piece.t-note { --t:#7d6a2c; background:rgba(232,176,74,.07); }
+  .node .piece.hl { --t:#9d8cff; border-width:2px; background:#1c1a33; box-shadow:0 0 0 4px rgba(157,140,255,.12); }
+  .node:hover .piece.hl, .node.cur .piece.hl { background:#232042; border-color:#b8abff; }
+  .node .piece img { display:none; border:0; border-radius:0 0 10px 10px; width:100%; height:auto !important; background:var(--bg); }
   .node:hover .piece img, .node.cur .piece img { filter:none; box-shadow:none; }
-  .node .gfxbtn { align-self:flex-start; font-size:12px; font-weight:600; color:var(--accent); background:var(--bg); border:1px solid var(--line2); border-radius:999px; padding:4px 12px; cursor:pointer; }
+  .node .piece.gfx { width:680px; z-index:5; box-shadow:0 18px 48px rgba(0,0,0,.6); }
+  .node .piece.gfx img { display:block; }
+  .node .piece.gfx .card { flex-direction:row; align-items:center; gap:12px; }
+  .node .piece.gfx .line { display:none; }
+  .node .piece.gfx .name { margin:0; flex:1; }
+  .node .gfxbtn { align-self:flex-start; margin-top:6px; font-size:11px; font-weight:600; color:var(--accent); background:var(--bg); border:1px solid var(--line2); border-radius:999px; padding:2px 10px; cursor:pointer; }
+  .node .piece.gfx .gfxbtn { margin:0; }
   .node .gfxbtn:hover { border-color:var(--accent); }
+  .node:has(.piece.gfx) { z-index:5; }
   .node.dim { opacity:.18; }
   .node.picked img { outline:3px solid var(--accent); outline-offset:4px; }
   .group { position:absolute; z-index:-1; pointer-events:none; border:2px dashed var(--line2); border-radius:16px; background:rgba(140,196,238,.05); }
@@ -393,7 +405,7 @@
 <div id="flowsPop" class="pop" hidden></div>
 <div id="results" class="pop" hidden></div>
 <div id="changesPop" class="pop" hidden></div>
-<div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
+<div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
 
 <aside id="nav" hidden role="dialog" aria-label="Screen detail">
   <div id="navHead">
@@ -479,7 +491,8 @@
 <script>
 /*__FLOWMAP_DATA__*/
 
-const THUMB_H = 280, TAG_H = 22, GAP_X = 210, ROW_PITCH = THUMB_H + TAG_H + 70, LEFT = 40, BAND_HEAD = 30;
+let THUMB_H = 280, ROW_PITCH = THUMB_H + 22 + 70;  // a map of pieces uses a shorter node, see ARCH
+const TAG_H = 22, GAP_X = 210, LEFT = 40, BAND_HEAD = 30;
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, cls = '', text = null, ...kids) => {
@@ -529,6 +542,11 @@ const thumbImg = src => Object.assign(el('img'), { src, alt: '', loading: 'lazy'
 
 const screens = DATA.screens, byId = Object.fromEntries(screens.map(s => [s.id, s]));
 const flowOf = Object.fromEntries(DATA.flows.map(f => [f.id, f]));
+// A map whose nodes are all pieces of a system (meta.kind = "piece") draws compact cards instead of captures.
+const ARCH = screens.length > 0 && screens.every(s => s.meta?.kind === 'piece');
+const PIECE_W = 250;
+if (ARCH) { THUMB_H = 96; ROW_PITCH = THUMB_H + TAG_H + 78; }
+const NOUN = ARCH ? 'pieces' : 'screens';
 const out = {}, inc = {}, front = {};
 screens.forEach(sc => { out[sc.id] = []; inc[sc.id] = []; front[sc.id] = []; });
 DATA.edges.forEach(e => { out[e.from].push(e); inc[e.to].push(e); });
@@ -550,7 +568,7 @@ const visibleFlows = () => DATA.flows.filter(f => !hidden.has(f.id));
 function updateLegend() {
   const hiddenCount = screens.length - shownScreens().length;
   $('legend').textContent = [
-    `${screens.length} screens${hiddenCount ? ` (${hiddenCount} hidden)` : ''}`,
+    `${screens.length} ${NOUN}${hiddenCount ? ` (${hiddenCount} hidden)` : ''}`,
     `${DATA.frontier.length} unexplored branches`,
     `${screens.filter(s => s.status === 'changed').length} changed`,
   ].join(' · ');
@@ -558,7 +576,7 @@ function updateLegend() {
 
 // ---------- map ----------
 const aspect = s => s.width && s.height ? s.width / s.height : (DATA.platform === 'web' ? 1.6 : .46);
-const thumbW = s => Math.round(Math.min(480, Math.max(130, THUMB_H * aspect(s))));
+const thumbW = s => s.meta?.kind === 'piece' ? PIECE_W : Math.round(Math.min(480, Math.max(130, THUMB_H * aspect(s))));
 // What the map draws for a screen that has a "before": its current capture (`after`), its earlier one in the same place and size
 // (`before`) or both side by side (`both`, twice as wide). A screen without a "before" always draws its current capture.
 const hasBefore = screens.some(beforeOf);
@@ -664,9 +682,22 @@ function label(x, y, text, cls = '', to = null) {
   $('canvas').appendChild(d);
   drawn?.push(d);
 }
-function path(d, { dashed = false, pending = false, to = null } = {}) {
+// How an edge of a map of pieces is drawn, by `edge.kind`; `edge.highlight` marks the path the view is about.
+const EDGE_KINDS = {
+  call:  { stroke: '#8792a0', width: 1.6 },
+  write: { stroke: '#c9d3dc', width: 2.4 },
+  read:  { stroke: '#8792a0', width: 1.6, dash: '2 5' },
+  event: { stroke: '#8792a0', width: 1.6, dash: '7 5' },
+  ref:   { stroke: '#56606c', width: 1.2, dash: '3 5' },
+};
+const edgeLook = e => e?.highlight ? { stroke: '#e0a63a', width: 3, dash: EDGE_KINDS[e.kind]?.dash, marker: 'ahw' } : (ARCH ? EDGE_KINDS[e?.kind] || EDGE_KINDS.call : null);
+function path(d, { dashed = false, pending = false, to = null, look = null } = {}) {
   const attrs = { d, fill: 'none', stroke: pending ? '#e0a63a' : '#c9d3dc', 'marker-end': pending ? 'url(#ahw)' : 'url(#ah)' };
   if (dashed) attrs['stroke-dasharray'] = '5 4';
+  if (look) {
+    attrs.stroke = look.stroke; attrs['stroke-width'] = look.width; attrs['marker-end'] = `url(#${look.marker || 'ahm'})`;
+    if (look.dash) attrs['stroke-dasharray'] = look.dash; else if (!dashed) delete attrs['stroke-dasharray'];
+  }
   const line = svgEl('path', pending ? { ...attrs, class: 'front' } : attrs);
   $('svg').appendChild(line);
   drawn?.push(line);
@@ -690,13 +721,13 @@ function drawEdge(e) {
   if (b.x > a.x) {
     const sx = a.x + aw, sy = a.y + TAG_H + THUMB_H / 2, tx = b.x, ty = b.y + TAG_H + THUMB_H / 2;
     const dx = Math.max(40, (tx - sx) / 2);
-    path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to });
+    path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to, look: edgeLook(e) });
     if (!labelHidden(e)) label((sx + tx) / 2, (sy + ty) / 2, e.action, '', e.to);
   } else {
     // a return or jump back: goes around below the thumbnails
     const sx = a.x + aw / 2, sy = a.y + TAG_H + THUMB_H, tx = b.x + bw / 2, ty = b.y + TAG_H + THUMB_H;
     const yb = Math.max(sy, ty) + 55;
-    path(`M${sx},${sy} C${sx},${yb} ${tx},${yb} ${tx},${ty}`, { dashed: true, to: e.to });
+    path(`M${sx},${sy} C${sx},${yb} ${tx},${yb} ${tx},${ty}`, { dashed: true, to: e.to, look: edgeLook(e) });
     if (!labelHidden(e)) label((sx + tx) / 2, (sy + ty) / 8 + 0.75 * yb, `${e.action} → ${byId[e.to].title}`, '', e.to);  // the return lands far away: the destination goes in the label
   }
 }
@@ -738,19 +769,21 @@ const scheduleEdges = id => {
   if (!edgeFrame) edgeFrame = requestAnimationFrame(() => { edgeFrame = 0; redrawEdgesOf(new Set(movedIds)); movedIds.clear(); });
 };
 
-// A piece shows its summary as text. Its diagram is hidden until the person asks for it; the choice is kept per piece.
+// A piece is a compact card: its name and up to two lines. Its type (meta.type) sets the shape and the colour, and
+// meta.highlight marks the piece the view is about. Its diagram is hidden until the person asks for it; the choice is kept.
+const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note' };
 const gfxShown = new Set((store.get('gfx') || '').split(',').filter(Boolean));
 function pieceBody(s, img) {
-  const m = s.meta;
+  const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service';
   const btn = el('span', 'gfxbtn');
-  const box = el('span', 'piece', null, img,
+  const lines = m.lines || [m.subtitle, ...(m.points || [])].filter(Boolean).slice(0, 2);
+  const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, img,
     el('span', 'card', null,
-      ...(m.subtitle ? [el('span', 'sub', m.subtitle)] : []),
-      el('ul', '', null, ...(m.points || []).map(x => el('li', '', x))),
-      ...(m.file ? [el('span', 'file', m.file)] : []),
+      el('span', 'name', s.title),
+      ...lines.slice(0, 2).map(x => el('span', 'line', x)),
       ...(m.graphic === false ? [] : [btn])));
-  box.style.height = THUMB_H + 'px';
-  const sync = () => { const on = gfxShown.has(s.id); box.classList.toggle('gfx', on); btn.textContent = on ? 'Hide diagram' : (m.button || 'Show diagram'); };
+  box.style.minHeight = THUMB_H + 'px';
+  const sync = () => { const on = gfxShown.has(s.id); box.classList.toggle('gfx', on); btn.textContent = on ? 'Hide' : (m.button || 'Show diagram'); };
   btn.onclick = e => {
     e.stopPropagation();
     gfxShown.has(s.id) ? gfxShown.delete(s.id) : gfxShown.add(s.id);
@@ -769,7 +802,9 @@ function drawNodes() {
   placeZones();
   shownScreens().forEach(s => {
     const p = pos[s.id];
-    const tag = el('div', 'tag', null, el('span', '', s.id), el('b', '', s.title), ...(s.status === 'changed' ? [el('span', 'pill', 'changed')] : []));
+    const tag = s.meta?.kind === 'piece'
+      ? el('div', 'tag kind', null, el('span', '', PIECE_TYPES[s.meta.type] || PIECE_TYPES.service))
+      : el('div', 'tag', null, el('span', '', s.id), el('b', '', s.title), ...(s.status === 'changed' ? [el('span', 'pill', 'changed')] : []));
     tag.title = s.title;
     const img = thumbImg(thumbOf(s));
     img.alt = s.title; img.style.height = THUMB_H + 'px';
