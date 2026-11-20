@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, realpath, writeFile, rm } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
 import { createServer as createSocketServer } from "node:net";
 import { scratchFolderOf } from "../src/scratch-map.ts";
 import { createServer } from "../src/server.ts";
@@ -92,12 +93,20 @@ async function addSecondScreen(w: World) {
   await writeFile(join(w.folder, "map.json"), JSON.stringify(map));
   await new Promise((r) => setTimeout(r, 500));
 }
+const tab = (name: string) => `#ask >> role=tab[name="${name}"]`;
+// the three requests live in a panel above the dock bar, closed until asked for: "Ask Claude" opens it, a tab picks the pane
+const openPanel = async (page: Page, pane?: string) => {
+  if (!(await page.locator("#askPanel").isVisible())) await page.click("#askOpen");
+  if (pane) await page.click(tab(pane));
+};
+// copyShot and exportRoute live in the "⋯" menu of the tools row, closed until asked for
+const openMenu = async (page: Page) => { if (!(await page.locator("#moreMenu").isVisible())) await page.click("#moreBtn"); };
 const sendRun =async (w: World, text: string) => {
+  await openPanel(w.page);
   await w.page.fill("#askText", text);
   if (process.env.LINKED) { await until("worker button", () => w.page.locator("#askWorker").isVisible()); await w.page.click("#askWorker"); }
   else await w.page.click("#askSend");
 };
-const tab = (name: string) => `#ask >> role=tab[name="${name}"]`;
 // "shown" | "hidden" | "missing" for each selector; a checkbox counts as its label, which is the clickable area
 const visibility = (page: Page, selectors: string[]) => page.evaluate((sels: string[]) => Object.fromEntries(sels.map((sel) => {
   const el = document.querySelector(sel);
@@ -129,6 +138,49 @@ async function emptyWorld() {
   const page = await browser.newPage();
   return { base, page, folder, async close() { await browser.close(); await fake.cleanup(); await server.close(); await rm(root, { recursive: true, force: true }); } };
 }
+// A map served next to a fake `claude` that only lists sessions (`agents --json`), with fake sockets and registry files: the
+// real claude and ~/.claude are never touched. Two sessions are in the map's project (one busy), one is in another project and
+// one has no registry entry, so the app cannot reach it.
+async function pickerWorld() {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "fe-picker-")));
+  const repo = join(root, "repo");
+  const folder = join(repo, "maps", "orbit");
+  await mkdir(join(folder, "screens"), { recursive: true });
+  await writeFile(join(folder, "screens", "a1-home.png"), PNG);
+  await writeFile(join(folder, "map.json"), JSON.stringify({
+    version: 1, title: "Picker map", platform: "web", entry: "a1-home", flows: [{ id: "main", title: "Main", color: "#5aa9e6" }],
+    screens: [{ id: "a1-home", title: "a1-home", flow: "main", description: "", image: "screens/a1-home.png", width: 1, height: 1, status: "ok" }], edges: [], frontier: [] }));
+  const sessionsDir = join(root, "sessions");
+  await mkdir(sessionsDir);
+  const sockets: ReturnType<typeof createSocketServer>[] = [];
+  const sleepers: ReturnType<typeof spawn>[] = [];
+  const listed: object[] = [];
+  const now = Date.now();
+  const addSession = async (sessionId: string, name: string, cwd: string, status: string, ageMs: number, reachable = true) => {
+    const sleeper = spawn("sleep", ["600"], { stdio: "ignore" });
+    sleepers.push(sleeper);
+    listed.push({ pid: sleeper.pid, cwd, kind: "interactive", status, sessionId, name, updatedAt: now - ageMs });
+    if (!reachable) return;
+    const socket = join(root, `${sessionId}.sock`);
+    const listener = createSocketServer((connection) => connection.on("data", () => {}));
+    await new Promise<void>((done) => listener.listen(socket, done));
+    sockets.push(listener);
+    await writeFile(join(sessionsDir, `${sleeper.pid}.json`), JSON.stringify({ pid: sleeper.pid, messagingSocketPath: socket }));
+  };
+  await addSession("id-app", "orbit app", repo, "idle", 120_000);
+  await addSession("id-wt", "orbit worktree", join(repo, "maps"), "busy", 12_000);
+  await addSession("id-bill", "billing api", "/home/other/billing-api", "idle", 3_600_000);
+  await addSession("id-notes", "notes", "/home/other/notes", "idle", 3_600_000, false);
+  const claudeBin = join(root, "claude");
+  await writeFile(claudeBin, '#!/bin/sh\ncat "$(dirname "$0")/agents.json"\n', { mode: 0o755 });
+  await writeFile(join(root, "agents.json"), JSON.stringify(listed));
+  const server = await createServer({ port: 0, dataDir: join(root, "data"), claudeBin, sessionsDir, watchDebounceMs: 100 });
+  const base = `http://127.0.0.1:${server.port}`;
+  await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  return { base, page, folder, async close() { await browser.close(); await server.close(); for (const listener of sockets) await new Promise<void>((done) => listener.close(() => done())); sleepers.forEach((sleeper) => sleeper.kill()); await rm(root, { recursive: true, force: true }); } };
+}
 const scenarios: Record<string, () => Promise<string>> = {
   // SP1: a map that was never linked can still ask Claude (the app's own worker)
   async unlinkedCanAsk() {
@@ -136,6 +188,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     try {
       await w.page.goto(w.base + "/");
       await until("ask box visible without a linked session", () => w.page.locator("#ask").isVisible());
+      await openPanel(w.page);
       await w.page.fill("#askText", "Make it blue");
       await w.page.click("#askSend");
       await until("Running…", async () => (await w.page.textContent("#askMsg")) === "Running…");
@@ -196,7 +249,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     try {
       await w.page.goto(w.base + "/");
       await until("ask box", () => w.page.locator("#ask").isVisible());
-      await w.page.click(tab("New screen"));
+      await openPanel(w.page, "New screen");
       await until("capture button visible", () => w.page.locator("#nsCapture").isVisible());
       await w.page.fill("#nsTitle", "Order summary");
       await w.page.fill("#nsDescription", "https://example.test/summary");
@@ -262,6 +315,9 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (Math.abs(d.centre - d.areaCentre) > 24) throw new Error(`the dock is centred at ${d.centre}px, the area ${where} is centred at ${d.areaCentre}px`);
         if (d.windowHeight - d.bottom < 0 || d.windowHeight - d.bottom > 48) throw new Error(`the dock ends ${d.windowHeight - d.bottom}px from the bottom of the window, expected 0 to 48`);
       };
+      if (await w.page.locator("#askPanel").isVisible()) throw new Error("the panel is open before anyone asked for it: the bar must be alone at the bottom");
+      checkDock(await dock(), "of the window");
+      await openPanel(w.page);
       const first = await dock();
       checkDock(first, "of the window");
       if (first.tabs.map((t) => t.name).join("|") !== "Change the map|New screen|Capture now") throw new Error(`tabs are: ${JSON.stringify(first.tabs)}`);
@@ -316,7 +372,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     const live = createSocketServer();
     try {
       await w.page.setViewportSize({ width: 1440, height: 900 });
-      const chip = async () => ({ text: ((await w.page.textContent("#askState")) ?? "").trim(), colour: rgb(await w.page.evaluate(() => getComputedStyle(document.getElementById("askState")!).color)) });
+      const chip = async () => ({ text: ((await w.page.textContent("#askState")) ?? "").trim(), colour: rgb(await w.page.evaluate(() => getComputedStyle(document.querySelector("#askState .dot")!).backgroundColor)) });
       const reloadUntilChip = async (text: string) => { await w.page.reload(); await until(`chip "${text}"`, async () => (await chip()).text === text); return chip(); };
 
       await w.page.goto(w.base + "/");
@@ -325,17 +381,6 @@ const scenarios: Record<string, () => Promise<string>> = {
       const unlinked = await chip();
       if (unlinked.text !== "Runs on its own") throw new Error(`unlinked chip reads "${unlinked.text}"`);
       if (Math.max(...unlinked.colour) - Math.min(...unlinked.colour) > 30) throw new Error(`the unlinked chip is not grey: rgb(${unlinked.colour})`);
-
-      // the "?" button toggles the help as a popover
-      if ((await w.page.textContent("#askHelpBtn"))?.trim() !== "?") throw new Error("the help button does not read \"?\"");
-      if ((await w.page.getAttribute("#askHelpBtn", "aria-label")) !== "How to link a Claude session") throw new Error("the help button has no aria-label \"How to link a Claude session\"");
-      if (await w.page.locator("#askHelp").isVisible()) throw new Error("the help is open before it is asked for");
-      await w.page.click("#askHelpBtn");
-      await until("help open", () => w.page.locator("#askHelp").isVisible());
-      const helpPosition = await w.page.evaluate(() => getComputedStyle(document.getElementById("askHelp")!).position);
-      if (!["fixed", "absolute"].includes(helpPosition)) throw new Error(`the help is position:${helpPosition}, not a popover`);
-      await w.page.click("#askHelpBtn");
-      await until("help closed", async () => !(await w.page.locator("#askHelp").isVisible()));
 
       // a run replaces the dock with the run card, which wraps the approval box and the cancel button
       await sendRun(w, "a long request");
@@ -367,6 +412,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     try {
       await w.page.goto(w.base + "/");
       await until("ask box", () => w.page.locator("#ask").isVisible());
+      await openPanel(w.page);
       const paste = (type: string) => w.page.evaluate(([mime, b64]: [string, string]) => {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         const data = new DataTransfer();
@@ -407,6 +453,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     try {
       await w.page.goto(w.base + "/");
       await until("ask box", () => w.page.locator("#ask").isVisible());
+      await openPanel(w.page);
       await w.page.fill("#askText", "my unsent draft");
       await w.writeMap("Changed by Claude");
       await until("banner", () => w.page.locator("#mapChanged").isVisible(), 8000);
@@ -447,7 +494,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("ask box", () => w.page.locator("#ask").isVisible());
       if (!(await w.page.locator("#rcSend").isDisabled())) throw new Error("Re-capture is enabled with no screen open");
       await w.page.evaluate(() => { location.hash = "#/s/a1-home"; });
-      await until("button names the screen", async () => /a1-home/.test((await w.page.textContent("#rcSend")) ?? ""));
+      await until("button names the screen", async () => /a1-home/.test((await w.page.getAttribute("#rcSend", "aria-label")) ?? ""));  // its visible label is the short "Re-capture"
       if (await w.page.locator("#rcSend").isDisabled()) throw new Error("Re-capture is disabled with a screen open");
       await w.page.click("#toMap");
       await until("disabled again after closing the detail", () => w.page.locator("#rcSend").isDisabled());
@@ -622,7 +669,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("Running…", async () => (await w.page.textContent("#askMsg")) === "Running…");
       await w.page.evaluate(() => { location.hash = "#/s/a1-home"; });
       await until("re-capture enabled", async () => !(await w.page.locator("#rcSend").isDisabled()));
-      await w.page.evaluate(() => (document.getElementById("rcSend") as HTMLButtonElement).click()); // 409: a run is already in progress
+      await w.page.evaluate(() => (document.getElementById("rcSend") as HTMLButtonElement).click()); // opens the note field
+      await w.page.evaluate(() => (document.getElementById("rcGo") as HTMLButtonElement).click()); // 409: a run is already in progress
       await until("busy message", async () => /already in progress/i.test((await w.page.textContent("#askMsg")) ?? ""));
       await w.writeMap("Changed by Claude");
       await until("page reloaded by itself", async () => (await w.page.textContent("body"))!.includes("Changed by Claude"), 8000);
@@ -710,6 +758,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       await new Promise((r) => setTimeout(r, 500));
       const page = await w.browser.newPage();
       await page.goto(w.base + "/#/s/a2-next");
+      await until("menu button", () => page.locator("#moreBtn").isVisible());
+      await openMenu(page);
       await until("export button", () => page.locator("#exportRoute").isVisible());
       await page.click("#exportRoute");
       await until("saved message", async () => /Saved: .*route-a1-home-to-a2-next\.mp4/.test((await page.textContent("#exportMsg")) ?? ""), 60000);
@@ -734,6 +784,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await page.evaluate(() => { location.hash = "#/s/a2-next"; });
       await until("export enabled on another screen", async () => !(await page.locator("#exportRoute").isDisabled()));
       await page.route("**/__flowmap-app/export-route", async (route: Route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue(); });
+      await openMenu(page);
       await page.click("#exportRoute");
       await page.evaluate(() => { location.hash = "#/s/a1-home"; }); // leave the screen while it renders
       await new Promise((r) => setTimeout(r, 400));
@@ -870,6 +921,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.reload();
       await until("label counts the saved comments", async () => (await label()) === "Attach my comments (2)");
 
+      await openPanel(w.page);
       const button = await w.page.evaluate(() => {
         const b = document.getElementById("askAttachBtn"), input = document.getElementById("askFile") as HTMLInputElement | null;
         const box = b?.getBoundingClientRect();
@@ -906,7 +958,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
-  // redesign 2: the drawer is a 400 px column under the bar, with eyebrow section titles and one wrapping row of 32 px actions
+  // redesign 2: the drawer is a 400 px column under the bar, with eyebrow section titles over flat sections and one row of 32 px tools under the capture
   async drawerLayout() {
     const w = await world([{ before: [init] }]);
     try {
@@ -918,8 +970,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.setViewportSize({ width: 1440, height: 900 });
       await w.page.goto(w.base + "/#/s/a2-next");
       await until("drawer open", () => w.page.locator("#nav").isVisible());
-      const actions = ["rcSend", "copyShot", "exportRoute"];
-      await until("the three actions are visible", async () => Object.values(await visibility(w.page, actions.map((id) => "#" + id))).every((v) => v === "shown"));
+      const actions = ["rcSend", "moreBtn"];  // Compare needs an earlier capture and Hotspots an exit with a zone: this screen has neither
+      await until("the tools are visible", async () => Object.values(await visibility(w.page, actions.map((id) => "#" + id))).every((v) => v === "shown"));
       const m = await w.page.evaluate((ids: string[]) => {
         const nav = document.getElementById("nav")!, box = nav.getBoundingClientRect();
         const sections = ["#outRail", 'nav[aria-label="Where you came from"]', "#history", "#annWrap"].map((sel) => {
@@ -927,7 +979,7 @@ const scenarios: Record<string, () => Promise<string>> = {
           const title = h.cloneNode(true) as HTMLElement;
           title.querySelectorAll(".count").forEach((c) => c.remove());
           const style = getComputedStyle(h);
-          return { sel, radius: getComputedStyle(section).borderTopLeftRadius, title: title.textContent!.trim(), transform: style.textTransform, fontSize: parseFloat(style.fontSize), chip: h.querySelector(".count") !== null };
+          return { sel, border: getComputedStyle(section).borderTopWidth, title: title.textContent!.trim(), transform: style.textTransform, fontSize: parseFloat(style.fontSize), chip: h.querySelector(".count") !== null };
         });
         const buttons = ids.map((id) => document.getElementById(id)!);
         return {
@@ -936,8 +988,8 @@ const scenarios: Record<string, () => Promise<string>> = {
           sections,
           heights: buttons.map((b) => b.getBoundingClientRect().height),
           rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size,
-          sameParent: new Set(buttons.map((b) => b.parentElement)).size === 1,
-          parent: { display: getComputedStyle(buttons[0].parentElement!).display, wrap: getComputedStyle(buttons[0].parentElement!).flexWrap },
+          inTools: buttons.every((b) => b.closest("#tools") !== null),
+          tools: { display: getComputedStyle(document.getElementById("tools")!).display, wrap: getComputedStyle(document.getElementById("tools")!).flexWrap },
         };
       }, actions);
       const problems: string[] = [];
@@ -948,14 +1000,105 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (!m.titleInHead) problems.push("#stitle is not inside the head row #navHead");
       const names = ["leads to", "reached from", "history", "comments"];
       m.sections.forEach((s, i) => {
-        if (s.radius !== "12px") problems.push(`${s.sel} has radius ${s.radius}, expected 12px`);
+        if (s.border !== "1px") problems.push(`${s.sel} has a top border of ${s.border}, expected the 1px line of a flat section`);
         if (s.title.toLowerCase() !== names[i] && !s.title.toLowerCase().startsWith(names[i] + " ")) problems.push(`the title of ${s.sel} reads "${s.title}", expected "${names[i]}"`);
         if (s.transform !== "uppercase" || s.fontSize > 12) problems.push(`the title of ${s.sel} is ${s.transform} ${s.fontSize}px, expected an uppercase eyebrow of at most 12px`);
         if (!s.chip) problems.push(`the title of ${s.sel} has no count chip`);
       });
-      if (m.heights.some((h) => Math.abs(h - 32) > 0.5)) problems.push(`the actions are ${m.heights.join("/")}px tall (Re-capture, Copy screenshot, Export route), expected 32 each`);
-      if (m.rows > 2) problems.push(`the actions take ${m.rows} rows, at most 2 allowed`);
-      if (!m.sameParent || m.parent.display !== "flex" || m.parent.wrap !== "wrap") problems.push(`the actions are not one wrapping flex row: same parent ${m.sameParent}, ${m.parent.display}, ${m.parent.wrap}`);
+      if (m.heights.some((h) => Math.abs(h - 32) > 0.5)) problems.push(`the tools are ${m.heights.join("/")}px tall (Re-capture, ⋯), expected 32 each`);
+      if (m.rows !== 1) problems.push(`the tools take ${m.rows} rows at 1440 px, expected 1`);
+      if (!m.inTools || m.tools.display !== "flex" || m.tools.wrap !== "wrap") problems.push(`the tools are not in the wrapping flex row #tools: inside ${m.inTools}, ${m.tools.display}, ${m.tools.wrap}`);
+      if (problems.length) throw new Error(problems.join("; "));
+      return "ok";
+    } finally { await w.close(); }
+  },
+  // simpler drawer: capture, tools, description, exits, comments, history, footer, in that order; the corner switch, the "⋯" menu, the re-capture note and the 2-line description
+  async drawerOrderAndMenu() {
+    const w = await world([{ before: [init] }]);
+    try {
+      const map = JSON.parse(await readFile(join(w.folder, "map.json"), "utf8"));
+      const long = "Send money to a saved contact or a new one. Amount, recipient and note; shows the fee before the person confirms. The fee is shown in the currency of the account the money leaves, with the exchange rate used.";
+      map.screens.push({ ...map.screens[0], id: "a2-next", title: "Next", description: long, html: "screens-src/next.html" });
+      map.screens[0].description = "Short.";
+      map.edges = [{ from: "a1-home", to: "a2-next", action: "tap", at: { x: 0, y: 0, w: 1, h: 1 } }];
+      await mkdir(join(w.folder, "screens-src"), { recursive: true });
+      await writeFile(join(w.folder, "screens-src", "next.html"), "<body>Next</body>");
+      await mkdir(join(w.folder, "history", "a2-next"), { recursive: true });
+      await writeFile(join(w.folder, "history", "a2-next", "20260101T000000Z.png"), PNG);
+      await writeFile(join(w.folder, "map.json"), JSON.stringify(map));
+      await new Promise((r) => setTimeout(r, 500));
+      await w.page.setViewportSize({ width: 1440, height: 900 });
+      await w.page.goto(w.base + "/#/s/a2-next");
+      await until("drawer open with its history", async () => (await w.page.locator("#history").isVisible()) && (await w.page.locator("#annWrap").isVisible()));
+      const problems: string[] = [];
+      const attr = (selector: string, name: string) => w.page.getAttribute(selector, name);
+      const inside = (container: string) => w.page.evaluate((c: string) => document.querySelector(c)!.contains(document.activeElement), container);
+      const onButton = () => w.page.evaluate(() => document.activeElement === document.getElementById("moreBtn"));
+
+      // order of the sections, top to bottom
+      const tops = await w.page.evaluate(() => ["#route", "#shotArea", "#tools", "#sdesc", "#outRail", 'nav[aria-label="Where you came from"]', "#annWrap", "#history", "#drawerMore"].map((sel) => [sel, document.querySelector(sel)!.getBoundingClientRect().top] as [string, number]));
+      tops.forEach(([sel, top], i) => { if (i && top <= tops[i - 1][1]) problems.push(`${sel} (${top}px) is not under ${tops[i - 1][0]} (${tops[i - 1][1]}px)`); });
+
+      // the Capture | HTML switch floats in the top-left corner of the capture, and its selected side is not amber
+      const toggle = await w.page.evaluate(() => {
+        const area = document.getElementById("shotArea")!.getBoundingClientRect(), box = document.getElementById("viewToggle")!.getBoundingClientRect();
+        return { inArea: document.getElementById("shotArea")!.contains(document.getElementById("viewToggle")), dx: box.left - area.left, dy: box.top - area.top, selected: getComputedStyle(document.getElementById("viewCapture")!).backgroundColor };
+      });
+      if (!toggle.inArea || toggle.dx > 16 || toggle.dy > 16) problems.push(`the Capture|HTML switch is not in the top-left corner of the capture: ${JSON.stringify(toggle)}`);
+      if (rgb(toggle.selected).join() !== "29,36,45") problems.push(`the selected side of the switch is ${toggle.selected}, expected the --raise colour rgb(29, 36, 45), not amber`);
+      if ((await attr("#viewCapture", "aria-pressed")) !== "true" || (await attr("#viewHtml", "aria-pressed")) !== "false") problems.push("the switch does not mark Capture as pressed");
+      await w.page.click("#viewHtml");
+      if ((await attr("#viewHtml", "aria-pressed")) !== "true") problems.push("clicking HTML does not press it");
+      await w.page.click("#viewCapture");
+
+      // the "⋯" menu holds Copy screenshot and Export route; Esc, a click outside and Tab close it
+      if ((await attr("#moreBtn", "aria-haspopup")) !== "menu" || (await attr("#moreBtn", "aria-expanded")) !== "false") problems.push("the ⋯ button is not a closed menu button");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("the menu is open at the start");
+      await w.page.click("#moreBtn");
+      if (!(await w.page.locator("#moreMenu").isVisible()) || (await attr("#moreBtn", "aria-expanded")) !== "true") problems.push("clicking ⋯ does not open the menu");
+      if ((await attr("#moreMenu", "role")) !== "menu" || (await attr("#copyShot", "role")) !== "menuitem" || (await attr("#exportRoute", "role")) !== "menuitem") problems.push("the menu does not use the menu and menuitem roles");
+      if (!(await inside("#moreMenu"))) problems.push("opening the menu does not move the focus into it");
+      await w.page.keyboard.press("Escape");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("Esc does not close the menu");
+      if (!(await onButton())) problems.push("after Esc the focus is not on the ⋯ button");
+      if (!(await w.page.locator("#nav").isVisible())) problems.push("Esc closed the drawer instead of only the menu");
+      await w.page.click("#moreBtn");
+      await w.page.click("#stitle");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("a click outside does not close the menu");
+      await w.page.click("#moreBtn");
+      await w.page.keyboard.press("Tab");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("Tab leaves the menu open (a keyboard trap)");
+      await w.page.keyboard.press("Escape");  // nothing is open: the focus is on a drawer control and Esc closes the drawer, as before
+      await until("Esc closes the drawer when no menu is open", async () => !(await w.page.locator("#nav").isVisible()));
+      await w.page.goto(w.base + "/#/s/a2-next");
+      await until("drawer open again", () => w.page.locator("#nav").isVisible());
+
+      // the re-capture note opens from Re-capture and closes with Cancel, back on the button
+      if (await w.page.locator("#recapture").isVisible()) problems.push("the re-capture note is open at the start");
+      await w.page.click("#rcSend");
+      if (!(await w.page.locator("#rcNote").isVisible()) || (await attr("#rcSend", "aria-expanded")) !== "true") problems.push("Re-capture does not open the note");
+      await w.page.click("#rcCancel");
+      if (await w.page.locator("#recapture").isVisible()) problems.push("Cancel does not close the note");
+      if (!(await w.page.evaluate(() => document.activeElement === document.getElementById("rcSend")))) problems.push("after Cancel the focus is not on Re-capture");
+
+      // the description shows two lines and More / Less opens it; a short one has no toggle
+      const clamp = () => w.page.evaluate(() => { const d = document.getElementById("sdesc")!; return d.scrollHeight > d.clientHeight + 1; });
+      if (!(await w.page.locator("#descMore").isVisible()) || !(await clamp())) problems.push("a long description is not clamped with a More button");
+      if ((await attr("#descMore", "aria-expanded")) !== "false") problems.push("More is not aria-expanded=false at the start");
+      await w.page.click("#descMore");
+      if (await clamp() || (await attr("#descMore", "aria-expanded")) !== "true" || (await w.page.textContent("#descMore")) !== "Less") problems.push("More does not open the whole description");
+      await w.page.click("#descMore");
+      if (!(await clamp())) problems.push("Less does not clamp the description again");
+      await w.page.evaluate(() => { location.hash = "#/s/a1-home"; });
+      await until("short description shown", async () => (await w.page.textContent("#sdesc")) === "Short.");
+      if (await w.page.locator("#descMore").isVisible()) problems.push("a short description has a More button");
+
+      // a bottom sheet on a phone does not scroll sideways
+      await w.page.setViewportSize({ width: 390, height: 800 });
+      await w.page.evaluate(() => { location.hash = "#/s/a2-next"; });
+      await until("sheet laid out", () => w.page.locator("#moreBtn").isVisible());
+      const sideways = await w.page.evaluate(() => { const stage = document.getElementById("stage")!; return stage.scrollWidth - stage.clientWidth; });
+      if (sideways > 0) problems.push(`the phone sheet scrolls sideways by ${sideways}px`);
       if (problems.length) throw new Error(problems.join("; "));
       return "ok";
     } finally { await w.close(); }
@@ -973,6 +1116,91 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
+  // story claude#15: the chip opens a picker with the open sessions ranked in two groups; picking one asks for confirmation and links the map; one the app cannot reach shows the command to run inside it
+  async sessionPicker() {
+    const w = await pickerWorld();
+    try {
+      await w.page.setViewportSize({ width: 1440, height: 900 });
+      await w.page.goto(w.base + "/");
+      await until("chip", async () => ((await w.page.textContent("#askState")) ?? "").trim() === "Runs on its own");
+      if (await w.page.locator("#sessionPicker").isVisible()) throw new Error("the picker is open before the chip was pressed");
+      if ((await w.page.getAttribute("#askState", "aria-expanded")) !== "false") throw new Error("the chip does not say the picker is closed");
+
+      const rows = () => w.page.evaluate(() => Array.from(document.querySelectorAll("#pickGroups .pickGroup, #pickGroups .pickRow")).map((n) => n.classList.contains("pickGroup")
+        ? "# " + n.textContent!.trim()
+        : [n.getAttribute("role"), n.querySelector(".pickName")!.textContent, n.querySelector(".pickState")!.textContent!.replace(/\d+ (s|min|h) ago/, "<ago>")].join(" | ")));
+      const wanted = ["# In this project", "radio | orbit worktree | Busy<ago>", "radio | orbit app | Idle<ago>", "# Other projects", "radio | billing api | Idle<ago>", "radio | notes | Not reachablefrom here"];
+      await w.page.click("#askState");
+      await until("the list", async () => (await w.page.locator(".pickRow").count()) === 4);
+      if ((await w.page.getAttribute("#askState", "aria-expanded")) !== "true") throw new Error("the chip does not say the picker is open");
+      if (JSON.stringify(await rows()) !== JSON.stringify(wanted)) throw new Error(`the list is ${JSON.stringify(await rows())}, expected ${JSON.stringify(wanted)}`);
+      if (await w.page.locator("#askPanel").isVisible()) throw new Error("the panel and the picker are open together");
+      const groups = await w.page.evaluate(() => Array.from(document.querySelectorAll("#pickGroups [role=radiogroup]")).map((g) => g.getAttribute("aria-label")));
+      if (groups.join("|") !== "In this project|Other projects") throw new Error(`the radiogroups are ${JSON.stringify(groups)}`);
+
+      // the arrows walk the rows; Esc closes the picker and gives the focus back to the chip
+      await w.page.locator(".pickRow").first().focus();
+      await w.page.keyboard.press("ArrowDown");
+      if ((await w.page.evaluate(() => document.activeElement?.querySelector(".pickName")?.textContent)) !== "orbit app") throw new Error("ArrowDown did not move to the next row");
+      await w.page.keyboard.press("Escape");
+      await until("picker closed by Esc", async () => !(await w.page.locator("#sessionPicker").isVisible()));
+      if ((await w.page.evaluate(() => document.activeElement?.id)) !== "askState") throw new Error("the focus did not return to the chip");
+
+      // the panel opens above the bar and closes the picker; Ask Claude says it is expanded
+      await w.page.click("#askState");
+      await until("the list again", async () => (await w.page.locator(".pickRow").count()) === 4);
+      await w.page.click("#askOpen");
+      if (await w.page.locator("#sessionPicker").isVisible()) throw new Error("the picker stayed open when the panel opened");
+      if ((await w.page.getAttribute("#askOpen", "aria-expanded")) !== "true") throw new Error("Ask Claude does not say the panel is open");
+      await w.page.keyboard.press("Escape");
+      await until("panel closed by Esc", async () => !(await w.page.locator("#askPanel").isVisible()));
+
+      // a session the app cannot reach: the command to run inside it, with the map folder, and a way back
+      await w.page.click("#askState");
+      await until("the list for the unreachable one", async () => (await w.page.locator(".pickRow").count()) === 4);
+      await w.page.click(".pickRow.off");
+      await until("not reachable view", () => w.page.locator("#pickOff").isVisible());
+      const command = (await w.page.textContent("#offCommand")) ?? "";
+      if (command !== `flow-map link ${w.folder}`) throw new Error(`the command is "${command}", expected the map folder ${w.folder}`);
+      if (!(await w.page.textContent("#pickOff"))!.includes("notes")) throw new Error("the not reachable view does not name the session");
+      if (((await w.page.textContent("#pickOff button.pri")) ?? "").trim() !== "Copy command") throw new Error("no Copy command button");
+      await w.page.click("#offBack");
+      await until("back to the list", async () => (await w.page.locator("#pickList").isVisible()) && (await w.page.locator(".pickRow").count()) === 4);
+      if ((await w.page.textContent("#askState"))!.trim() !== "Runs on its own") throw new Error("the map was linked by looking at an unreachable session");
+
+      // a busy session asks for confirmation and says it is working; a refused link keeps the picker and says why
+      await w.page.click(".pickRow >> nth=0");
+      await until("confirm view", () => w.page.locator("#pickConfirm").isVisible());
+      const confirm = (await w.page.textContent("#pickConfirm")) ?? "";
+      if (!confirm.includes("orbit worktree") || !confirm.includes(join(w.folder, "..")) || !/working now/.test(confirm)) throw new Error(`the confirmation reads "${confirm}"`);
+      if (/Replaces the current link/.test(confirm)) throw new Error("it says it replaces a link on a map that has none");
+      await w.page.route("**/__flowmap-app/link-session", (route: Route) => route.abort());
+      await w.page.click("#pickLink");
+      await until("the refusal is said", async () => ((await w.page.textContent("#pickMsg")) ?? "") !== "");
+      if (!(await w.page.locator("#pickConfirm").isVisible()) || (await w.page.locator("#pickLink").isDisabled())) throw new Error("after a failed link the confirmation is gone or its button stays off");
+      await w.page.unroute("**/__flowmap-app/link-session");
+
+      // linking: the body carries the session id only, the chip changes and the map is linked in the app
+      const posted: { body?: unknown } = {};
+      await w.page.route("**/__flowmap-app/link-session", async (route: Route) => { posted.body = JSON.parse(route.request().postData() ?? "null"); await route.continue(); });
+      await w.page.click("#pickLink");
+      await until("chip says linked", async () => ((await w.page.textContent("#askState")) ?? "").trim() === "Session linked");
+      if (JSON.stringify(posted.body) !== JSON.stringify({ sessionId: "id-wt" })) throw new Error(`the link body is ${JSON.stringify(posted.body)}`);
+      if (await w.page.locator("#sessionPicker").isVisible()) throw new Error("the picker stayed open after linking");
+      const status = await (await fetch(w.base + "/__flowmap-app/session")).json() as { linked: boolean; alive: boolean };
+      if (!status.linked || !status.alive) throw new Error(`the app says ${JSON.stringify(status)} after linking`);
+
+      // with a link in place the confirmation says it replaces it; the page never carries the socket
+      await w.page.click("#askState");
+      await until("the list with a link", async () => (await w.page.locator(".pickRow").count()) === 4);
+      await w.page.click(".pickRow >> nth=1");
+      await until("confirm view with a link", () => w.page.locator("#pickConfirm").isVisible());
+      if (!/Replaces the current link/.test((await w.page.textContent("#pickConfirm")) ?? "")) throw new Error("the confirmation does not say it replaces the link");
+      const html = await w.page.evaluate(() => document.documentElement.outerHTML);
+      if (html.includes(".sock")) throw new Error("a socket path reached the page");
+      return "ok";
+    } finally { await w.close(); }
+  },
   // review FE1: the dock tabs follow the tabs pattern; their arrow keys do not drive the open screen behind them
   async tabKeyboard() {
     const w = await world([{ before: [init] }]);
@@ -981,6 +1209,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.setViewportSize({ width: 1440, height: 900 });
       await w.page.goto(w.base + "/#/s/a1-home");
       await until("ask box and drawer", async () => (await w.page.locator("#ask").isVisible()) && (await w.page.locator("#nav").isVisible()));
+      await openPanel(w.page);
       const state = () => w.page.evaluate(() => ({
         selected: Array.from(document.querySelectorAll("#dockTabs [role=tab]")).filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.id).join(),
         tabindex: Array.from(document.querySelectorAll("#dockTabs [role=tab]")).map((t) => `${t.id}=${t.getAttribute("tabindex")}`).join(" "),

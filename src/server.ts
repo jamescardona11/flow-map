@@ -1,6 +1,7 @@
 import { mkdir, readFile, realpath, rm } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
   addAnnotation,
@@ -32,7 +33,8 @@ import { ensureScratchMap, scratchFolderOf } from "./scratch-map.ts";
 import { findRoute } from "./route.ts";
 import { FfmpegMissingError, MAX_ROUTE_SCREENS, renderRouteVideo, type RouteStep, videoSize, zoneOf } from "./route-video.ts";
 import { buildAllowRules, buildNewScreenAllowRules, buildSessionHelp } from "./session-help.ts";
-import { describeLink, readSession, removeLegacyLink } from "./session-link.ts";
+import { describeLink, readSession, removeLegacyLink, writeSession } from "./session-link.ts";
+import { listOpenSessions, SessionListError } from "./session-list.ts";
 import { isSessionAlive, sendToSession, SessionClosedError } from "./session-send.ts";
 import { mapText } from "./skill-command.ts";
 import { createWorker, DEFAULT_WORKER_TIMEOUT_MS } from "./worker.ts";
@@ -217,7 +219,8 @@ async function requestMessage(
  * `dataDir` is where the recent maps are saved; without it they are kept in memory only.
  * `watchDebounceMs` is how long the open map folder must stay quiet before pages are told it changed.
  * `requestWindowMs` is the window in which at most 5 requests (to the linked session or to the worker) are accepted.
- * `claudeBin` is the command the worker runs (default "claude"); `workerTimeoutMs` is how long a worker run may take.
+ * `claudeBin` is the command the worker runs and that lists the open sessions (default "claude"); `workerTimeoutMs` is how long a worker run may take.
+ * `sessionsDir` is where Claude Code keeps one registry file per open session (default `~/.claude/sessions`).
  * `ffmpegBin` is the command that renders route videos (default "ffmpeg").
  * `skillScript` is the app's own copy of the skill's `flowmap.py`, which creates the scratch map (default: `skill/scripts/flowmap.py` of this repo).
  * With a `dataDir`, `/` opens the scratch map `<dataDir>/scratch/untitled` while no map is open.
@@ -228,6 +231,7 @@ export async function createServer(options: {
   watchDebounceMs?: number;
   requestWindowMs?: number;
   claudeBin?: string;
+  sessionsDir?: string;
   workerTimeoutMs?: number;
   ffmpegBin?: string;
   skillScript?: string;
@@ -352,6 +356,51 @@ export async function createServer(options: {
     const link = describeLink(session);
     const answer = session ? { ...link, alive: await isSessionAlive(session.socket) } : link;
     replyJson(response, 200, answer);
+  }
+
+  const LIST_FALLBACK = "Run `flow-map link` inside the session to link the map from there.";
+
+  /** The open sessions the map could be linked to, or null after answering why they cannot be listed. */
+  async function listSessionsOrRefuse(refuse: Refuse, folder: string) {
+    try {
+      return await listOpenSessions({
+        claudeBin: options.claudeBin ?? "claude",
+        sessionsDir: options.sessionsDir ?? join(homedir(), ".claude", "sessions"),
+        mapFolder: folder,
+      });
+    } catch (error) {
+      if (error instanceof SessionListError) return void refuse(502, `${error.message} ${LIST_FALLBACK}`);
+      throw error;
+    }
+  }
+
+  async function answerLinkableSessions(response: http.ServerResponse) {
+    const refuse = jsonRefuser(response);
+    if (!mapFolder) return refuse(404, "no map is open");
+    const sessions = await listSessionsOrRefuse(refuse, mapFolder);
+    if (!sessions) return;
+    // the socket path stays on the server
+    replyJson(response, 200, { sessions: sessions.map(({ socket: _socket, ...visible }) => visible) });
+  }
+
+  /** Links the open map to the session the person chose, replacing its link. The link holds the socket and the session id, never a token. */
+  async function linkChosenSession(request: http.IncomingMessage, response: http.ServerResponse) {
+    const refuse = jsonRefuser(response);
+    if (!isFromAppPage(request)) return refuse(403, "request not allowed");
+    const folder = mapFolder;
+    if (!folder) return refuse(404, "no map is open");
+    if (!options.dataDir) return refuse(409, "This app has nowhere to keep a link.");
+    const body = await readBodyOrRefuse<{ sessionId: unknown }>(request, refuse);
+    if (!body) return;
+    if (typeof body.sessionId !== "string") return refuse(400, "sessionId must be the id of an open session.");
+
+    const sessions = await listSessionsOrRefuse(refuse, folder);
+    if (!sessions) return;
+    const chosen = sessions.find(({ sessionId }) => sessionId === body.sessionId);
+    if (!chosen) return refuse(404, "That session is not open any more.");
+    if (!chosen.socket) return refuse(409, `This session is not reachable from the app. ${LIST_FALLBACK}`);
+    await writeSession(options.dataDir, folder, { socket: chosen.socket, sessionId: chosen.sessionId });
+    replyJson(response, 200, { linked: true });
   }
 
   function answerSessionHelp(response: http.ServerResponse) {
@@ -777,6 +826,7 @@ export async function createServer(options: {
     if (request.method === "POST" && rawPath.startsWith("/__flowmap-app/")) {
       if (request.headers["x-flowmap"] !== "1") return reply(response, 403);
       if (rawPath === "/__flowmap-app/open") return openMap(request, response);
+      if (rawPath === "/__flowmap-app/link-session") return linkChosenSession(request, response);
       if (rawPath === "/__flowmap-app/request") return sendRequest(request, response);
       if (rawPath === "/__flowmap-app/new-screen") return sendNewScreen(request, response);
       if (rawPath === "/__flowmap-app/recapture") return sendRecapture(request, response);
@@ -794,6 +844,7 @@ export async function createServer(options: {
     if (rawPath === "/__flowmap-app/history") return answerVersions(response, url);
     if (rawPath === "/__flowmap-app/changes") return answerChanges(response);
     if (rawPath === "/__flowmap-app/session") return answerSession(response);
+    if (rawPath === "/__flowmap-app/linkable-sessions") return answerLinkableSessions(response);
     if (rawPath === "/__flowmap-app/session-help") return answerSessionHelp(response);
     if (rawPath === `${RUNS_PREFIX}current`) return answerCurrentRun(response);
     if (rawPath.startsWith(RUNS_PREFIX)) return answerRun(response, rawPath);
