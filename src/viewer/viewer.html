@@ -177,6 +177,18 @@
   .flowframe .fhead b { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:#6db8e8; }
   .flowframe .fhead span { flex:1; overflow:hidden; text-overflow:ellipsis; }
   .flowframe .fhead button { font-size:12px; padding:2px 10px; height:auto; }
+  /* a map of pieces keeps a short bar: where you are, the views, search, zoom; the rest is under More */
+  body.arch header { flex-wrap:nowrap; }
+  body.arch #title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:80px; }
+  body.arch .tools { flex-wrap:nowrap; flex:1; justify-content:flex-end; }
+  body.arch #viewSel { margin-right:auto; margin-left:8px; }
+  body.arch #q { width:170px; flex:0 1 170px; }
+  #more { position:relative; }
+  #more > summary { list-style:none; cursor:pointer; height:32px; padding:0 12px; display:flex; align-items:center; border:1px solid var(--line2); border-radius:8px; background:var(--raise); }
+  #more > summary::-webkit-details-marker { display:none; }
+  #more .menu { position:absolute; right:0; top:40px; z-index:40; width:230px; display:flex; flex-direction:column; gap:6px; padding:10px; background:var(--panel); border:1px solid var(--line2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  #more .menu > * { width:100%; justify-content:flex-start; text-align:left; margin:0; }
+  #more .menu #legend { border:0; padding:2px 4px 6px; font-size:12px; color:var(--muted); white-space:normal; }
   /* one view at a time: the board, or one layer of the map as a sheet over it */
   #viewSel { display:inline-flex; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:2px; }
   #viewSel button { border:0; background:none; height:28px; padding:0 10px; border-radius:8px; color:var(--muted); font-size:13px; }
@@ -402,6 +414,7 @@
     <button id="changesBtn" title="Every capture of every screen, newest first">Changes</button>
     <button id="copyTop" hidden>Copy annotations</button>
     <button id="navBtn">Details</button>
+    <details id="more" hidden><summary aria-label="More options">More</summary><div class="menu"></div></details>
   </div>
 </header>
 <div id="mapChanged" role="status" hidden>The map changed. <button id="mapChangedReload" class="pri" type="button">Reload</button></div>
@@ -913,7 +926,7 @@ function pieceBody(s, img) {
   const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, img,
     el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)),
       el('span', 'badges', null,
-        ...(m.drift ? [el('span', 'badge drift', 'ADR ≠ code' + (m.drift > 1 ? ' · ' + m.drift : ''))] : []),
+        ...(m.drift ? [Object.assign(el('span', 'badge drift', 'doc ≠ code' + (m.drift > 1 ? ' · ' + m.drift : '')), { title: 'The design document (ADR) says one thing and the code does another. See the Decisions view.' })] : []),
         ...(m.stale ? [el('span', 'badge stale', 'code changed')] : []),
         ...(m.tags || []).map(t => el('span', 'badge', t))),
       chips), viewer);
@@ -1326,8 +1339,8 @@ const SHEETS = {
   cards: () => { const k = cardMarks(); return ['Cards', `${CARDS.filter(c => k[c.id] === 'ok').length} of ${CARDS.length} known. Review asks the ones you did not know first.`, '',
     CARDS.map(c => item(k[c.id] || '', c.q, k[c.id] ? c.a : 'Not answered yet.', '→ ' + byId[c.piece].title, () => goToPiece(c.piece))),
     ['Start review', () => { setView('explain'); studyStart(); }]]; },
-  decisions: () => ['Decisions', 'What the ADR says against what the code does. Red: they differ.', 'wide',
-    (meta.decisions || []).slice().sort((a, b) => (a.status === 'match') - (b.status === 'match')).map(d => item(d.status, d.title + (d.status === 'drift' ? ' — ADR ≠ code' : ' — match'), `ADR: ${d.adr}  ·  Code: ${d.code}`, '→ ' + d.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(d.nodes[0])))],
+  decisions: () => ['Decisions', 'ADR = the written design decision (docs/adr). Each row compares what that document says with what the code does today. Red: they differ.', 'wide',
+    (meta.decisions || []).slice().sort((a, b) => (a.status === 'match') - (b.status === 'match')).map(d => item(d.status, d.title + (d.status === 'drift' ? ' — the document and the code differ' : ' — the code does what the document says'), `ADR: ${d.adr}  ·  Code: ${d.code}`, '→ ' + d.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(d.nodes[0])))],
   glossary: () => ['Glossary', 'One name for each thing. The detail page of a piece underlines these words.', '',
     (meta.glossary || []).slice().sort((a, b) => a.term.localeCompare(b.term)).map(g => item('', g.term, g.def))],
   changes: () => ['Changes', 'What changed in the map, build by build. Newest first.', 'wide',
@@ -1349,6 +1362,17 @@ function setView(next) {
     sheet.scrollTop = 0;
   }
   if (view === 'tour') tourStart();
+}
+if (ARCH) {  // everything that is not "where am I, what am I looking at" goes under More
+  document.body.classList.add('arch');
+  $('more').hidden = false;
+  $('q').placeholder = 'Search pieces ( / )';
+  $('changesBtn').textContent = 'Capture history';
+  $('navBtn').textContent = 'Open detail panel';
+  $('edgesBtn').textContent = 'Show or hide arrows';
+  $('more').querySelector('.menu').append($('legend'), $('flowsBtn'), $('flowSel'), $('collapseBtn'), $('edgesBtn'), $('resetBtn'), $('changesBtn'), $('navBtn'));
+  addEventListener('click', e => { if (!e.target.closest('#more')) $('more').open = false; });
+  $('more').querySelector('.menu').addEventListener('click', e => { if (e.target.closest('button')) $('more').open = false; });
 }
 if (VIEWS.length > 1) {
   $('viewSel').hidden = false;
