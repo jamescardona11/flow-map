@@ -172,6 +172,11 @@
   .node .piece.gfx .line { display:none; }
   .node .piece.gfx { border-radius:14px; overflow:hidden; }
   .node .piece.t-actor.gfx .card { padding:14px 16px; }
+  .flowframe { position:absolute; box-sizing:border-box; border:1.5px dashed #3d9bd6; border-radius:18px; background:rgba(61,155,214,.05); }
+  .flowframe .fhead { position:absolute; left:18px; top:12px; right:18px; display:flex; align-items:center; gap:10px; font-size:13px; color:var(--muted); white-space:nowrap; }
+  .flowframe .fhead b { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:#6db8e8; }
+  .flowframe .fhead span { flex:1; overflow:hidden; text-overflow:ellipsis; }
+  .flowframe .fhead button { font-size:12px; padding:2px 10px; height:auto; }
   .node .piece .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
   .node .piece .chips:empty { display:none; }
   .node .chip { font-size:11px; font-weight:600; color:var(--accent); background:var(--bg); border:1px solid var(--line2); border-radius:999px; padding:2px 10px; cursor:pointer; white-space:nowrap; }
@@ -444,7 +449,7 @@
 <div id="results" class="pop" hidden></div>
 <div id="changesPop" class="pop" hidden></div>
 <aside id="tour" hidden aria-label="Walkthrough"></aside>
-<div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
+<div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d9bd6"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
 
 <aside id="nav" hidden role="dialog" aria-label="Screen detail">
   <div id="navHead">
@@ -602,7 +607,18 @@ if (meta.blocks?.length) {
   document.querySelector('header').after(b);
 }
 const hidden = new Set(DATA.flows.filter(f => f.hidden).map(f => f.id));
-const shownScreens = () => screens.filter(s => !hidden.has(s.flow));
+// The flow map of one piece: the real screens it lists, drawn as their own band under the view of the piece, with the arrows
+// between them. One is open at a time; the views of explanation stay as they are.
+let openFlow = null;  // { piece, ids: [screen id] }
+const FLOWMAP = { id: '__flowmap', color: '#3d9bd6' };
+const inOpenFlow = id => !!openFlow && openFlow.ids.includes(id);
+const shownScreens = () => screens.filter(s => !hidden.has(s.flow) || inOpenFlow(s.id));
+// every band of the board: one for each visible view and, after the view of its piece, the open flow map
+const bandsOf = () => visibleFlows().flatMap(f => {
+  const ids = screens.filter(s => s.flow === f.id && !inOpenFlow(s.id)).map(s => s.id);
+  const own = [{ flow: f, ids }];
+  return openFlow && byId[openFlow.piece].flow === f.id ? [...own, { flow: FLOWMAP, ids: openFlow.ids }] : own;
+}).filter(b => b.ids.length);
 const visibleFlows = () => DATA.flows.filter(f => !hidden.has(f.id));
 function updateLegend() {
   const hiddenCount = screens.length - shownScreens().length;
@@ -645,8 +661,7 @@ let serverAnswered = false;  // the status answered at least once: server-only c
 const MAX_ROWS = 4, LANES = 3, BIG_MAP = 30;
 function layout() {
   const cw = Math.max(130, ...screens.map(nodeW));
-  const bands = visibleFlows().map(flow => {
-    const ids = screens.filter(s => s.flow === flow.id).map(s => s.id);
+  const bands = bandsOf().map(({ flow, ids }) => {
     const inFlow = new Set(ids), depth = {};
     // a real screen is a taller card than a piece: its view needs more room between rows
     const ROW_PITCH = ids.some(id => byId[id].meta?.type === 'screen') ? PITCH + 150 : PITCH;
@@ -676,7 +691,7 @@ function layout() {
       });
       cols = Math.max(...ids.map(id => depth[id])) + 1;
     }
-    return { local, w: cols * (cw + GAP_X), h: BAND_HEAD + rows * ROW_PITCH + 20 };
+    return { local, w: cols * (cw + GAP_X), h: BAND_HEAD + rows * ROW_PITCH + (flow === FLOWMAP ? 90 : 20) };
   });
   // a large map spreads the flows into lanes, each under the shortest, so it is not a tower; a small one stacks them
   const lanes = Array.from({ length: screens.length > BIG_MAP ? LANES : 1 }, () => ({ top: 20, w: 0, bands: [] }));
@@ -694,7 +709,7 @@ function layout() {
 }
 // The title of a flow sits above its screens: it is placed from where they are, not from where the automatic layout put them.
 function zoneBox(flow) {
-  const own = screens.filter(s => s.flow === flow.id && pos[s.id]).map(s => pos[s.id]);
+  const own = screens.filter(s => s.flow === flow.id && pos[s.id] && !inOpenFlow(s.id)).map(s => pos[s.id]);
   return own.length ? { x: Math.min(...own.map(p => p.x)), y: Math.min(...own.map(p => p.y)) - BAND_HEAD } : null;
 }
 function placeZones() {
@@ -705,6 +720,42 @@ function placeZones() {
     const z = $('zone-' + f.id);
     if (z) { z.style.left = box.x + 'px'; z.style.top = box.y + 'px'; }
   });
+  placeFlowFrame();
+}
+// the frame that says "this part is a flow map": around the open screens, with whose they are and a way to close it
+function flowFrameBox() {
+  const b = openFlow.ids.filter(id => pos[id]).map(id => ({ ...pos[id], w: nodeW(byId[id]) }));
+  const x0 = Math.min(...b.map(p => p.x)) - 26, y0 = Math.min(...b.map(p => p.y)) - 52;
+  return { x: x0, y: y0, w: Math.max(...b.map(p => p.x + p.w)) + 26 - x0, h: Math.max(...b.map(p => p.y)) + TAG_H + 250 - y0 };
+}
+function placeFlowFrame() {
+  const f = $('flowFrame');
+  if (!f || !openFlow) return;
+  const r = flowFrameBox();
+  f.style.cssText = `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px`;
+}
+function drawFlowFrame() {
+  if (!openFlow) return;
+  const close = el('button', '', 'Close flow map');
+  close.onclick = e => { e.stopPropagation(); setOpenFlow(null); };
+  const f = el('div', 'flowframe', null, el('div', 'fhead', null,
+    el('b', '', 'Flow map'), el('span', '', `real screens of ${byId[openFlow.piece].title} · ${openFlow.ids.length} ${openFlow.ids.length === 1 ? 'screen' : 'screens'} · click one for its traffic`), close));
+  f.id = 'flowFrame';
+  $('canvas').prepend(f);
+  placeFlowFrame();
+}
+function drawFlowLink() {  // from the piece down to its flow map
+  if (!openFlow || !pos[openFlow.piece]) return;
+  const a = pos[openFlow.piece], r = flowFrameBox(), sx = a.x + nodeW(byId[openFlow.piece]) / 2, sy = a.y + TAG_H + THUMB_H, tx = Math.max(r.x + 60, Math.min(sx, r.x + r.w - 60)), ty = r.y;
+  path(`M${sx},${sy} C${sx},${(sy + ty) / 2} ${tx},${(sy + ty) / 2} ${tx},${ty}`, { look: { stroke: FLOWMAP.color, width: 2.4, dash: '6 5', marker: 'ahf' } });
+}
+function setOpenFlow(next) {
+  openFlow = next;
+  rebuildMap();
+  if (!openFlow) return;
+  const r = flowFrameBox(), a = pos[openFlow.piece], top = Math.min(a.y, r.y) - 30, h = r.y + r.h + 30 - top, vw = visibleW(), vh = viewEl.clientHeight;
+  const z = clampZ(Math.min(1, (vw - 80) / (r.w + 60), (vh - 60) / h));
+  animateTo(z, (vw - r.w * z) / 2 - r.x * z, 30 - top * z);
 }
 
 // jumps to a screen of the map: centres it and highlights it for a moment (does not open the detail)
@@ -794,6 +845,7 @@ function track(key, draw) {
 function drawEdges() {
   DATA.edges.forEach(e => track(e, () => drawEdge(e)));
   Object.keys(front).forEach(id => track(front[id], () => drawFrontier(id)));
+  if (openFlow) track(FLOWMAP, drawFlowLink);
 }
 function clearEdges() {
   $('canvas').querySelectorAll('.lab').forEach(n => n.remove());
@@ -817,7 +869,7 @@ const scheduleEdges = id => {
 // [{ kind: 'screen' | 'diagram', ref: <id of the screen that holds the image and its detail page> }], one chip per kind.
 // A chip opens its images inside the card; a piece with nothing to show offers to ask for a graphic.
 const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', screen: 'Real screen' };
-const MEDIA_KINDS = { screen: 'Screens', diagram: 'Diagram' };
+const MEDIA_KINDS = { screen: 'Flow map', diagram: 'Diagram' };
 const mediaOpen = new Map();  // piece id -> { kind, i }: the image open in its card
 const mediaOf = s => {
   const own = (s.meta.media || []).filter(x => byId[x.ref] && MEDIA_KINDS[x.kind]);
@@ -840,7 +892,11 @@ function pieceBody(s, img) {
     const open = mediaOpen.get(s.id), list = open ? media.filter(x => x.kind === open.kind) : [];
     box.classList.toggle('gfx', !!open);
     chips.replaceChildren(...Object.keys(MEDIA_KINDS).filter(k => media.some(x => x.kind === k)).map(k => {
-      const n = media.filter(x => x.kind === k).length;
+      const of = media.filter(x => x.kind === k), n = of.length;
+      if (k === 'screen' && of[0].ref !== s.id) {  // its real screens open as a flow map on the board
+        const on = openFlow?.piece === s.id;
+        return chip(`${on ? 'Hide flow map' : 'Flow map'} · ${n} ${n === 1 ? 'screen' : 'screens'}`, on ? 'on' : '', () => setOpenFlow(on ? null : { piece: s.id, ids: of.map(x => x.ref) }));
+      }
       return chip(MEDIA_KINDS[k] + (n > 1 ? ' · ' + n : ''), open?.kind === k ? 'on' : '', () => { open?.kind === k ? mediaOpen.delete(s.id) : mediaOpen.set(s.id, { kind: k, i: 0 }); sync(); });
     }), ...(media.length ? [] : [chip('+ ask for a graphic', 'ask', () => askFor(s))]));
     if (!open) return viewer.replaceChildren();
@@ -866,6 +922,7 @@ function drawNodes() {
     $('canvas').appendChild(z);
   });
   placeZones();
+  drawFlowFrame();
   shownScreens().forEach(s => {
     const p = pos[s.id];
     const tag = s.meta?.kind === 'piece'
@@ -886,7 +943,7 @@ function drawNodes() {
     if (s.meta?.kind === 'piece') body = pieceBody(s, img);
     const b = el('button', 'node', null, tag, body);
     b.id = NODE_PREFIX + s.id;
-    b.style.cssText = `left:${p.x}px;top:${p.y}px;width:${nodeW(s)}px;--c:${flowOf[s.flow].color}`;
+    b.style.cssText = `left:${p.x}px;top:${p.y}px;width:${nodeW(s)}px;--c:${inOpenFlow(s.id) ? FLOWMAP.color : flowOf[s.flow].color}`;
     setPicked(b, selected.has(s.id));
     b.onclick = e => {
       if (canAnnotate && (e.shiftKey || e.ctrlKey || e.metaKey)) return toggleSelected(s.id);
@@ -1128,7 +1185,7 @@ function tourEnd() {
   if (e) track(e, () => drawEdge(e));
 }
 $('collapseBtn').hidden = !ARCH;
-$('collapseBtn').onclick = () => { mediaOpen.clear(); rebuildMap(); };
+$('collapseBtn').onclick = () => { mediaOpen.clear(); setOpenFlow(null); };
 $('tourBtn').hidden = !TOURS.length;
 $('tourBtn').onclick = () => tour ? tourEnd() : tourStart();
 addEventListener('keydown', e => {
@@ -1168,7 +1225,7 @@ function showEmptyMapHelp() {
 
 // called again when flows are hidden or shown
 function rebuildMap(first = false) {
-  $('canvas').querySelectorAll('.zone,.node,.group').forEach(n => n.remove());
+  $('canvas').querySelectorAll('.zone,.node,.group,.flowframe').forEach(n => n.remove());
   clearEdges();
   Object.keys(pos).forEach(k => delete pos[k]);
   $('flowSel').replaceChildren(...visibleFlows().map(f => new Option(f.title, f.id)));
