@@ -136,14 +136,16 @@
   #runApproval { margin:4px 12px 12px; padding:12px; display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--fg); border:1px solid rgba(232,176,74,.55); background:rgba(232,176,74,.07); border-radius:12px; }
   #runApproval label { display:flex; gap:6px; align-items:flex-start; }
   #runApproval .actions { display:flex; gap:8px; }
-  #designContract { font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:var(--panel2); }
-  #designContract summary { cursor:pointer; font-size:13px; }
-  #designBody { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start; margin-top:6px; }
+  #drawerMore { margin-top:12px; padding:0 16px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+  #drawerMore > summary { cursor:pointer; min-height:44px; display:flex; align-items:center; }
+  #designContract { display:flex; flex-direction:column; gap:8px; padding-bottom:14px; margin-bottom:14px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
+  #designBody { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start; }
   #designText { flex:1 1 100%; font:inherit; font-size:13px; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:6px 12px; min-width:0; }
   #designHint { flex-basis:100%; margin:0; }
-  #recapture { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  #rcNote { flex:1 1 240px; min-width:0; font:inherit; font-size:13px; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:0 12px; height:32px; }
-  #nav #rcHint { flex-basis:100%; font-size:12px; }
+  #recapture { margin:8px 16px 0; padding:10px; display:flex; flex-direction:column; gap:8px; background:var(--bg); border:1px solid var(--line2); border-radius:12px; }
+  #rcNote { width:100%; min-width:0; font:inherit; font-size:13px; color:var(--fg); background:var(--panel); border:1px solid var(--line2); border-radius:8px; padding:0 12px; height:32px; }
+  #nav #rcHint { font-size:12px; }
+  #rcActs { display:flex; justify-content:flex-end; gap:8px; }
   #mapChanged { position:fixed; top:calc(var(--bar-h) + 12px); left:50%; transform:translateX(-50%); z-index:19; display:flex; gap:10px; align-items:center; background:var(--panel); border:1px solid rgba(232,176,74,.55); color:var(--warn); border-radius:999px; padding:6px 8px 6px 14px; font-size:13px; box-shadow:0 12px 32px rgba(0,0,0,.5); }
   /* The map is an infinite canvas: nothing scrolls, the world moves with translate + scale. applyView() moves the background dots. */
   #view { flex:1; overflow:hidden; position:relative; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
@@ -221,32 +223,53 @@
   #stitle { margin:0; font-size:16px; line-height:1.3; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #navActions { display:flex; flex-wrap:wrap; gap:8px; }
   #navActions button { flex:none; height:32px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #annWrap, #history { border:1px solid var(--line); border-radius:12px; background:var(--panel2); }
-  #annWrap { margin:0 12px 12px; padding:14px 16px; }
-  #history { padding:12px; display:flex; flex-direction:column; gap:8px; }
   #stage { flex:1; min-height:0; overflow:auto; display:block; padding-bottom:12px; }
-  #shotArea { position:relative; display:flex; align-items:flex-start; justify-content:center; gap:10px; padding:14px 16px 8px; }
-  #shotArea img { max-width:100%; max-height:48vh; object-fit:contain; border-radius:12px; border:1px solid var(--line2); background:#000; box-shadow:0 12px 36px rgba(0,0,0,.5); }
+  /* the capture box: the Capture|HTML switch floats in its top-left corner. The image height is also read by fitHtml(). */
+  #shotArea { position:relative; display:flex; align-items:flex-start; justify-content:center; gap:10px; margin:10px 16px 0; padding:12px; border:1px solid var(--line2); border-radius:12px; background:#0e1217; }
+  #shotArea img { max-width:100%; max-height:206px; object-fit:contain; border-radius:8px; border:1px solid var(--line2); background:#000; }
   #stage.cmp #shotArea img { max-width:calc(50% - 5px); }
-  #viewToggle { padding:12px 16px 0; }
-  #htmlBox { flex:none; overflow:hidden; border-radius:12px; border:1px solid var(--line2); background:#fff; box-shadow:0 12px 36px rgba(0,0,0,.5); }
+  #viewToggle { position:absolute; top:8px; left:8px; z-index:2; display:flex; gap:2px; padding:2px; background:rgba(11,13,16,.85); border:1px solid var(--line2); border-radius:9px; }
+  #viewToggle button { position:relative; height:28px; border:0; background:transparent; color:var(--muted); border-radius:7px; padding:0 10px; font-size:12px; }
+  #viewToggle button::before { content:''; position:absolute; inset:-2px 0; }
+  #viewToggle button:hover:not(:disabled) { background:transparent; color:var(--fg); }
+  #viewToggle button[aria-pressed=true] { background:var(--raise); color:var(--fg); }
+  #htmlBox { flex:none; overflow:hidden; border-radius:8px; border:1px solid var(--line2); background:#fff; }
   #htmlFrame { display:block; border:0; background:#fff; transform-origin:0 0; }
   #annBanner { position:absolute; top:4px; left:50%; transform:translateX(-50%); background:var(--warn); color:#1a1200; padding:4px 12px; border-radius:999px; font-weight:600; font-size:12px; z-index:4; pointer-events:none; white-space:nowrap; }
   #route { display:flex; align-items:center; gap:6px; overflow-x:auto; padding:12px 16px 0; }
-  .sec { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; flex-direction:column; gap:12px; }
-  .sec:last-child { border-bottom:0; }
+  #tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 16px 0; }
+  #tools svg.icon { width:16px; height:16px; }
+  #rcSend { display:inline-flex; align-items:center; gap:6px; }
+  #moreWrap { position:relative; margin-left:auto; }
+  #moreBtn { width:32px; height:32px; padding:0; display:grid; place-items:center; }
+  #moreMenu { position:absolute; right:0; top:calc(100% + 6px); z-index:3; width:min(300px, calc(100vw - 48px)); padding:4px; background:var(--panel); border:1px solid var(--line2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  #moreMenu button { display:flex; width:100%; align-items:center; gap:10px; height:36px; border:0; background:transparent; border-radius:8px; text-align:left; }
+  #moreMenu button:hover:not(:disabled), #moreMenu button:focus-visible { background:var(--raise); }
+  #moreMenu button:focus-visible { outline-offset:-2px; }
+  /* what the buttons above report: empty ones take no room */
+  #notes { padding:0 16px; }
+  #notes > :not(:empty):not([hidden]) { margin-top:8px; }
+  #nav #sdesc { margin:12px 16px 0; font-size:13px; }
+  #nav #sdesc:not(.open) { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  #nav #sdesc:empty { display:none; }
+  #descMore { margin:0 16px; height:32px; padding:0; color:var(--accent); background:transparent; border:0; }
+  #descMore:hover:not(:disabled) { background:transparent; border:0; text-decoration:underline; }
+  #links { margin:8px 16px 0; }
+  .sec { padding:14px 16px; margin-top:12px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+  .sechead { display:flex; align-items:center; gap:8px; }
+  .sechead .spacer { flex:1; }
+  .sechead button { height:28px; }
   #nav p { margin:0; color:var(--muted); font-size:14px; line-height:1.5; }
   h3 { margin:0; font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); font-weight:700; display:flex; align-items:center; gap:8px; }
   .count { background:var(--raise); border:1px solid var(--line2); border-radius:999px; padding:0 8px; font-size:11px; letter-spacing:0; }
   .kicker { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
   .row { display:flex; gap:8px; }
   .row button { flex:1; }
-  .seg button { height:38px; font-weight:600; }
   .wide { width:100%; height:38px; }
   .links { font-size:12px; color:var(--muted); }
   .links a { color:var(--accent); }
   #histStrip { flex-wrap:wrap; }
-  #histStrip button { flex:none; height:28px; padding:0 8px; font-size:12px; }
+  #histStrip button { flex:none; padding:0 10px; font-size:12px; }
   .shotpath { display:block; margin:4px 0; user-select:text; -webkit-user-select:text; word-break:break-all; }
   .change { font-size:12px; background:#2a2110; border:1px solid var(--warn); border-radius:8px; padding:10px 12px; }
   .change code { display:block; font:11px ui-monospace,Menlo,monospace; }
@@ -263,14 +286,15 @@
   #annText { width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line2); border-radius:8px; padding:8px 10px; font:inherit; resize:vertical; min-height:84px; }
   #annMsg { color:var(--accent); }
   #annMsg:empty, #annList:empty { display:none; }
-  .ann { display:flex; gap:12px; align-items:flex-start; background:var(--panel2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  #annList { display:flex; flex-direction:column; gap:6px; }
+  #annList > button { align-self:flex-start; }
+  .ann { display:flex; gap:12px; align-items:flex-start; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
   .ann .num { flex:none; width:24px; height:24px; border-radius:50%; background:var(--warn); color:#1a1200; font-weight:700; font-size:12px; display:grid; place-items:center; }
   .ann .abody { min-width:0; flex:1; }
   .ann p { color:var(--fg); margin:1px 0 6px; font-size:14px; overflow-wrap:anywhere; }
   .acts { display:flex; gap:2px; margin-left:-8px; }
-  details.keys { color:var(--muted); font-size:12px; }
-  details.keys summary { cursor:pointer; padding:2px 0; }
-  .kgrid { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; margin-top:10px; align-items:center; }
+  .acts button { height:32px; }
+  .kgrid { display:grid; grid-template-columns:auto 1fr; gap:6px 12px; align-items:center; font-size:12px; }
   .kgrid kbd { margin:0; justify-self:start; }
 
   .sep { flex:none; color:var(--muted); }
@@ -281,19 +305,18 @@
   .chip.cur { border-color:var(--accent); background:rgba(140,196,238,.12); cursor:default; }
   #outRail.fork { background:rgba(232,176,74,.06); }
   #outRail.fork .rhint { color:var(--warn); }
-  .rail { display:flex; flex-direction:column; gap:10px; padding:14px 16px; margin:0 12px 12px; border:1px solid var(--line); border-radius:12px; background:var(--panel2); }
-  .rhint { margin:-4px 0 4px; font-size:12px; color:var(--muted); }
-  .rlist { display:flex; flex-direction:column; gap:10px; }
+  #nav .rhint { margin:-2px 0 0; font-size:12px; }
+  .rlist { display:flex; flex-direction:column; gap:4px; }
   .rempty { margin:0; color:var(--muted); font-size:13px; padding:8px 4px; }
-  .rcard { display:flex; gap:12px; align-items:center; width:100%; height:auto; text-align:left; padding:8px; border-radius:12px; }
-  .rcard img { width:48px; height:104px; object-fit:contain; background:#000; border-radius:6px; flex:none; }
-  .rcard .a { display:block; font-weight:600; font-size:13.5px; line-height:1.3; }
-  .rcard .a i { font:700 11px ui-monospace,Menlo,monospace; font-style:normal; color:var(--accent-ink); background:var(--warn); border-radius:5px; padding:1px 6px; margin-right:7px; }
-  .rcard .t, .rcard .m { display:block; color:var(--muted); font-size:12px; margin-top:3px; line-height:1.3; }
-  .rcard .m { color:var(--accent); }
+  .rcard { display:flex; gap:10px; align-items:center; width:100%; height:auto; min-height:40px; text-align:left; padding:4px 10px; border-radius:10px; background:var(--bg); border-color:var(--line); }
+  .rcard img { width:18px; height:28px; object-fit:contain; background:#000; border-radius:4px; flex:none; }
+  .rcard .nm { flex:1; min-width:0; font-weight:600; font-size:13px; line-height:1.3; overflow-wrap:anywhere; }
+  .rcard .ac { flex:0 1 45%; min-width:0; text-align:right; color:var(--muted); font-size:12px; line-height:1.3; overflow-wrap:anywhere; }
+  .rcard .ac i { font:700 11px ui-monospace,Menlo,monospace; font-style:normal; color:var(--accent-ink); background:var(--warn); border-radius:5px; padding:1px 6px; margin-right:7px; }
+  .rcard .m { display:block; color:var(--accent); font-size:12px; font-weight:400; margin-top:2px; }
   .rcard.here { border-color:var(--accent); background:rgba(140,196,238,.09); }
   .rcard.taken { border-color:var(--warn); }
-  .rcard.f { border-style:dashed; border-color:var(--warn); color:var(--warn); cursor:default; padding:10px 12px; }
+  .rcard.f { border-style:dashed; border-color:var(--warn); color:var(--warn); cursor:default; padding:6px 10px; }
   @media (max-width:1480px) { #hint { display:none; } }
   @media (max-width:760px) {
     #nav { top:auto; left:8px; right:8px; bottom:8px; width:auto; height:62vh; border:1px solid var(--line2); border-radius:16px; }
@@ -466,49 +489,54 @@
   </div>
   <div id="stage">
     <nav id="route" aria-label="Path so far"></nav>
-    <div class="row seg" id="viewToggle" hidden role="group" aria-label="What the detail shows"><button id="viewCapture">Capture</button><button id="viewHtml">HTML</button></div>
     <div id="shotArea">
+      <div id="viewToggle" hidden role="group" aria-label="What the detail shows"><button id="viewCapture" type="button">Capture</button><button id="viewHtml" type="button">HTML</button></div>
       <div id="annBanner" hidden>Drag to mark an area · click for the whole screen · Esc to stop</div>
       <img id="shotPrev" alt="Before" hidden><img id="shot" alt=""><div id="ann"></div>
       <div id="htmlBox" hidden><iframe id="htmlFrame" sandbox="allow-scripts" title="HTML mock of the screen"></iframe></div>
     </div>
-    <div class="sec">
-      <p id="sdesc"></p>
-      <div class="links" id="links"></div>
-      <div id="navActions">
-        <button id="rcSend" type="button">Re-capture this screen</button>
-        <button id="copyShot">Copy screenshot</button>
-        <button id="exportRoute" hidden>Export route to this screen as video</button>
+    <div id="tools">
+      <button id="rcSend" type="button" aria-expanded="false" aria-controls="recapture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M20 20v-6h-6M5.6 14A7 7 0 0018 16M18.4 10A7 7 0 006 8"/></svg><span>Re-capture</span></button>
+      <button id="cmpBtn" hidden>Compare <kbd>C</kbd></button>
+      <button id="hotBtn" hidden>Hotspots <kbd>H</kbd></button>
+      <div id="moreWrap">
+        <button id="moreBtn" class="ghost" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More actions" title="More actions"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+        <div id="moreMenu" role="menu" aria-label="More actions" hidden>
+          <button id="copyShot" role="menuitem" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg>Copy screenshot</button>
+          <button id="exportRoute" role="menuitem" type="button" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M17 10l4-2v8l-4-2"/></svg>Export route to this screen as video</button>
+        </div>
       </div>
-      <div id="recapture" hidden>
-        <input id="rcNote" type="text" maxlength="500" placeholder="Note for the capture (e.g. the page's address, or which state to show)" aria-label="Note for capturing this screen again">
-        <p id="rcHint">Claude captures the selected screen again in the simulator, the emulator or the browser and updates the map. Mobile maps work best through a linked session, which has the agent-device permissions.</p>
-      </div>
+    </div>
+    <div id="recapture" hidden>
+      <input id="rcNote" type="text" maxlength="500" placeholder="Note (optional): the page’s address, or which state to show" aria-label="Note for capturing this screen again">
+      <p id="rcHint">Claude captures this screen again in the simulator, the emulator or the browser and updates the map.</p>
+      <div id="rcActs"><button id="rcCancel" type="button">Cancel</button><button id="rcGo" class="pri" type="button">Ask Claude to re-capture</button></div>
+    </div>
+    <div id="notes">
       <div id="shotMsg" class="links"></div>
       <div id="exportMsg" class="links" role="status"></div>
       <div id="change" class="change" hidden></div>
-      <div class="row"><button id="hotBtn" hidden>Hotspots <kbd>H</kbd></button><button id="cmpBtn" hidden>Compare <kbd>C</kbd></button></div>
       <div id="cmpNote" class="links"></div>
-      <div id="history" hidden>
-        <h3>History <span class="count" id="histCount">0</span></h3>
-        <div class="row" id="histStrip"></div>
-        <div class="row"><button id="histCmp" hidden>Compare with current</button></div>
-      </div>
       <div id="htmlNote" class="links" hidden></div>
     </div>
-    <nav class="rail" id="outRail" aria-label="Where you can go">
+    <p id="sdesc"></p>
+    <button id="descMore" type="button" aria-expanded="false" aria-controls="sdesc" hidden>More</button>
+    <div class="links" id="links"></div>
+    <nav class="sec" id="outRail" aria-label="Where you can go">
       <h3>Leads to <span class="count" id="outCount">0</span></h3>
       <p class="rhint" id="outHint"></p>
       <div class="rlist" id="outList"></div>
     </nav>
-    <nav class="rail" aria-label="Where you came from">
+    <nav class="sec" aria-label="Where you came from">
       <h3>Reached from <span class="count" id="inCount">0</span></h3>
       <p class="rhint" id="inHint">← goes back</p>
       <div class="rlist" id="inList"></div>
     </nav>
     <div class="sec" id="annWrap" hidden>
-      <h3>Comments <span class="count" id="annCount">0</span></h3>
-      <div class="row seg"><button id="annBtn">✎ Mark area <kbd>A</kbd></button><button id="wholeBtn" title="Annotate the whole screen (W)">▢ Whole screen <kbd>W</kbd></button></div>
+      <div class="sechead">
+        <h3>Comments <span class="count" id="annCount">0</span></h3><span class="spacer"></span>
+        <button id="annBtn">✎ Mark area <kbd>A</kbd></button><button id="wholeBtn" title="Annotate the whole screen (W)" aria-label="Annotate the whole screen (W)">▢ Whole <kbd>W</kbd></button>
+      </div>
       <div id="annForm" hidden>
         <textarea id="annText" rows="3" placeholder="What do you want for this area?"></textarea>
         <div class="row"><button id="annSave" class="pri">Save <kbd>Ctrl+Enter</kbd></button><button id="annCancel">Cancel</button></div>
@@ -518,20 +546,25 @@
       <button id="copyAll" class="pri wide">Copy for Claude</button>
     </div>
     <div id="annHint" class="sec links" hidden>To annotate, open the map with <b>flowmap.py serve &lt;folder&gt;</b>.</div>
-    <div class="sec">
-      <details id="designContract" hidden>
-        <summary>Map settings · Design contract</summary>
+    <div id="history" class="sec" hidden>
+      <h3>History <span class="count" id="histCount">0</span></h3>
+      <div class="row" id="histStrip"></div>
+      <div class="row"><button id="histCmp" hidden>Compare with current</button></div>
+    </div>
+    <details id="drawerMore">
+      <summary>Map settings and shortcuts</summary>
+      <section id="designContract" hidden>
+        <h3>Design contract</h3>
         <div id="designBody">
           <p id="designHint">Describe the colours, typography, spacing and components of this map. New screens follow it instead of copying their neighbours. It is saved as DESIGN.md in the map folder.</p>
           <textarea id="designText" rows="8" placeholder="Colours, typography, spacing, components…" aria-label="Design contract"></textarea>
           <button id="designSave" class="pri" type="button">Save</button>
           <span id="designMsg" role="status"></span>
         </div>
-      </details>
-      <details class="keys"><summary>Keyboard and mouse</summary>
-        <div class="kgrid"><kbd>scroll</kbd><span>pan the map</span><kbd>Ctrl/⌘ + scroll</kbd><span>zoom (pinch on a trackpad)</span><kbd>drag background</kbd><span>move the map</span><kbd>drag a screen</kbd><span>arrange it (saved)</span><kbd>0</kbd><span>fit everything</span><kbd>F</kbd><span>full screen</span><kbd>+ −</kbd><span>zoom</span><kbd>1-9</kbd><span>pick an exit</span><kbd>←</kbd><span>go back</span><kbd>→</kbd><span>first exit</span><kbd>B</kbd><span>back to the last fork</span><kbd>A</kbd><span>mark an area</span><kbd>H</kbd><span>clickable zones</span><kbd>C</kbd><span>before / after</span><kbd>E</kbd><span>show / hide the connections</span><kbd>/</kbd><span>search</span><kbd>Esc</kbd><span>close the details</span></div>
-      </details>
-    </div>
+      </section>
+      <h3>Keyboard and mouse</h3>
+      <div class="kgrid"><kbd>scroll</kbd><span>pan the map</span><kbd>Ctrl/⌘ + scroll</kbd><span>zoom (pinch on a trackpad)</span><kbd>drag background</kbd><span>move the map</span><kbd>drag a screen</kbd><span>arrange it (saved)</span><kbd>0</kbd><span>fit everything</span><kbd>F</kbd><span>full screen</span><kbd>+ −</kbd><span>zoom</span><kbd>1-9</kbd><span>pick an exit</span><kbd>←</kbd><span>go back</span><kbd>→</kbd><span>first exit</span><kbd>B</kbd><span>back to the last fork</span><kbd>A</kbd><span>mark an area</span><kbd>H</kbd><span>clickable zones</span><kbd>C</kbd><span>before / after</span><kbd>E</kbd><span>show / hide the connections</span><kbd>/</kbd><span>search</span><kbd>Esc</kbd><span>close the details</span></div>
+    </details>
   </div>
 </aside>
 
@@ -1208,12 +1241,12 @@ const backTarget = () => trail.length ? trail[trail.length - 1] : inc[cur].find(
 function railCard(edge, dir, key, here) {
   const target = byId[dir === 'out' ? edge.to : edge.from];
   const other = target.flow !== byId[cur].flow ? flowOf[target.flow].title : '';
-  const first = dir === 'out'
-    ? el('span', 'a', null, ...(key < 10 ? [el('i', '', key)] : []), edge.action)
-    : el('span', 'a', target.title);
-  const second = el('span', 't', dir === 'out' ? target.title : `via “${edge.action}”`);
-  const b = el('button', 'rcard' + (here ? ' here' : ''), null, thumbImg(thumbOf(target)),
-    el('span', '', null, first, second, ...(other ? [el('span', 'm', 'in ' + other)] : []), ...(here ? [el('span', 'm', 'you came from here')] : [])));
+  const name = el('span', 'nm', target.title);
+  name.append(...(other ? [el('span', 'm', 'in ' + other)] : []), ...(here ? [el('span', 'm', 'you came from here')] : []));
+  const action = dir === 'out'
+    ? el('span', 'ac', null, ...(key < 10 ? [el('i', '', key)] : []), edge.action)
+    : el('span', 'ac', edge.action);
+  const b = el('button', 'rcard' + (here ? ' here' : ''), null, thumbImg(thumbOf(target)), name, action);
   b.onclick = () => (here && trail.length ? goBack() : go(target.id));
   if (dir === 'out') {
     b.onmouseenter = () => hotByEdge.get(edge)?.classList.add('hl');
@@ -1261,7 +1294,7 @@ function renderRails() {
   $('outCount').textContent = out[cur].length;
   const outs = out[cur].map((e, i) => {
     const c = railCard(e, 'out', i + 1);
-    if (n > 1 && taken.get(cur) === e.to) { c.classList.add('taken'); c.lastChild.append(el('span', 'm', 'you went this way')); }
+    if (n > 1 && taken.get(cur) === e.to) { c.classList.add('taken'); c.querySelector('.nm').append(el('span', 'm', 'you went this way')); }
     return c;
   });
   front[cur].forEach(f => outs.push(Object.assign(el('button', 'rcard f', 'Not explored yet: ' + f.action), { disabled: true })));
@@ -1274,7 +1307,8 @@ let htmlFailed = false;
 /** Scales the mock's iframe, laid out at the screen's own size, to the box the capture would take. */
 function fitHtml(s) {
   const w = s.width > 0 ? s.width : 390, h = s.height > 0 ? s.height : 844;
-  const scale = Math.min(1, ($('shotArea').clientWidth - 32) / w, innerHeight * 0.48 / h);
+  const maxH = parseFloat(getComputedStyle($('shot')).maxHeight);  // the box the capture would take
+  const scale = Math.min(1, ($('shotArea').clientWidth - 24) / w, maxH / h);
   Object.assign($('htmlBox').style, { width: w * scale + 'px', height: h * scale + 'px' });
   Object.assign($('htmlFrame').style, { width: w + 'px', height: h + 'px', transform: `scale(${scale})` });
 }
@@ -1299,8 +1333,6 @@ function renderViewMode() {
   const hasHtml = Boolean(s?.html);
   const shown = hasHtml && htmlOf === cur && !compare && !showingBefore && !annotating;
   $('viewToggle').hidden = !hasHtml;
-  $('viewCapture').classList.toggle('active', !shown);
-  $('viewHtml').classList.toggle('active', shown);
   $('viewCapture').setAttribute('aria-pressed', String(!shown));
   $('viewHtml').setAttribute('aria-pressed', String(shown));
   $('viewHtml').disabled = annotating;
@@ -1344,6 +1376,62 @@ function renderHistory() {
   $('cmpNote').textContent = compareNote();  // names the version once the list has arrived
 }
 
+/** The description shows two lines; "More" appears only when there is more to read. */
+function renderDescription(text) {
+  $('sdesc').textContent = text;
+  setDescriptionOpen(false);
+  fitDescription();
+}
+function setDescriptionOpen(open) {
+  $('sdesc').classList.toggle('open', open);
+  $('descMore').textContent = open ? 'Less' : 'More';
+  $('descMore').setAttribute('aria-expanded', String(open));
+}
+function fitDescription() {
+  const d = $('sdesc');
+  if (!d.classList.contains('open')) $('descMore').hidden = d.scrollHeight <= d.clientHeight + 1;
+}
+$('descMore').onclick = () => setDescriptionOpen(!$('sdesc').classList.contains('open'));
+addEventListener('resize', fitDescription);
+
+/** The "⋯" menu: a menu button with role=menu; Esc and a click outside close it and focus goes back to the button. */
+function setMenu(open) {
+  $('moreMenu').hidden = !open;
+  $('moreBtn').setAttribute('aria-expanded', String(open));
+}
+const menuItems = () => [...$('moreMenu').querySelectorAll('[role=menuitem]:not(:disabled):not([hidden])')];
+$('moreBtn').onclick = () => { setMenu($('moreMenu').hidden); menuItems()[0]?.focus(); };
+$('moreMenu').onkeydown = e => {
+  if (e.key === 'Tab') { setMenu(false); return; }  // focus moves on: the menu is no trap
+  e.stopPropagation();  // the drawer's shortcuts (←, A, C…) do not act while the menu has the focus
+  const items = menuItems(), at = items.indexOf(document.activeElement);
+  if (e.key === 'Escape') { setMenu(false); $('moreBtn').focus(); }
+  else if (e.key === 'ArrowDown') items[(at + 1) % items.length]?.focus();
+  else if (e.key === 'ArrowUp') items[(at - 1 + items.length) % items.length]?.focus();
+  else if (e.key === 'Home') items[0]?.focus();
+  else if (e.key === 'End') items.at(-1)?.focus();
+  else return;
+  e.preventDefault();
+};
+$('moreMenu').onclick = e => { if (e.target.closest('[role=menuitem]')) { setMenu(false); $('moreBtn').focus(); } };
+addEventListener('pointerdown', e => { if (!$('moreMenu').hidden && !$('moreWrap').contains(e.target)) setMenu(false); });
+
+/** The note field and its send button, open for one screen only. A note typed and not sent goes away when it closes. */
+let recaptureFor = null;
+function setRecapture(open) {
+  $('recapture').hidden = !open;
+  $('rcSend').setAttribute('aria-expanded', String(open));
+  recaptureFor = open ? cur : null;
+  if (!open) $('rcNote').value = '';
+}
+$('rcSend').onclick = () => {
+  const open = $('recapture').hidden;
+  setRecapture(open);
+  if (open) $('rcNote').focus();
+};
+$('rcCancel').onclick = () => { setRecapture(false); $('rcSend').focus(); };
+$('rcNote').onkeydown = e => { if (e.key === 'Escape') $('rcCancel').click(); };
+
 function render() {
   const s = byId[cur], flow = flowOf[s.flow];
   if (histScreen !== cur) { histScreen = cur; histVersions = []; histPick = null; loadHistory(cur); }
@@ -1363,7 +1451,7 @@ function render() {
   $('kicker').textContent = `${flow.title} · ${s.id}`;
   $('kdot').style.background = flow.color;
   $('stitle').textContent = s.title;
-  $('sdesc').textContent = s.description || '';
+  renderDescription(s.description || '');
   const links = $('links'); links.replaceChildren(el('a', '', 'Original'));
   links.firstChild.href = main; links.firstChild.target = '_blank';
   if (s.meta?.evidence) { const a = Object.assign(el('a', '', 'Screen text'), { href: s.meta.evidence, target: '_blank' }); links.append(' · ', a); }
@@ -1384,7 +1472,8 @@ function render() {
   $('shotMsg').replaceChildren();
   $('exportMsg').replaceChildren(...(exporting && cur === exportTarget ? [EXPORT_PROGRESS] : []));  // the progress belongs to the screen the export was started for
   renderHistory();
-  $('recapture').hidden = !cur;
+  setMenu(false);
+  if (recaptureFor !== cur) setRecapture(false);
   updateTargetControls();
   history.replaceState(null, '', '#/s/' + cur);
   cancelForm(); placeOverlay(); refreshAnn();
@@ -1409,6 +1498,7 @@ function openNav(id, fresh, side = 'after') {
 }
 function closeNav() {
   if (histPick) { histPick = null; compare = showingBefore = false; }
+  setMenu(false); setRecapture(false);
   $('nav').hidden = true; history.replaceState(null, '', location.pathname);  // the screen stays marked on the map
   updateTargetControls();
 }
@@ -1416,8 +1506,11 @@ function closeNav() {
 // the controls that act on "the open screen" name it, and wait while no screen is open
 function updateTargetControls() {
   const open = Boolean(cur) && !$('nav').hidden;
-  $('rcSend').disabled = !open;
-  $('rcSend').textContent = open ? `Re-capture “${byId[cur].title}”` : 'Re-capture this screen';
+  $('rcSend').disabled = $('rcGo').disabled = !open;
+  const target = open ? `Re-capture “${byId[cur].title}”` : 'Re-capture this screen';
+  $('rcSend').setAttribute('aria-label', target);
+  $('rcSend').title = target;
+  $('rcGo').title = open ? `Ask Claude to re-capture “${byId[cur].title}”` : '';
   $('nsFrom').disabled = !open;
   if (!open) $('nsFrom').checked = false;
   updateExportButton();
@@ -1438,6 +1531,8 @@ $('dockMark').onclick = () => setAnnotating(!annotating);
 function updateExportButton() {
   $('exportRoute').hidden = !serverAnswered;
   $('exportRoute').disabled = exporting || cur === DATA.entry;
+  $('moreBtn').hidden = $('copyShot').hidden && $('exportRoute').hidden;
+  if ($('moreBtn').hidden) setMenu(false);
 }
 $('back').onclick = goBack;
 $('toMap').onclick = closeNav;
@@ -1858,7 +1953,7 @@ async function showAskBox() {
       : sessionAlive ? 'Requests go to the Claude Code session linked to this map' : 'The linked session is not open any more: pick another one, or run with a new Claude';
     $('askState').className = !session.linked ? '' : sessionAlive ? 'ok' : 'warn';
     $('askWorker').hidden = !session.linked || sessionAlive;
-    $('designContract').hidden = false;
+    if ($('designContract').hidden) { $('designContract').hidden = false; if ($('drawerMore').open) loadDesign(); }
   } catch (e) { /* without a server there is no one to ask */ }
 }
 setInterval(() => { if (!document.hidden) showAskBox(); }, 10000);
@@ -2265,10 +2360,11 @@ $('nsCapture').onclick = () => sendFrom($('nsCapture'), 'capture', {
 // the "Capture now" tab: no description to write, only the title and where the app is (the note)
 $('capSend').onclick = () => sendFrom($('capSend'), 'capture', { title: $('capTitle').value, note: $('capNote').value || undefined }, [$('capTitle'), $('capNote')]);
 // a capture is asked again like a new screen: to the linked session, or to the app's own Claude when the session is not found
-$('rcSend').onclick = async () => {
-  $('rcSend').disabled = true;
-  await sendToClaude('recapture', { screen: cur, note: $('rcNote').value || undefined, via: viaOwnClaude() }, { clear: clearIfUnchanged($('rcNote')) });
+$('rcGo').onclick = async () => {
+  $('rcGo').disabled = true;
+  const following = await sendToClaude('recapture', { screen: cur, note: $('rcNote').value || undefined, via: viaOwnClaude() }, { clear: clearIfUnchanged($('rcNote')) });
   updateTargetControls();
+  if (following || $('rcNote').value === '') { setRecapture(false); $('rcSend').focus(); }  // a note that stayed (the request failed) stays in view
 };
 showAskBox();
 followRunInProgress();
@@ -2276,15 +2372,15 @@ followRunInProgress();
 // the design contract (DESIGN.md of the map folder): loaded when its section opens, saved with the button
 let designEdited = false;  // the contract was typed in since it was loaded or saved
 $('designText').addEventListener('input', () => { designEdited = true; });
-$('designContract').ontoggle = async () => {
-  if (!$('designContract').open) return;
+async function loadDesign() {
   try {
     const r = await fetch('/__flowmap-app/design');
     const body = await r.json().catch(() => ({}));
     if (r.ok) { $('designText').value = body.text; designEdited = false; $('designMsg').textContent = ''; }
     else $('designMsg').textContent = body.error || 'Could not load the contract.';
   } catch (e) { $('designMsg').textContent = 'Could not reach the app.'; }
-};
+}
+$('drawerMore').ontoggle = () => { if ($('drawerMore').open && !$('designContract').hidden) loadDesign(); };
 $('designSave').onclick = async () => {
   $('designSave').disabled = true;
   try {

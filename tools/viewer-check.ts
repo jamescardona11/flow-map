@@ -99,6 +99,8 @@ const openPanel = async (page: Page, pane?: string) => {
   if (!(await page.locator("#askPanel").isVisible())) await page.click("#askOpen");
   if (pane) await page.click(tab(pane));
 };
+// copyShot and exportRoute live in the "⋯" menu of the tools row, closed until asked for
+const openMenu = async (page: Page) => { if (!(await page.locator("#moreMenu").isVisible())) await page.click("#moreBtn"); };
 const sendRun =async (w: World, text: string) => {
   await openPanel(w.page);
   await w.page.fill("#askText", text);
@@ -492,7 +494,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("ask box", () => w.page.locator("#ask").isVisible());
       if (!(await w.page.locator("#rcSend").isDisabled())) throw new Error("Re-capture is enabled with no screen open");
       await w.page.evaluate(() => { location.hash = "#/s/a1-home"; });
-      await until("button names the screen", async () => /a1-home/.test((await w.page.textContent("#rcSend")) ?? ""));
+      await until("button names the screen", async () => /a1-home/.test((await w.page.getAttribute("#rcSend", "aria-label")) ?? ""));  // its visible label is the short "Re-capture"
       if (await w.page.locator("#rcSend").isDisabled()) throw new Error("Re-capture is disabled with a screen open");
       await w.page.click("#toMap");
       await until("disabled again after closing the detail", () => w.page.locator("#rcSend").isDisabled());
@@ -667,7 +669,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("Running…", async () => (await w.page.textContent("#askMsg")) === "Running…");
       await w.page.evaluate(() => { location.hash = "#/s/a1-home"; });
       await until("re-capture enabled", async () => !(await w.page.locator("#rcSend").isDisabled()));
-      await w.page.evaluate(() => (document.getElementById("rcSend") as HTMLButtonElement).click()); // 409: a run is already in progress
+      await w.page.evaluate(() => (document.getElementById("rcSend") as HTMLButtonElement).click()); // opens the note field
+      await w.page.evaluate(() => (document.getElementById("rcGo") as HTMLButtonElement).click()); // 409: a run is already in progress
       await until("busy message", async () => /already in progress/i.test((await w.page.textContent("#askMsg")) ?? ""));
       await w.writeMap("Changed by Claude");
       await until("page reloaded by itself", async () => (await w.page.textContent("body"))!.includes("Changed by Claude"), 8000);
@@ -755,6 +758,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       await new Promise((r) => setTimeout(r, 500));
       const page = await w.browser.newPage();
       await page.goto(w.base + "/#/s/a2-next");
+      await until("menu button", () => page.locator("#moreBtn").isVisible());
+      await openMenu(page);
       await until("export button", () => page.locator("#exportRoute").isVisible());
       await page.click("#exportRoute");
       await until("saved message", async () => /Saved: .*route-a1-home-to-a2-next\.mp4/.test((await page.textContent("#exportMsg")) ?? ""), 60000);
@@ -779,6 +784,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await page.evaluate(() => { location.hash = "#/s/a2-next"; });
       await until("export enabled on another screen", async () => !(await page.locator("#exportRoute").isDisabled()));
       await page.route("**/__flowmap-app/export-route", async (route: Route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue(); });
+      await openMenu(page);
       await page.click("#exportRoute");
       await page.evaluate(() => { location.hash = "#/s/a1-home"; }); // leave the screen while it renders
       await new Promise((r) => setTimeout(r, 400));
@@ -952,7 +958,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
-  // redesign 2: the drawer is a 400 px column under the bar, with eyebrow section titles and one wrapping row of 32 px actions
+  // redesign 2: the drawer is a 400 px column under the bar, with eyebrow section titles over flat sections and one row of 32 px tools under the capture
   async drawerLayout() {
     const w = await world([{ before: [init] }]);
     try {
@@ -964,8 +970,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.setViewportSize({ width: 1440, height: 900 });
       await w.page.goto(w.base + "/#/s/a2-next");
       await until("drawer open", () => w.page.locator("#nav").isVisible());
-      const actions = ["rcSend", "copyShot", "exportRoute"];
-      await until("the three actions are visible", async () => Object.values(await visibility(w.page, actions.map((id) => "#" + id))).every((v) => v === "shown"));
+      const actions = ["rcSend", "moreBtn"];  // Compare needs an earlier capture and Hotspots an exit with a zone: this screen has neither
+      await until("the tools are visible", async () => Object.values(await visibility(w.page, actions.map((id) => "#" + id))).every((v) => v === "shown"));
       const m = await w.page.evaluate((ids: string[]) => {
         const nav = document.getElementById("nav")!, box = nav.getBoundingClientRect();
         const sections = ["#outRail", 'nav[aria-label="Where you came from"]', "#history", "#annWrap"].map((sel) => {
@@ -973,7 +979,7 @@ const scenarios: Record<string, () => Promise<string>> = {
           const title = h.cloneNode(true) as HTMLElement;
           title.querySelectorAll(".count").forEach((c) => c.remove());
           const style = getComputedStyle(h);
-          return { sel, radius: getComputedStyle(section).borderTopLeftRadius, title: title.textContent!.trim(), transform: style.textTransform, fontSize: parseFloat(style.fontSize), chip: h.querySelector(".count") !== null };
+          return { sel, border: getComputedStyle(section).borderTopWidth, title: title.textContent!.trim(), transform: style.textTransform, fontSize: parseFloat(style.fontSize), chip: h.querySelector(".count") !== null };
         });
         const buttons = ids.map((id) => document.getElementById(id)!);
         return {
@@ -982,8 +988,8 @@ const scenarios: Record<string, () => Promise<string>> = {
           sections,
           heights: buttons.map((b) => b.getBoundingClientRect().height),
           rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size,
-          sameParent: new Set(buttons.map((b) => b.parentElement)).size === 1,
-          parent: { display: getComputedStyle(buttons[0].parentElement!).display, wrap: getComputedStyle(buttons[0].parentElement!).flexWrap },
+          inTools: buttons.every((b) => b.closest("#tools") !== null),
+          tools: { display: getComputedStyle(document.getElementById("tools")!).display, wrap: getComputedStyle(document.getElementById("tools")!).flexWrap },
         };
       }, actions);
       const problems: string[] = [];
@@ -994,14 +1000,105 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (!m.titleInHead) problems.push("#stitle is not inside the head row #navHead");
       const names = ["leads to", "reached from", "history", "comments"];
       m.sections.forEach((s, i) => {
-        if (s.radius !== "12px") problems.push(`${s.sel} has radius ${s.radius}, expected 12px`);
+        if (s.border !== "1px") problems.push(`${s.sel} has a top border of ${s.border}, expected the 1px line of a flat section`);
         if (s.title.toLowerCase() !== names[i] && !s.title.toLowerCase().startsWith(names[i] + " ")) problems.push(`the title of ${s.sel} reads "${s.title}", expected "${names[i]}"`);
         if (s.transform !== "uppercase" || s.fontSize > 12) problems.push(`the title of ${s.sel} is ${s.transform} ${s.fontSize}px, expected an uppercase eyebrow of at most 12px`);
         if (!s.chip) problems.push(`the title of ${s.sel} has no count chip`);
       });
-      if (m.heights.some((h) => Math.abs(h - 32) > 0.5)) problems.push(`the actions are ${m.heights.join("/")}px tall (Re-capture, Copy screenshot, Export route), expected 32 each`);
-      if (m.rows > 2) problems.push(`the actions take ${m.rows} rows, at most 2 allowed`);
-      if (!m.sameParent || m.parent.display !== "flex" || m.parent.wrap !== "wrap") problems.push(`the actions are not one wrapping flex row: same parent ${m.sameParent}, ${m.parent.display}, ${m.parent.wrap}`);
+      if (m.heights.some((h) => Math.abs(h - 32) > 0.5)) problems.push(`the tools are ${m.heights.join("/")}px tall (Re-capture, ⋯), expected 32 each`);
+      if (m.rows !== 1) problems.push(`the tools take ${m.rows} rows at 1440 px, expected 1`);
+      if (!m.inTools || m.tools.display !== "flex" || m.tools.wrap !== "wrap") problems.push(`the tools are not in the wrapping flex row #tools: inside ${m.inTools}, ${m.tools.display}, ${m.tools.wrap}`);
+      if (problems.length) throw new Error(problems.join("; "));
+      return "ok";
+    } finally { await w.close(); }
+  },
+  // simpler drawer: capture, tools, description, exits, comments, history, footer, in that order; the corner switch, the "⋯" menu, the re-capture note and the 2-line description
+  async drawerOrderAndMenu() {
+    const w = await world([{ before: [init] }]);
+    try {
+      const map = JSON.parse(await readFile(join(w.folder, "map.json"), "utf8"));
+      const long = "Send money to a saved contact or a new one. Amount, recipient and note; shows the fee before the person confirms. The fee is shown in the currency of the account the money leaves, with the exchange rate used.";
+      map.screens.push({ ...map.screens[0], id: "a2-next", title: "Next", description: long, html: "screens-src/next.html" });
+      map.screens[0].description = "Short.";
+      map.edges = [{ from: "a1-home", to: "a2-next", action: "tap", at: { x: 0, y: 0, w: 1, h: 1 } }];
+      await mkdir(join(w.folder, "screens-src"), { recursive: true });
+      await writeFile(join(w.folder, "screens-src", "next.html"), "<body>Next</body>");
+      await mkdir(join(w.folder, "history", "a2-next"), { recursive: true });
+      await writeFile(join(w.folder, "history", "a2-next", "20260101T000000Z.png"), PNG);
+      await writeFile(join(w.folder, "map.json"), JSON.stringify(map));
+      await new Promise((r) => setTimeout(r, 500));
+      await w.page.setViewportSize({ width: 1440, height: 900 });
+      await w.page.goto(w.base + "/#/s/a2-next");
+      await until("drawer open with its history", async () => (await w.page.locator("#history").isVisible()) && (await w.page.locator("#annWrap").isVisible()));
+      const problems: string[] = [];
+      const attr = (selector: string, name: string) => w.page.getAttribute(selector, name);
+      const inside = (container: string) => w.page.evaluate((c: string) => document.querySelector(c)!.contains(document.activeElement), container);
+      const onButton = () => w.page.evaluate(() => document.activeElement === document.getElementById("moreBtn"));
+
+      // order of the sections, top to bottom
+      const tops = await w.page.evaluate(() => ["#route", "#shotArea", "#tools", "#sdesc", "#outRail", 'nav[aria-label="Where you came from"]', "#annWrap", "#history", "#drawerMore"].map((sel) => [sel, document.querySelector(sel)!.getBoundingClientRect().top] as [string, number]));
+      tops.forEach(([sel, top], i) => { if (i && top <= tops[i - 1][1]) problems.push(`${sel} (${top}px) is not under ${tops[i - 1][0]} (${tops[i - 1][1]}px)`); });
+
+      // the Capture | HTML switch floats in the top-left corner of the capture, and its selected side is not amber
+      const toggle = await w.page.evaluate(() => {
+        const area = document.getElementById("shotArea")!.getBoundingClientRect(), box = document.getElementById("viewToggle")!.getBoundingClientRect();
+        return { inArea: document.getElementById("shotArea")!.contains(document.getElementById("viewToggle")), dx: box.left - area.left, dy: box.top - area.top, selected: getComputedStyle(document.getElementById("viewCapture")!).backgroundColor };
+      });
+      if (!toggle.inArea || toggle.dx > 16 || toggle.dy > 16) problems.push(`the Capture|HTML switch is not in the top-left corner of the capture: ${JSON.stringify(toggle)}`);
+      if (rgb(toggle.selected).join() !== "29,36,45") problems.push(`the selected side of the switch is ${toggle.selected}, expected the --raise colour rgb(29, 36, 45), not amber`);
+      if ((await attr("#viewCapture", "aria-pressed")) !== "true" || (await attr("#viewHtml", "aria-pressed")) !== "false") problems.push("the switch does not mark Capture as pressed");
+      await w.page.click("#viewHtml");
+      if ((await attr("#viewHtml", "aria-pressed")) !== "true") problems.push("clicking HTML does not press it");
+      await w.page.click("#viewCapture");
+
+      // the "⋯" menu holds Copy screenshot and Export route; Esc, a click outside and Tab close it
+      if ((await attr("#moreBtn", "aria-haspopup")) !== "menu" || (await attr("#moreBtn", "aria-expanded")) !== "false") problems.push("the ⋯ button is not a closed menu button");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("the menu is open at the start");
+      await w.page.click("#moreBtn");
+      if (!(await w.page.locator("#moreMenu").isVisible()) || (await attr("#moreBtn", "aria-expanded")) !== "true") problems.push("clicking ⋯ does not open the menu");
+      if ((await attr("#moreMenu", "role")) !== "menu" || (await attr("#copyShot", "role")) !== "menuitem" || (await attr("#exportRoute", "role")) !== "menuitem") problems.push("the menu does not use the menu and menuitem roles");
+      if (!(await inside("#moreMenu"))) problems.push("opening the menu does not move the focus into it");
+      await w.page.keyboard.press("Escape");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("Esc does not close the menu");
+      if (!(await onButton())) problems.push("after Esc the focus is not on the ⋯ button");
+      if (!(await w.page.locator("#nav").isVisible())) problems.push("Esc closed the drawer instead of only the menu");
+      await w.page.click("#moreBtn");
+      await w.page.click("#stitle");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("a click outside does not close the menu");
+      await w.page.click("#moreBtn");
+      await w.page.keyboard.press("Tab");
+      if (await w.page.locator("#moreMenu").isVisible()) problems.push("Tab leaves the menu open (a keyboard trap)");
+      await w.page.keyboard.press("Escape");  // nothing is open: the focus is on a drawer control and Esc closes the drawer, as before
+      await until("Esc closes the drawer when no menu is open", async () => !(await w.page.locator("#nav").isVisible()));
+      await w.page.goto(w.base + "/#/s/a2-next");
+      await until("drawer open again", () => w.page.locator("#nav").isVisible());
+
+      // the re-capture note opens from Re-capture and closes with Cancel, back on the button
+      if (await w.page.locator("#recapture").isVisible()) problems.push("the re-capture note is open at the start");
+      await w.page.click("#rcSend");
+      if (!(await w.page.locator("#rcNote").isVisible()) || (await attr("#rcSend", "aria-expanded")) !== "true") problems.push("Re-capture does not open the note");
+      await w.page.click("#rcCancel");
+      if (await w.page.locator("#recapture").isVisible()) problems.push("Cancel does not close the note");
+      if (!(await w.page.evaluate(() => document.activeElement === document.getElementById("rcSend")))) problems.push("after Cancel the focus is not on Re-capture");
+
+      // the description shows two lines and More / Less opens it; a short one has no toggle
+      const clamp = () => w.page.evaluate(() => { const d = document.getElementById("sdesc")!; return d.scrollHeight > d.clientHeight + 1; });
+      if (!(await w.page.locator("#descMore").isVisible()) || !(await clamp())) problems.push("a long description is not clamped with a More button");
+      if ((await attr("#descMore", "aria-expanded")) !== "false") problems.push("More is not aria-expanded=false at the start");
+      await w.page.click("#descMore");
+      if (await clamp() || (await attr("#descMore", "aria-expanded")) !== "true" || (await w.page.textContent("#descMore")) !== "Less") problems.push("More does not open the whole description");
+      await w.page.click("#descMore");
+      if (!(await clamp())) problems.push("Less does not clamp the description again");
+      await w.page.evaluate(() => { location.hash = "#/s/a1-home"; });
+      await until("short description shown", async () => (await w.page.textContent("#sdesc")) === "Short.");
+      if (await w.page.locator("#descMore").isVisible()) problems.push("a short description has a More button");
+
+      // a bottom sheet on a phone does not scroll sideways
+      await w.page.setViewportSize({ width: 390, height: 800 });
+      await w.page.evaluate(() => { location.hash = "#/s/a2-next"; });
+      await until("sheet laid out", () => w.page.locator("#moreBtn").isVisible());
+      const sideways = await w.page.evaluate(() => { const stage = document.getElementById("stage")!; return stage.scrollWidth - stage.clientWidth; });
+      if (sideways > 0) problems.push(`the phone sheet scrolls sideways by ${sideways}px`);
       if (problems.length) throw new Error(problems.join("; "));
       return "ok";
     } finally { await w.close(); }
