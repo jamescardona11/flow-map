@@ -220,6 +220,7 @@
   .node .piece .viewer { display:none; flex-direction:column; white-space:normal; }
   .node .piece.gfx .viewer { display:flex; }
   .node .piece .viewer img { display:block; width:100%; height:auto !important; border:0; border-top:1px solid var(--line2); border-radius:0; background:var(--bg); }
+  .node .piece.t-screen.gfx .viewer img, .node .piece.t-screen.gfx .chips { display:none; }  /* its own capture is already the big one */
   .node .piece .vbar { display:flex; align-items:center; gap:8px; padding:9px 14px; }
   .node .piece .vtitle { flex:1; font-weight:600; font-size:13px; color:var(--fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .node .piece .vcount { font-size:12px; color:var(--muted); }
