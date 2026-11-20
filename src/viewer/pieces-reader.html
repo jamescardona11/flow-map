@@ -76,6 +76,8 @@ tourShow = i => {
   $('tour').querySelector('.tbtns .sp')?.after(b);
 };
 tourEnd = () => { plainTourEnd(); if (presenting()) setPresenting(false); };
+// Esc in full screen belongs to the browser: it leaves full screen and the page gets no key. Without this the bars stay hidden.
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && presenting()) setPresenting(false); });
 addEventListener('keydown', e => {
   if (!tour || e.key.toLowerCase() !== 'p' || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
   setPresenting(!presenting());
