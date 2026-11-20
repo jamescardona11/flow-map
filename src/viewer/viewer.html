@@ -207,6 +207,9 @@
   #sheet .op.add { color:#7fd8a4; } #sheet .op.remove { color:#ff9c9c; } #sheet .op.change { color:#f0c060; }
   .node .piece .badges { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; } .node .piece .badges:empty { display:none; }
   .node .badge { font:600 10px system-ui; border-radius:999px; padding:1px 8px; background:var(--bg); border:1px solid var(--line2); color:var(--muted); }
+  .node .badge.risk-high { background:#4a1d1d; color:#ff9c9c; border-color:#6b2a2a; } .node .badge.risk-medium { background:#4a3410; color:#f0c060; border-color:#6b4a14; }
+  #sheet h3 { margin:26px 0 10px; font-size:13px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); } #sheet .it.high { border-left:3px solid #b04a4a; } #sheet .it.medium { border-left:3px solid #a8791f; } #sheet .it.low { border-left:3px solid #3a4756; }
+  #sheet .it .ev { margin-top:6px; font-size:12px; color:#8a95a3; } #sheet .it .ev.verified { color:#7fd8a4; } #sheet .it .ev.deduced { color:#f0c060; }
   .node .badge.stale { background:#4a3410; color:#f0c060; border-color:#6b4a14; } .node .badge.drift { background:#4a1d1d; color:#ff9c9c; border-color:#6b2a2a; }
   .node .piece .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
   .node .piece .chips:empty { display:none; }
@@ -926,7 +929,7 @@ function pieceBody(s, img) {
   const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, img,
     el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)),
       el('span', 'badges', null,
-        ...(m.drift ? [Object.assign(el('span', 'badge drift', 'doc ≠ code' + (m.drift > 1 ? ' · ' + m.drift : '')), { title: 'The design document (ADR) says one thing and the code does another. See the Decisions view.' })] : []),
+        ...(m.risk ? [Object.assign(el('span', 'badge risk-' + m.risk, (m.risks > 1 ? m.risks + ' critical points' : 'critical point') + ' · ' + m.risk), { title: 'Something delicate lives here. See the Critical view.' })] : []),
         ...(m.stale ? [el('span', 'badge stale', 'code changed')] : []),
         ...(m.tags || []).map(t => el('span', 'badge', t))),
       chips), viewer);
@@ -1321,7 +1324,7 @@ const VIEWS = [
   ['diagrams', 'Diagrams', () => screens.some(isDiagram)],
   ['tour', 'Tour', () => TOURS.length > 0],
   ['cards', 'Cards', () => CARDS.length > 0],
-  ['decisions', 'Decisions', () => (meta.decisions || []).length > 0],
+  ['critical', 'Critical', () => (meta.risks || []).length + (meta.decisions || []).length > 0],
   ['glossary', 'Glossary', () => (meta.glossary || []).length > 0],
   ['changes', 'Changes', () => (meta.changes || []).length > 0],
 ].filter(v => ARCH && v[2]());
@@ -1339,8 +1342,17 @@ const SHEETS = {
   cards: () => { const k = cardMarks(); return ['Cards', `${CARDS.filter(c => k[c.id] === 'ok').length} of ${CARDS.length} known. Review asks the ones you did not know first.`, '',
     CARDS.map(c => item(k[c.id] || '', c.q, k[c.id] ? c.a : 'Not answered yet.', '→ ' + byId[c.piece].title, () => goToPiece(c.piece))),
     ['Start review', () => { setView('explain'); studyStart(); }]]; },
-  decisions: () => ['Decisions', 'ADR = the written design decision (docs/adr). Each row compares what that document says with what the code does today. Red: they differ.', 'wide',
-    (meta.decisions || []).slice().sort((a, b) => (a.status === 'match') - (b.status === 'match')).map(d => item(d.status, d.title + (d.status === 'drift' ? ' — the document and the code differ' : ' — the code does what the document says'), `ADR: ${d.adr}  ·  Code: ${d.code}`, '→ ' + d.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(d.nodes[0])))],
+  critical: () => {
+    const EV = { verified: 'checked against the code', read: 'read earlier, not checked again', deduced: 'deduced, not checked' }, order = ['high', 'medium', 'low'];
+    const row = (cls, title, text, x) => { const b = item(cls, title, text, '→ ' + x.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(x.nodes[0])); b.insertBefore(el('span', 'ev ' + x.evidence, EV[x.evidence]), b.lastChild); return b; };
+    const risks = (meta.risks || []).slice().sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+    const decs = meta.decisions || [];
+    return ['Critical', 'Where this system is delicate, and what was decided and at what cost. Each row says how sure it is.', 'wide', [
+      el('h3', '', `Critical points · ${risks.length}`),
+      ...risks.map(r => row(r.severity, `${r.title} — ${r.severity}`, r.why + (r.mitigation ? '  ·  What contains it: ' + r.mitigation : ''), r)),
+      el('h3', '', `Decisions · ${decs.length}`),
+      ...decs.map(d => row(d.doc ? 'medium' : 'low', d.title, `Why: ${d.why}` + (d.rejected ? `  ·  Rejected: ${d.rejected}` : '') + (d.cost ? `  ·  Cost: ${d.cost}` : '') + (d.doc ? `  ·  The document says otherwise: ${d.doc}` : ''), d))]];
+  },
   glossary: () => ['Glossary', 'One name for each thing. The detail page of a piece underlines these words.', '',
     (meta.glossary || []).slice().sort((a, b) => a.term.localeCompare(b.term)).map(g => item('', g.term, g.def))],
   changes: () => ['Changes', 'What changed in the map, build by build. Newest first.', 'wide',
