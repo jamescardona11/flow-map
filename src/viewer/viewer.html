@@ -148,6 +148,20 @@
   .node .tag .pill { margin-left:auto; }
   .node img { display:block; background:#000; border-radius:10px; border:2px solid var(--c); object-fit:contain; width:100%; }
   .node:hover img, .node.cur img { filter:brightness(1.15); box-shadow:0 0 0 3px var(--c); }
+  /* A piece of a system (meta.kind = "piece"): the node is a text card, and its diagram shows on request. */
+  .node .piece { display:block; position:relative; border:2px solid var(--c); border-radius:10px; background:var(--panel); overflow:hidden; transition:background .12s; }
+  .node:hover .piece, .node.cur .piece { background:var(--panel2); box-shadow:0 0 0 2px var(--c); }
+  .node .piece .card { display:flex; flex-direction:column; gap:10px; height:100%; padding:16px 18px; white-space:normal; }
+  .node .piece .sub { color:var(--muted); font-size:13px; }
+  .node .piece ul { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:14px; line-height:1.4; color:var(--fg); flex:1; min-height:0; overflow:hidden; }
+  .node .piece .file { font:11px ui-monospace,Menlo,monospace; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .node .piece img { display:none; border:0; border-radius:0; height:100%; background:var(--bg); }
+  .node .piece.gfx img { display:block; }
+  .node .piece.gfx .card > :not(.gfxbtn) { display:none; }
+  .node .piece.gfx .card { position:absolute; inset:auto 0 0 auto; height:auto; padding:8px; }
+  .node:hover .piece img, .node.cur .piece img { filter:none; box-shadow:none; }
+  .node .gfxbtn { align-self:flex-start; font-size:12px; font-weight:600; color:var(--accent); background:var(--bg); border:1px solid var(--line2); border-radius:999px; padding:4px 12px; cursor:pointer; }
+  .node .gfxbtn:hover { border-color:var(--accent); }
   .node.dim { opacity:.18; }
   .node.picked img { outline:3px solid var(--accent); outline-offset:4px; }
   .group { position:absolute; z-index:-1; pointer-events:none; border:2px dashed var(--line2); border-radius:16px; background:rgba(140,196,238,.05); }
@@ -724,6 +738,28 @@ const scheduleEdges = id => {
   if (!edgeFrame) edgeFrame = requestAnimationFrame(() => { edgeFrame = 0; redrawEdgesOf(new Set(movedIds)); movedIds.clear(); });
 };
 
+// A piece shows its summary as text. Its diagram is hidden until the person asks for it; the choice is kept per piece.
+const gfxShown = new Set((store.get('gfx') || '').split(',').filter(Boolean));
+function pieceBody(s, img) {
+  const m = s.meta;
+  const btn = el('span', 'gfxbtn');
+  const box = el('span', 'piece', null, img,
+    el('span', 'card', null,
+      ...(m.subtitle ? [el('span', 'sub', m.subtitle)] : []),
+      el('ul', '', null, ...(m.points || []).map(x => el('li', '', x))),
+      ...(m.file ? [el('span', 'file', m.file)] : []),
+      ...(m.graphic === false ? [] : [btn])));
+  box.style.height = THUMB_H + 'px';
+  const sync = () => { const on = gfxShown.has(s.id); box.classList.toggle('gfx', on); btn.textContent = on ? 'Hide diagram' : (m.button || 'Show diagram'); };
+  btn.onclick = e => {
+    e.stopPropagation();
+    gfxShown.has(s.id) ? gfxShown.delete(s.id) : gfxShown.add(s.id);
+    store.set('gfx', [...gfxShown].join(',') || null); sync();
+  };
+  sync();
+  return box;
+}
+
 function drawNodes() {
   visibleFlows().forEach(f => {
     const z = el('div', 'zone', f.title);
@@ -746,6 +782,7 @@ function drawNodes() {
       const half = (cap, im) => { const h = el('span', 'half', null, el('span', 'cap', cap), im); h.dataset.side = cap.toLowerCase(); return h; };
       body = mode === 'both' ? el('span', 'pair', null, half('Before', before), half('After', img)) : half('Before', before);
     }
+    if (s.meta?.kind === 'piece') body = pieceBody(s, img);
     const b = el('button', 'node', null, tag, body);
     b.id = NODE_PREFIX + s.id;
     b.style.cssText = `left:${p.x}px;top:${p.y}px;width:${nodeW(s)}px;--c:${flowOf[s.flow].color}`;
@@ -1032,6 +1069,7 @@ const syncCompare = () => document.querySelectorAll('#compareGroup button').forE
   b.title = b.disabled ? 'No screen has a "before" yet: add one with `flowmap.py add --before` or by re-capturing a changed screen' : '';
 });
 syncCompare();
+$('compareGroup').hidden = !hasBefore;  // a map with no "before" has nothing to compare
 document.querySelectorAll('#compareGroup button').forEach(b => b.onclick = () => {
   mode = b.dataset.mode; syncCompare(); store.set('compare', mode); rebuildMap();
 });
