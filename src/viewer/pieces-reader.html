@@ -6,6 +6,11 @@
   #reader .rtype { font:600 11px system-ui; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
   #reader .rtitle { flex:1; font:600 15px ui-monospace,"SF Mono",Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #reader iframe { flex:1; width:100%; border:0; background:var(--bg); }
+  /* a step of a walkthrough moves: something travels along the lit arrow and the piece that receives it answers */
+  #svg .packet { fill:#ffd27a; filter:drop-shadow(0 0 6px #e0a63a); pointer-events:none; }
+  .node.arrive .piece { animation:arrive .6s ease-out; }
+  @keyframes arrive { 0% { transform:scale(1); } 35% { transform:scale(1.06); box-shadow:0 0 0 10px rgba(224,166,58,.28); } 100% { transform:scale(1); } }
+  @media (prefers-reduced-motion: reduce) { #svg .packet { display:none; } .node.arrive .piece { animation:none; } }
   body.presenting > header, body.presenting #ask, body.presenting #hint { display:none !important; }
   body.presenting #tour { width:min(1180px, calc(100vw - 48px)); bottom:28px; padding:22px 26px; gap:22px; }
   body.presenting #tour h2 { font-size:26px; }
@@ -46,8 +51,26 @@ function setPresenting(on) {
   if (tour) tourShow(tourAt);  // the card changed size: centre the piece again
 }
 const plainTourShow = tourShow, plainTourEnd = tourEnd;
+let packetRun = 0;
+function sendPacket() {
+  const run = ++packetRun, st = tour.steps[tourAt], line = [...document.querySelectorAll('#svg > path.ton')].find(p => !p.classList.contains('hit'));
+  document.querySelectorAll('#svg .packet').forEach(n => n.remove());
+  const land = () => { const n = nodeEl(st.piece); if (!n || run !== packetRun) return; document.querySelectorAll('.node.arrive').forEach(x => x.classList.remove('arrive')); void n.offsetWidth; n.classList.add('arrive'); };
+  if (!line || matchMedia('(prefers-reduced-motion: reduce)').matches) return land();
+  const dot = svgEl('circle', { r: 7, class: 'packet' }), length = line.getTotalLength(), started = performance.now(), MS = 750;
+  $('svg').appendChild(dot);
+  const frame = now => {
+    if (run !== packetRun || !line.isConnected) return dot.remove();  // another step started, or the arrow was drawn again
+    const t = Math.min(1, (now - started) / MS), at = line.getPointAtLength(length * (1 - (1 - t) ** 2));  // fast out, slow in
+    dot.setAttribute('cx', at.x); dot.setAttribute('cy', at.y);
+    if (t < 1) return requestAnimationFrame(frame);
+    dot.remove(); land();
+  };
+  requestAnimationFrame(frame);
+}
 tourShow = i => {
   plainTourShow(i);
+  sendPacket();
   const b = el('button', '', presenting() ? 'Stop presenting (P)' : 'Present (P)');
   b.onclick = () => setPresenting(!presenting());
   $('tour').querySelector('.tbtns .sp')?.after(b);
