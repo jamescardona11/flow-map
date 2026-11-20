@@ -166,6 +166,25 @@ Rules that the build enforces or that keep the map honest:
 - A real screen belongs to the pieces that produce it: list it in their `media`, do not draw an arrow to it.
 - Real captures come from a run on test data. Never store a capture or a payload with patient or customer data.
 
+### Start one from a codebase
+
+```bash
+python3 scripts/flowmap.py pieces <folder> --new "<title>" --repo <path to the code>
+```
+
+It creates the folder and a `pieces.json` that already builds, with three example pieces. Replace them:
+
+1. **Read before you write.** The entry points, the README, any ADR, and one request followed from the edge to the store. Ask the person what they must be able to explain; that decides the depth.
+2. **Pieces: 8 to 20.** One box per thing a person would name on a whiteboard. Use the names of the code. Two views at most to start: the system, and one request step by step.
+3. **Arrows with a verb** and a kind. Highlight the one path the map is about.
+4. **One walkthrough** of the main request, one step per arrow, each note one or two sentences.
+5. **Critical points: 3 to 6.** Where data leaves, what fails open, what nobody watches, what is lost on a crash. Then the decisions behind them, with their cost.
+6. **Cards: 10 to 15**, the questions someone would ask in a review, each answered by one piece.
+7. **Anchor** every number you state to the constant in the code (`code: [{path, pattern}]`), and mark what you did not check as `read` or `deduced`.
+8. Build, open the map in the app, and tell the person what is deduced and still unchecked.
+
+Real screens and diagrams come after: capture them as screens of the same map and name them in the `media` of their pieces.
+
 Full schema: `references/pieces.md`.
 
 ## What this skill does not do

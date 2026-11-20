@@ -560,7 +560,8 @@ def _parser():
     command("flow", (["--id"], required), (["--hide"], dict(action="store_true")), (["--show"], dict(action="store_true")))
     command("hotspots", (["--overwrite"], dict(action="store_true")))
     command("annotations")
-    command("pieces", (["--accept"], dict(action="store_true", help="accept the code as it is now (clears \"code changed\")")), (["--check"], dict(action="store_true", help="check pieces.json and write nothing")))
+    command("pieces", (["--accept"], dict(action="store_true", help="accept the code as it is now (clears \"code changed\")")), (["--check"], dict(action="store_true", help="check pieces.json and write nothing")),
+            (["--new"], dict(metavar="TITLE", help="start a map of pieces in this folder, with a pieces.json to fill in")), (["--repo"], dict(help="with --new: the code the pieces point at")))
     for retired in RETIRED_COMMANDS:  # still registered to explain where the viewer went, not to run
         retired_parser = command(retired)
         if retired == "bundle":  # the old options are accepted so the notice still prints
@@ -611,6 +612,9 @@ def main(argv=None):
             result = hotspots.autodetect(args.root, args.overwrite)
             print(f"{result['applied']} hotspots assigned; skipped: {json.dumps(result['skipped'], ensure_ascii=False)}")
         elif args.command == "pieces":
+            if args.new:
+                pieces.scaffold(args.root, args.new, args.repo)
+                return 0
             if args.check:
                 found = pieces.problems(args.root)
                 print("\n".join(found) or "ok")

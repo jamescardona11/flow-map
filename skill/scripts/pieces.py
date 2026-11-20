@@ -38,6 +38,21 @@ def load(folder):
     return json.load(open(path))
 
 
+def scaffold(folder, title, repo):
+    """Starts a map of pieces: the map folder and a `pieces.json` with one piece of each list, to be replaced with the real ones."""
+    path = os.path.join(folder, "pieces.json")
+    if os.path.exists(path): raise flowmap.FlowMapError(f"{path} already exists")
+    if not os.path.exists(os.path.join(folder, "map.json")): flowmap.init(folder, title, "web")
+    start = {"title": title, "repo": os.path.abspath(repo) if repo else "", "nodes": [
+        {"id": "client", "view": "System", "type": "actor", "title": "Client", "lines": ["who starts"], "summary": "Replace: who uses the system and how."},
+        {"id": "service", "view": "System", "type": "service", "title": "Service", "lines": ["what it does"], "summary": "Replace: what this piece does, in one or two sentences.", "highlight": True},
+        {"id": "store", "view": "System", "type": "database", "title": "Store", "lines": ["what it keeps"], "summary": "Replace: what is kept here and who may touch it."}],
+        "edges": [{"from": "client", "to": "service", "label": "asks", "kind": "call", "highlight": True}, {"from": "service", "to": "store", "label": "writes", "kind": "write"}],
+        "walkthroughs": [], "cards": [], "risks": [], "decisions": [], "glossary": []}
+    json.dump(start, open(path, "w"), ensure_ascii=False, indent=1)
+    build(folder, accept=False)
+
+
 def problems(folder):
     return check(load(folder), json.load(open(os.path.join(folder, "map.json"))))
 

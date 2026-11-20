@@ -54,6 +54,14 @@ class PiecesTest(unittest.TestCase):
             pieces.build(str(self.root), accept=False)
         self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
 
+    def test_starts_a_map_of_pieces_that_already_builds(self):
+        fresh = Path(self.tmp.name) / "fresh"
+        pieces.scaffold(str(fresh), "Shop", repo=None)
+        self.assertEqual(flowmap.check(fresh), [])
+        self.assertEqual(len(json.loads((fresh / "map.json").read_text())["screens"]), 3)
+        with self.assertRaises(flowmap.FlowMapError):
+            pieces.scaffold(str(fresh), "Shop", repo=None)
+
 
 if __name__ == "__main__":
     unittest.main()
