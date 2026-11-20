@@ -215,11 +215,11 @@
   .flowframe .fhead span { flex:1; overflow:hidden; text-overflow:ellipsis; }
   .flowframe .fhead button { font-size:12px; padding:2px 10px; height:auto; }
   /* a map of pieces keeps a short bar: where you are, the views, search, zoom; the rest is under More */
-  body.arch header { flex-wrap:nowrap; }
-  body.arch #title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:80px; }
-  body.arch .tools { flex-wrap:nowrap; flex:1; justify-content:flex-end; }
-  body.arch #viewSel { margin-right:auto; margin-left:8px; }
-  body.arch #q { width:170px; flex:0 1 170px; }
+  body.pieces header { flex-wrap:nowrap; }
+  body.pieces #title { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:80px; }
+  body.pieces .tools { flex-wrap:nowrap; flex:1; justify-content:flex-end; }
+  body.pieces #viewSel { margin-right:auto; margin-left:8px; }
+  body.pieces #q { width:170px; flex:0 1 170px; }
   #more { position:relative; }
   #more > summary { list-style:none; cursor:pointer; height:32px; padding:0 12px; display:flex; align-items:center; border:1px solid var(--line2); border-radius:8px; background:var(--raise); }
   #more > summary::-webkit-details-marker { display:none; }
@@ -684,7 +684,7 @@
 <script>
 /*__FLOWMAP_DATA__*/
 
-let THUMB_H = 280, PITCH = THUMB_H + 22 + 70;  // a map of pieces uses a shorter node, see ARCH
+let THUMB_H = 280, PITCH = THUMB_H + 22 + 70;  // a map of pieces uses a shorter node, see PIECES
 const TAG_H = 22, GAP_X = 210, LEFT = 40, BAND_HEAD = 30;
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -736,10 +736,10 @@ const thumbImg = src => Object.assign(el('img'), { src, alt: '', loading: 'lazy'
 const screens = DATA.screens, byId = Object.fromEntries(screens.map(s => [s.id, s]));
 const flowOf = Object.fromEntries(DATA.flows.map(f => [f.id, f]));
 // A map whose nodes are all pieces of a system (meta.kind = "piece") draws compact cards instead of captures.
-const ARCH = screens.length > 0 && screens.every(s => s.meta?.kind === 'piece');
+const PIECES = screens.length > 0 && screens.every(s => s.meta?.kind === 'piece');
 const PIECE_W = 250;
-if (ARCH) { THUMB_H = 96; PITCH = THUMB_H + TAG_H + 78; }
-const NOUN = ARCH ? 'pieces' : 'screens';
+if (PIECES) { THUMB_H = 96; PITCH = THUMB_H + TAG_H + 78; }
+const NOUN = PIECES ? 'pieces' : 'screens';
 const out = {}, inc = {}, front = {};
 screens.forEach(sc => { out[sc.id] = []; inc[sc.id] = []; front[sc.id] = []; });
 DATA.edges.forEach(e => { out[e.from].push(e); inc[e.to].push(e); });
@@ -931,7 +931,7 @@ const EDGE_KINDS = {
   event: { stroke: '#8792a0', width: 1.6, dash: '7 5' },
   ref:   { stroke: '#56606c', width: 1.2, dash: '3 5' },
 };
-const edgeLook = e => e?.highlight ? { stroke: '#e0a63a', width: 3, dash: EDGE_KINDS[e.kind]?.dash, marker: 'ahw' } : (ARCH ? EDGE_KINDS[e?.kind] || EDGE_KINDS.call : null);
+const edgeLook = e => e?.highlight ? { stroke: '#e0a63a', width: 3, dash: EDGE_KINDS[e.kind]?.dash, marker: 'ahw' } : (PIECES ? EDGE_KINDS[e?.kind] || EDGE_KINDS.call : null);
 function path(d, { dashed = false, pending = false, to = null, look = null } = {}) {
   const attrs = { d, fill: 'none', stroke: pending ? '#e0a63a' : '#c9d3dc', 'marker-end': pending ? 'url(#ahw)' : 'url(#ah)' };
   if (dashed) attrs['stroke-dasharray'] = '5 4';
@@ -1025,9 +1025,8 @@ const mediaOf = s => {
   return own.length || !MEDIA_KINDS[s.meta.type] || s.meta.graphic === false ? own : [{ kind: s.meta.type, ref: s.id }];
 };
 function askFor(s) {
-  $('ask').hidden = false;
+  showPanel($('tabChange'), { focus: true });
   $('askText').value = `For the piece "${s.title}" (${s.id}): add a diagram or a real capture that shows `;
-  $('askText').focus();
 }
 function pieceBody(s, img) {
   const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service', media = mediaOf(s);
@@ -1343,7 +1342,7 @@ function tourEnd() {
   if (e) track(e, () => drawEdge(e));
   if (view === 'tour') { view = 'explain'; markView(); }
 }
-$('collapseBtn').hidden = !ARCH;
+$('collapseBtn').hidden = !PIECES;
 $('collapseBtn').onclick = () => { mediaOpen.clear(); setOpenFlow(null); };
 $('tourBtn').hidden = !TOURS.length;
 $('tourBtn').onclick = () => tour ? tourEnd() : tourStart();
@@ -1434,7 +1433,7 @@ const VIEWS = [
   ['critical', 'Critical', () => (meta.risks || []).length + (meta.decisions || []).length > 0],
   ['glossary', 'Glossary', () => (meta.glossary || []).length > 0],
   ['changes', 'Changes', () => (meta.changes || []).length > 0],
-].filter(v => ARCH && v[2]());
+].filter(v => PIECES && v[2]());
 let view = 'explain';
 const markView = () => $('viewSel').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
 const goToPiece = id => { setView('explain'); focusScreen(id); nodeEl(id)?.classList.add('ton'); setTimeout(() => nodeEl(id)?.classList.remove('ton'), 2400); };
@@ -1482,8 +1481,8 @@ function setView(next) {
   }
   if (view === 'tour') tourStart();
 }
-if (ARCH) {  // everything that is not "where am I, what am I looking at" goes under More
-  document.body.classList.add('arch');
+if (PIECES) {  // everything that is not "where am I, what am I looking at" goes under More
+  document.body.classList.add('pieces');
   $('more').hidden = false;
   $('q').placeholder = 'Search pieces ( / )';
   $('changesBtn').textContent = 'Capture history';
