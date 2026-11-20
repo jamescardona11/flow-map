@@ -365,6 +365,47 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
+  // only one filled blue button at a time: Ask Claude is filled while the panel is closed, neutral while it shows another pane and pressed on its own pane
+  async askOpenStates() {
+    const w = await world([{ before: [init], after: [result("ok")] }]);
+    try {
+      await w.page.goto(w.base + "/");
+      await until("ask box", () => w.page.locator("#ask").isVisible());
+      const look = () => w.page.evaluate(() => {
+        const colour = (value: string) => { const probe = document.createElement("i"); probe.style.color = value; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; };
+        const button = document.getElementById("askOpen")!, css = getComputedStyle(button);
+        const box = css.boxShadow;
+        return {
+          filled: css.backgroundColor === colour("var(--accent)"), neutral: css.backgroundColor === colour("var(--panel2)"), pressed: css.backgroundColor === "rgba(140, 196, 238, 0.16)",
+          textIsAccent: css.color === colour("var(--accent)"), textIsFg: css.color === colour("var(--fg)"),
+          inset: box.includes("inset") && box.includes("rgba(140, 196, 238, 0.35)"), outerRing: box !== "none" && !box.includes("inset"),
+          borderIsLine2: css.borderTopColor === colour("var(--line2)"), expanded: button.getAttribute("aria-expanded"), controls: button.getAttribute("aria-controls"),
+        };
+      });
+      const check = async (state: string, want: "filled" | "neutral" | "pressed", expanded: string) => {
+        await new Promise((r) => setTimeout(r, 300)); // the colours transition for 120ms
+        const l = await look();
+        const ok = want === "filled" ? l.filled && !l.outerRing
+          : want === "neutral" ? l.neutral && l.textIsFg && l.borderIsLine2 && !l.outerRing && !l.inset
+          : l.pressed && l.textIsAccent && l.inset && !l.outerRing;
+        if (!ok || l.expanded !== expanded || l.controls !== "askPanel") throw new Error(`${state}: Ask Claude should be ${want} with aria-expanded=${expanded}, got ${JSON.stringify(l)}`);
+      };
+      for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 800 }]) {
+        await w.page.setViewportSize(size);
+        const at = `at ${size.width}px`;
+        await check(`panel closed ${at}`, "filled", "false");
+        await w.page.click("#askOpen");
+        await check(`panel open on Change the map ${at}`, "pressed", "true");
+        await w.page.click(tab("New screen"));
+        await check(`panel open on New screen ${at}`, "neutral", "false");
+        await w.page.click(tab("Capture now"));
+        await check(`panel open on Capture now ${at}`, "neutral", "false");
+        await w.page.click("#panelClose");
+        await check(`panel closed again ${at}`, "filled", "false");
+      }
+      return "ok";
+    } finally { await w.close(); }
+  },
   // redesign 1: a run takes the dock's place with its own card; the session chip says in plain words how Claude is reached
   async runCardAndSessionChip() {
     const w = await world([{ before: [init], hold: true, after: [result("All done")] }]);
@@ -803,11 +844,10 @@ const scenarios: Record<string, () => Promise<string>> = {
       await page.goto(base + "/");
       await until("empty state shown", () => page.locator("#empty").isVisible());
       const text = (await page.textContent("#empty")) ?? "";
-      if (!/no screens yet/i.test(text)) throw new Error(`the empty state does not say there are no screens yet: "${text}"`);
-      if (!/New screen/.test(text)) throw new Error(`the empty state does not point to "New screen": "${text}"`);
+      if (!text.includes("Describe the first screen below, or start from an example.")) throw new Error(`the empty state does not tell what to do: "${text}"`);
       const real = await realpath(folder);
       if (!text.includes(real)) throw new Error(`the empty state does not show the map folder ${real}: "${text}"`);
-      if ((await page.locator('#empty button:has-text("Copy path")').count()) !== 1) throw new Error("the empty state has no Copy path button");
+      if ((await page.locator('#empty button[aria-label="Copy the folder path"]').count()) !== 1) throw new Error("the empty state has no Copy button named \"Copy the folder path\"");
       if ((await page.getAttribute(tab("New screen"), "aria-selected")) !== "true") throw new Error("the New screen tab is not selected on an empty map");
       if (!(await page.locator("#nsTitle").isVisible()) || (await page.locator("#nsTitle").isDisabled())) throw new Error("the title field is not usable");
       if (await page.locator("#nsSend").isDisabled()) throw new Error("Ask for the screen is disabled with no screen selected");
@@ -830,6 +870,12 @@ const scenarios: Record<string, () => Promise<string>> = {
           width: empty.width, top: empty.top, bottom: empty.bottom, centreOffset: Math.abs(empty.left + empty.width / 2 - (view.left + view.width / 2)), dockTop: dock.top,
           heading: Array.from(document.querySelectorAll("#empty h1, #empty h2, #empty h3")).map((h) => h.textContent!.trim()),
           code: document.querySelector("#empty code")?.textContent ?? null,
+          codeTitle: document.querySelector<HTMLElement>("#empty code")?.title ?? null,
+          codeWidth: document.querySelector("#empty code")?.getBoundingClientRect().width ?? 0,
+          codeOverflow: getComputedStyle(document.querySelector("#empty code")!).textOverflow,
+          footer: document.querySelector("#empty .where")?.textContent ?? null,
+          separatorHidden: document.querySelector("#empty .where span[aria-hidden]")?.getAttribute("aria-hidden") ?? null,
+          paragraphs: Array.from(document.querySelectorAll("#empty p")).map((p) => p.textContent ?? ""),
           link: link ? { path: new URL((link as HTMLAnchorElement).href).pathname, height: link.getBoundingClientRect().height } : null,
         };
       });
@@ -839,8 +885,14 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (!geo.heading.includes("Start your map")) throw new Error(`no heading "Start your map" in the empty state: ${JSON.stringify(geo.heading)}`);
       const real = await realpath(e.folder);
       if (geo.code !== real) throw new Error(`the folder path in <code> is ${JSON.stringify(geo.code)}, expected ${real}`);
-      if ((await e.page.locator('#empty button:has-text("Copy path")').count()) !== 1) throw new Error("the Copy path button is gone");
-      if (!geo.link || geo.link.path !== "/choose" || geo.link.height < 24) throw new Error(`"Open another map…" link is ${JSON.stringify(geo.link)}, expected /choose and at least 24px tall`);
+      if ((await e.page.locator('#empty button[aria-label="Copy the folder path"]').count()) !== 1) throw new Error("the Copy button is gone");
+      if (!geo.link || geo.link.path !== "/choose" || geo.link.height < 32) throw new Error(`"Open another map…" link is ${JSON.stringify(geo.link)}, expected /choose and at least 32px tall`);
+      if (geo.codeTitle !== real) throw new Error(`the title of the folder path is ${JSON.stringify(geo.codeTitle)}, expected the full path ${real}`);
+      if (geo.codeWidth > 262) throw new Error(`the folder path is ${geo.codeWidth}px wide, at most 260 allowed (it truncates with an ellipsis)`);
+      if (geo.codeOverflow !== "ellipsis") throw new Error(`the folder path overflows as ${JSON.stringify(geo.codeOverflow)}, expected an ellipsis`);
+      if (geo.footer !== "Saved in" + real + "Copy·Open another map…") throw new Error(`the footer row reads ${JSON.stringify(geo.footer)}`);
+      if (geo.separatorHidden !== "true") throw new Error("the separator of the footer row is not aria-hidden");
+      if (geo.paragraphs.some((t) => /no screens yet/i.test(t))) throw new Error("the old empty-state sentence is still there");
 
       const titles: string[] = [];
       for (const example of ["Sign in screen", "Home dashboard", "Welcome / onboarding"]) {
@@ -854,6 +906,12 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (focused !== "nsDescription") throw new Error(`after "${example}" the focus is on #${focused}, expected #nsDescription`);
       }
       if (new Set(titles).size !== 3) throw new Error(`the three examples fill the same title: ${JSON.stringify(titles)}`);
+
+      // on a phone the open panel covers the lower half: the footer row (path, Copy, Open another map) must stay above it
+      await e.page.setViewportSize({ width: 390, height: 800 });
+      const phone = await e.page.evaluate(() => ({ footerBottom: document.querySelector("#empty .where")!.getBoundingClientRect().bottom, panelTop: document.getElementById("askPanel")!.getBoundingClientRect().top }));
+      if (phone.footerBottom > phone.panelTop) throw new Error(`at 390px the footer row ends at ${phone.footerBottom}px, under the panel that starts at ${phone.panelTop}px`);
+      await e.page.setViewportSize({ width: 1440, height: 900 });
 
       const w = await world([{ before: [init] }]);
       try {
