@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import { FLOW_MAP_COMMAND, shellQuote } from "./skill-command.ts";
+import { FLOW_MAP_COMMAND, ONE_COMMAND_AT_A_TIME_RULE, shellQuote } from "./skill-command.ts";
 
 /**
  * What a request must say when the map is a map of pieces (the folder has `pieces.json`): the source to edit, the command that
@@ -16,6 +16,8 @@ export async function piecesNote(folder: string): Promise<string> {
   return [
     "This map is a map of pieces. Its source is `pieces.json` in the map folder: edit that file, never `map.json`.",
     `After each edit, build the map: \`${FLOW_MAP_COMMAND} pieces ${shellQuote(folder)}\`. It writes nothing and lists the problems when a reference does not resolve.`,
+    ONE_COMMAND_AT_A_TIME_RULE,
+    "Read `pieces.json` with the Read tool. If what is asked for is already there, say so and change nothing.",
     "A selected screen is a piece: its id is the `id` of a node in `pieces.json`.",
     "Shapes, each in its own list of `pieces.json`, each pointing at pieces by id:",
     '- a question card, in `cards`: `{"id", "q", "a", "piece"}`',
