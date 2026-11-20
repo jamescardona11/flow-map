@@ -560,6 +560,7 @@ def _parser():
     command("flow", (["--id"], required), (["--hide"], dict(action="store_true")), (["--show"], dict(action="store_true")))
     command("hotspots", (["--overwrite"], dict(action="store_true")))
     command("annotations")
+    command("pieces", (["--accept"], dict(action="store_true", help="accept the code as it is now (clears \"code changed\")")), (["--check"], dict(action="store_true", help="check pieces.json and write nothing")))
     for retired in RETIRED_COMMANDS:  # still registered to explain where the viewer went, not to run
         retired_parser = command(retired)
         if retired == "bundle":  # the old options are accepted so the notice still prints
@@ -572,7 +573,7 @@ def _parser():
 
 def main(argv=None):
     args = _parser().parse_args(argv)
-    import annotations, hotspots  # they import flowmap: loaded here, not at the top, to avoid the cycle
+    import annotations, hotspots, pieces  # they import flowmap: loaded here, not at the top, to avoid the cycle
 
     if args.command in RETIRED_COMMANDS:
         print(f"error: the viewer now lives in the Flow Map app; open {args.root} with: flow-map open {args.root}", file=sys.stderr)
@@ -609,6 +610,12 @@ def main(argv=None):
         elif args.command == "hotspots":
             result = hotspots.autodetect(args.root, args.overwrite)
             print(f"{result['applied']} hotspots assigned; skipped: {json.dumps(result['skipped'], ensure_ascii=False)}")
+        elif args.command == "pieces":
+            if args.check:
+                found = pieces.problems(args.root)
+                print("\n".join(found) or "ok")
+                return 1 if found else 0
+            pieces.build(args.root, args.accept)
         elif args.command == "annotations":
             print(annotations.export(args.root), end="")
     except FlowMapError as error:

@@ -1,6 +1,6 @@
 ---
 name: flow-map
-description: Creates and maintains the folder of a screen-flow map (map.json, screenshots, edges between screens, history) for a feature or a whole web or mobile app, from real captures taken with Playwright, agent-device or argent. The map is viewed, arranged and annotated in the Flow Map app, not in this skill: the skill writes the folder and the app opens it. Use it whenever the user asks for a "feature map", "flow map", "screen map", "user flow with screenshots", "see all the screens", "navigate the app visually", to document a flow with visual evidence, to "update the map" after a screen changed or to find out which screens changed, to compare today's app with a redesign, or to read the annotations the user left on a map; also if they want to walk through an app with Playwright, agent-device or argent to get it mapped. Not for reproducible e2e tests, exploratory QA that reports bugs, or app videos.
+description: Creates and maintains the folder of a map: a screen-flow map (map.json, screenshots, edges between screens, history) for a feature or a whole web or mobile app, from real captures taken with Playwright, agent-device or argent. The map is viewed, arranged and annotated in the Flow Map app, not in this skill: the skill writes the folder and the app opens it. Use it whenever the user asks for a "feature map", "flow map", "screen map", "user flow with screenshots", "see all the screens", "navigate the app visually", to document a flow with visual evidence, to "update the map" after a screen changed or to find out which screens changed, to compare today's app with a redesign, or to read the annotations the user left on a map; also if they want to walk through an app with Playwright, agent-device or argent to get it mapped. Not for reproducible e2e tests, exploratory QA that reports bugs, or app videos.
 ---
 
 # flow-map
@@ -135,6 +135,38 @@ If the user wants to ask Claude for things from the app (the dock's box, «New s
 ```
 
 4. Tell them that in the dock the chip changes to «Session linked» (it updates in about 10 s) and that the app's requests arrive here as messages; when you receive them, run the skill as usual (`add`, `update`, `html`, `check`) and answer with what changed. A new link replaces the previous one for that map.
+
+## A map of pieces (architecture, a complex problem)
+
+The same map can explain a system instead of an app: its boxes are **pieces** (a service, a store, a client), not screens. Use it when the person wants to understand an architecture, prepare to be asked about it, or see how real screens relate to the code behind them.
+
+**Never edit `map.json` for a map of pieces.** Write `pieces.json` in the map folder and build:
+
+```bash
+python3 scripts/flowmap.py pieces <folder>           # check, build, record what changed
+python3 scripts/flowmap.py pieces <folder> --check   # check only
+python3 scripts/flowmap.py pieces <folder> --accept  # the code changed and the piece was reviewed
+```
+
+`pieces.json` holds the pieces and arrows, and one list per layer. Each layer is optional and only points at pieces by id, so a map can have any of them:
+
+| Layer | What it answers |
+|---|---|
+| `nodes`, `edges` | What exists and who calls whom |
+| `media` on a node | The real screens and diagrams of that piece (ordinary screens of the map, added with `add`) |
+| `walkthroughs` | In what order things happen, one lit arrow per step |
+| `cards` | A question whose answer lives in a piece |
+| `risks`, `decisions` | Where the system is delicate, what was decided and at what cost |
+| `glossary` | One name for each thing |
+
+Rules that the build enforces or that keep the map honest:
+
+- Anchor code with a **pattern**, never a line number (`code: [{path, pattern}]`). The build marks a piece "code changed" when the code under the pattern moves.
+- Every risk and decision says how sure it is: `evidence` is `verified` (checked against the code now), `read`, or `deduced`. Do not write `verified` for something you did not check in this session.
+- A real screen belongs to the pieces that produce it: list it in their `media`, do not draw an arrow to it.
+- Real captures come from a run on test data. Never store a capture or a payload with patient or customer data.
+
+Full schema: `references/pieces.md`.
 
 ## What this skill does not do
 

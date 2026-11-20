@@ -1,15 +1,12 @@
-#!/usr/bin/env python3
-"""Builds a map of pieces from one source file, `arch.json`, in the map folder.
+"""A map of pieces: the boxes of a system (services, stores, clients) and what joins them, with the layers that explain it.
 
-`arch.json` is what a person or an agent edits. This script checks it, reads the code each piece points at, writes the detail page
-of each piece, and updates `map.json` (pieces, arrows, and the layers: walkthroughs, cards, glossary, decisions, changes).
-Captures and diagrams stay ordinary Flow Map screens; a piece only names them in `media`.
-
-  archmap.py build <folder>            check, build, and record what changed since the last build
-  archmap.py build <folder> --accept   also accept the code as it is now (clears "code changed")
-  archmap.py check <folder>            check only
+`pieces.json`, in the map folder, is what a person or an agent edits. `flowmap.py pieces <folder>` checks it, reads the code each
+piece points at, writes the detail page of each piece, and updates `map.json` (pieces, arrows, and the layers: walkthroughs,
+cards, glossary, decisions, risks, changes). Captures and diagrams stay ordinary screens of the map; a piece names them in `media`.
 """
-import hashlib, html, json, os, re, subprocess, sys, datetime
+import datetime, hashlib, html, json, os, re, struct, tempfile, zlib
+
+import flowmap
 
 TYPES = {"service", "database", "external", "actor", "note"}
 EDGE_KINDS = {"call", "write", "read", "event", "ref"}
@@ -18,7 +15,6 @@ SEVERITY = ["high", "medium", "low"]
 # how sure a statement is: checked against the code in this session, read in the code or a document earlier, or deduced
 EVIDENCE = {"verified": "comprobado en el código", "read": "leído, sin volver a comprobar", "deduced": "deducido, sin comprobar"}
 SEV_ES = {"high": "alta", "medium": "media", "low": "baja"}
-FLOWMAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flowmap.py")
 CSS = """body{margin:0;font:15px/1.55 system-ui,sans-serif;background:#0b0d10;color:#eef1f4}.c{padding:26px 30px;max-width:900px}
 small{font:600 12px system-ui;letter-spacing:.08em;text-transform:uppercase;color:#8cc4ee}h1{font:600 26px ui-monospace,Menlo,monospace;margin:6px 0 6px}
 h2{font-size:13px;letter-spacing:.07em;text-transform:uppercase;margin:28px 0 8px;color:#8a95a3}p{margin:0 0 12px}.lead{font-size:17px;color:#cfd6de}
@@ -29,12 +25,22 @@ code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px
 .sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.sev-high{border-color:#b04a4a;background:none;color:inherit}.d.sev-medium{border-color:#a8791f;background:none;color:inherit}.d.sev-low{background:none;color:inherit}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d.drift{border-color:#b04a4a;background:none;color:inherit}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}
 abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}"""
 
-def fail(problems):
-    for p in problems: print("  ✗", p)
-    sys.exit(f"arch.json has {len(problems)} problem(s); nothing was written")
+def _blank_png(path):
+    """A piece has no capture: its screen gets a small dark image, which the app never shows."""
+    row = b"\x00" + b"\x0b\x0d\x10" * 16
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * 16)) + chunk(b"IEND", b""))
+
 
 def load(folder):
-    return json.load(open(os.path.join(folder, "arch.json")))
+    path = os.path.join(folder, "pieces.json")
+    if not os.path.exists(path): raise flowmap.FlowMapError(f"{path} does not exist: a map of pieces is written there")
+    return json.load(open(path))
+
+
+def problems(folder):
+    return check(load(folder), json.load(open(os.path.join(folder, "map.json"))))
+
 
 def check(arch, mp):
     bad, nodes = [], {n["id"]: n for n in arch["nodes"]}
@@ -120,7 +126,7 @@ def page(n, arch, code, edges):
     return "".join(h) + "</div>"
 
 def mutations(old, new):
-    """What changed between two versions of arch.json, as short lines a person can read."""
+    """What changed between two versions of pieces.json, as short lines a person can read."""
     out = []
     def by(items, key): return {key(x): x for x in items}
     for label, key, name in (("pieza", lambda x: x["id"], lambda x: x.get("title", x["id"])), ("tarjeta", lambda x: x["id"], lambda x: x.get("q", "")), ("decisión", lambda x: x["id"], lambda x: x.get("title", "")), ("riesgo", lambda x: x["id"], lambda x: x.get("title", "")), ("término", lambda x: x["id"], lambda x: x.get("term", "")), ("recorrido", lambda x: x["id"], lambda x: x.get("title", ""))):
@@ -140,22 +146,22 @@ def mutations(old, new):
     return out
 
 def build(folder, accept):
-    arch, mpath, lpath = load(folder), os.path.join(folder, "map.json"), os.path.join(folder, "arch.lock.json")
+    arch, mpath, lpath = load(folder), os.path.join(folder, "map.json"), os.path.join(folder, "pieces.lock.json")
     mp = json.load(open(mpath))
     bad = check(arch, mp)
-    if bad: fail(bad)
+    if bad: raise flowmap.FlowMapError("pieces.json has problems; nothing was written:\n  " + "\n  ".join(bad))
     lock = json.load(open(lpath)) if os.path.exists(lpath) else {}
     code = read_code(arch, lock, accept)
     existing = {s["id"]: s for s in mp["screens"]}
-    placeholder = next(os.path.join(folder, s["image"]) for s in mp["screens"] if s.get("meta", {}).get("kind") == "piece")
+    tmp = tempfile.mkdtemp()
+    blank, draft = os.path.join(tmp, "piece.png"), os.path.join(tmp, "piece.html")
+    _blank_png(blank)
     for n in arch["nodes"]:
         src = os.path.join(folder, "screens-src", n["id"] + ".html")
         text = page(n, arch, code, arch["edges"])
         if n["id"] not in existing:
-            tmp = os.path.join(folder, "_new.html"); open(tmp, "w").write(text)
-            r = subprocess.run([sys.executable, FLOWMAP, "add", folder, "--id", n["id"], "--title", n["title"], "--flow", n["view"], "--image", placeholder, "--html", tmp, "--description", n["summary"]], capture_output=True, text=True)
-            os.remove(tmp)
-            if r.returncode: sys.exit(f"could not add {n['id']}: {r.stderr[-300:]}")
+            open(draft, "w").write(text)
+            flowmap.add(folder, n["id"], n["title"], n.get("view", "Sistema"), blank, description=n["summary"], html=draft)
         else:
             open(src, "w").write(text)
     mp = json.load(open(mpath))
@@ -180,12 +186,4 @@ def build(folder, accept):
     stale = [f"{k} ({a['path']})" for k, v in code.items() for a in v if a["stale"]]
     print(f"built {len(arch['nodes'])} pieces, {len(arch['edges'])} arrows · {len(arch.get('walkthroughs', []))} walkthroughs · {len(arch.get('cards', []))} cards · {len(arch.get('glossary', []))} terms · {len(arch.get('decisions', []))} decisions · {len(arch.get('risks', []))} risks")
     print(f"changes since the last build: {len(changed)}" + "".join(f"\n  {m['op']} {m['what']} {m['id']}" for m in changed[:12]))
-    if stale: print("code changed under:", ", ".join(stale), "\n  review those pieces, then run build --accept")
-
-if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] not in ("build", "check"): sys.exit(__doc__)
-    if sys.argv[1] == "check":
-        bad = check(load(sys.argv[2]), json.load(open(os.path.join(sys.argv[2], "map.json"))))
-        fail(bad) if bad else print("ok")
-    else:
-        build(sys.argv[2], "--accept" in sys.argv)
+    if stale: print("code changed under:", ", ".join(stale), "\n  review those pieces, then run: flowmap.py pieces <folder> --accept")
