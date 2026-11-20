@@ -165,6 +165,9 @@
   .node:hover .piece.hl, .node.cur .piece.hl { background:#232042; border-color:#b8abff; }
   .node .piece img { display:none; border:0; border-radius:0 0 10px 10px; width:100%; height:auto !important; background:var(--bg); }
   .node:hover .piece img, .node.cur .piece img { filter:none; box-shadow:none; }
+  .node .piece.t-screen { --t:#3d6f9e; }
+  .node .piece.t-screen img { display:block; border-radius:10px 10px 0 0; border-bottom:1px solid var(--line2); }
+  .node .piece.t-screen .card { padding:10px 14px; }
   .node .piece.gfx { width:680px; z-index:5; box-shadow:0 18px 48px rgba(0,0,0,.6); }
   .node .piece.gfx img { display:block; }
   .node .piece.gfx .card { flex-direction:row; align-items:center; gap:12px; }
@@ -491,7 +494,7 @@
 <script>
 /*__FLOWMAP_DATA__*/
 
-let THUMB_H = 280, ROW_PITCH = THUMB_H + 22 + 70;  // a map of pieces uses a shorter node, see ARCH
+let THUMB_H = 280, PITCH = THUMB_H + 22 + 70;  // a map of pieces uses a shorter node, see ARCH
 const TAG_H = 22, GAP_X = 210, LEFT = 40, BAND_HEAD = 30;
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -545,7 +548,7 @@ const flowOf = Object.fromEntries(DATA.flows.map(f => [f.id, f]));
 // A map whose nodes are all pieces of a system (meta.kind = "piece") draws compact cards instead of captures.
 const ARCH = screens.length > 0 && screens.every(s => s.meta?.kind === 'piece');
 const PIECE_W = 250;
-if (ARCH) { THUMB_H = 96; ROW_PITCH = THUMB_H + TAG_H + 78; }
+if (ARCH) { THUMB_H = 96; PITCH = THUMB_H + TAG_H + 78; }
 const NOUN = ARCH ? 'pieces' : 'screens';
 const out = {}, inc = {}, front = {};
 screens.forEach(sc => { out[sc.id] = []; inc[sc.id] = []; front[sc.id] = []; });
@@ -609,6 +612,8 @@ function layout() {
   const bands = visibleFlows().map(flow => {
     const ids = screens.filter(s => s.flow === flow.id).map(s => s.id);
     const inFlow = new Set(ids), depth = {};
+    // a real screen is a taller card than a piece: its view needs more room between rows
+    const ROW_PITCH = ids.some(id => byId[id].meta?.type === 'screen') ? PITCH + 150 : PITCH;
     const roots = ids.filter(id => !inc[id].some(e => inFlow.has(e.from) && e.from !== id));
     const queue = roots.length ? roots.slice() : ids.slice(0, 1);
     queue.forEach(r => depth[r] = 0);
@@ -771,7 +776,7 @@ const scheduleEdges = id => {
 
 // A piece is a compact card: its name and up to two lines. Its type (meta.type) sets the shape and the colour, and
 // meta.highlight marks the piece the view is about. Its diagram is hidden until the person asks for it; the choice is kept.
-const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note' };
+const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', screen: 'Real screen' };
 const gfxShown = new Set((store.get('gfx') || '').split(',').filter(Boolean));
 function pieceBody(s, img) {
   const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service';
