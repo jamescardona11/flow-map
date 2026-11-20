@@ -36,6 +36,7 @@ import { buildAllowRules, buildNewScreenAllowRules, buildSessionHelp } from "./s
 import { describeLink, readSession, removeLegacyLink, writeSession } from "./session-link.ts";
 import { listOpenSessions, SessionListError } from "./session-list.ts";
 import { isSessionAlive, sendToSession, SessionClosedError } from "./session-send.ts";
+import { piecesNote } from "./pieces-note.ts";
 import { mapText } from "./skill-command.ts";
 import { createWorker, DEFAULT_WORKER_TIMEOUT_MS } from "./worker.ts";
 
@@ -212,6 +213,8 @@ async function requestMessage(
     const comments = await exportAnnotations(folder, screen);
     if (comments !== NO_ANNOTATIONS) message += `\n\n${comments}`;
   }
+  const pieces = await piecesNote(folder);
+  if (pieces) message += `\n\n${pieces}`;
   return message;
 }
 
