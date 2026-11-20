@@ -8,7 +8,8 @@ const SESSION_VERSION = 1;
 /** A real link is a few hundred bytes: a bigger `session.json` is not one. */
 const MAX_LEGACY_LINK_BYTES = 4096;
 
-export type Session = { socket: string; token: string; linkedAt: string };
+/** A link made from inside the session holds its token; one made from the app holds the session id and no token. */
+export type Session = { socket: string; token?: string; sessionId?: string; linkedAt: string };
 
 /**
  * Where the link of a map folder lives: `<dataDir>/sessions/<key>.json`, the key being the first 32 hex characters of the
@@ -33,10 +34,11 @@ export async function readSession(dataDir: string | undefined, folder: string): 
   } catch {
     return null;
   }
-  if (!isLinkWithToken(parsed)) return null;
-  const { socket, token, linkedAt } = parsed;
-  if (typeof linkedAt !== "string") return null;
-  return { socket, token, linkedAt };
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { version, socket, token, sessionId, linkedAt } = parsed as Record<string, unknown>;
+  if (version !== SESSION_VERSION || typeof socket !== "string" || typeof linkedAt !== "string") return null;
+  if ((token !== undefined && typeof token !== "string") || (sessionId !== undefined && typeof sessionId !== "string")) return null;
+  return { socket, token, sessionId, linkedAt };
 }
 
 /** An object with the version, socket and token of a link: what earlier versions kept in `<map folder>/session.json`. */
@@ -76,7 +78,7 @@ export function describeLink(session: Session | null): { linked: false } | { lin
 }
 
 /** Replaces the map's link with this session: a file readable only by the user, in the app's data dir. */
-export async function writeSession(dataDir: string, folder: string, session: { socket: string; token: string }): Promise<void> {
+export async function writeSession(dataDir: string, folder: string, session: { socket: string; token?: string; sessionId?: string }): Promise<void> {
   const file = await linkFile(dataDir, folder);
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const content: Session & { version: number } = { version: SESSION_VERSION, ...session, linkedAt: new Date().toISOString() };

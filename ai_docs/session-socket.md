@@ -5,7 +5,7 @@ Result of a spike (2026-11-05, Claude Code 2.1.318). It was checked against the 
 ## How a session is reached
 
 - Each session opens a Unix socket (`srw-------`, owner only) and announces it in the variables `CLAUDE_CODE_MESSAGING_SOCKET` (path) and `CLAUDE_CODE_MESSAGING_TOKEN` (token). Both exist in the environment of that session's Bash tools, so a command run from it can read them.
-- The token is a credential: the app never shows it or writes it to logs ([ADR 0002](adr/0002-the-app-never-touches-claude-settings.md)).
+- The token is a credential: the app never shows it or writes it to logs ([ADR 0002](adr/0002-the-app-never-touches-claude-settings.md)). A link made from the app stores no token and sends no `auth` line ([ADR 0003](adr/0003-the-app-picks-the-linked-session.md)).
 
 ## Message format (confirmed)
 
