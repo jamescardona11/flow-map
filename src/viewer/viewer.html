@@ -32,33 +32,68 @@
   #blocks.open { display:block; }
   .tools { margin-left:auto; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; align-items:center; }
 
-  /* ---- the Claude dock: one floating card at the bottom of the window, centred in the area the drawer leaves free ---- */
-  :root { --dock-right:0px; }
+  /* ---- the Claude dock: one floating bar at the bottom of the window, centred in the area the drawer leaves free. The panel with the three requests and the session picker open above it. ---- */
+  :root { --dock-right:0px; --ring:rgba(140,196,238,.35); }
   body:has(#nav:not([hidden])) { --dock-right:400px; }
-  #ask, #runCard { position:fixed; bottom:20px; left:0; right:var(--dock-right); margin:0 auto; z-index:14; width:min(760px, calc(100vw - var(--dock-right) - 32px)); background:var(--panel); border:1px solid var(--line2); border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  #ask, #runCard { position:fixed; bottom:20px; left:0; right:var(--dock-right); margin:0 auto; z-index:14; }
+  #ask { width:fit-content; display:flex; flex-direction:column; align-items:center; gap:10px; }
+  #runCard { width:min(760px, calc(100vw - var(--dock-right) - 32px)); background:var(--panel); border:1px solid var(--line2); border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
   #runCard:not([hidden]) + #ask { display:none; }
+  .dockFloat { background:var(--panel); border:1px solid var(--line2); border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  svg.icon { position:static; width:18px; height:18px; overflow:visible; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  #dockBar { display:flex; align-items:center; gap:4px; padding:6px; border-radius:16px; background:var(--panel); border:1px solid var(--line2); box-shadow:0 12px 36px rgba(0,0,0,.5); }
+  .dockSep { width:1px; height:22px; background:var(--line2); margin:0 4px; }
+  .dockTool { width:36px; height:36px; padding:0; display:grid; place-items:center; border:0; background:transparent; color:var(--muted); border-radius:10px; }
+  .dockTool:hover:not(:disabled) { background:var(--raise); color:var(--fg); border-color:transparent; }
+  .dockTool[aria-pressed=true] { background:rgba(140,196,238,.16); color:var(--accent); box-shadow:inset 0 0 0 1px rgba(140,196,238,.35); }
+  #askOpen { height:36px; padding:0 14px; border-radius:10px; display:inline-flex; align-items:center; gap:8px; }
+  #askOpen[aria-expanded=true] { box-shadow:0 0 0 3px var(--ring); }
+  #askState { display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 10px; border-radius:999px; border:1px solid var(--line2); background:var(--bg); color:var(--muted); font-size:12px; white-space:nowrap; }
+  #askState:hover:not(:disabled) { color:var(--fg); }
+  #askState svg.icon { width:14px; height:14px; }
+  #askState .dot { width:8px; height:8px; background:#7c8794; }
+  #askState.ok { color:var(--fg); }
+  #askState.ok .dot { background:var(--ok); }
+  #askState.warn { color:var(--warn); border-color:rgba(232,176,74,.5); }
+  #askState.warn .dot { background:var(--warn); }
+  #askPanel { width:min(640px, calc(100vw - var(--dock-right) - 32px)); max-height:calc(100vh - var(--bar-h) - 100px); overflow:auto; }
   #dockTop { display:flex; align-items:center; gap:8px; padding:8px 8px 0 10px; }
   #dockTabs { display:flex; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:2px; }
   #dockTabs button { white-space:nowrap; height:28px; border:0; background:transparent; color:var(--muted); border-radius:8px; padding:0 12px; }
   #dockTabs button:hover:not(:disabled) { background:transparent; color:var(--fg); }
   #dockTabs button[aria-selected=true] { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
   .spacer { flex:1; }
-  #askState { display:inline-flex; align-items:center; gap:6px; height:22px; padding:0 9px; border:1px solid var(--line2); border-radius:999px; font-size:12px; color:var(--muted); white-space:nowrap; }
-  #askState::before { content:''; width:7px; height:7px; border-radius:50%; background:currentColor; }
-  #askState.ok { color:var(--ok); border-color:rgba(111,207,151,.45); }
-  #askState.warn { color:var(--warn); border-color:rgba(232,176,74,.5); }
-  #askHelpWrap { position:relative; }
-  #askHelpBtn { width:28px; height:28px; padding:0; }
-  /* Idle dock: nothing typed, attached or answered, no screen picked or open and the focus elsewhere. It shrinks to a one-line bar and opens by itself as soon as any of that changes. */
-  body:not(:has(#nav:not([hidden]), .node.picked)) #ask:not(:focus-within):not(:has(#askText:not(:placeholder-shown), #askImages:not([hidden]), #askMsg:not(:empty), #tabChange[aria-selected=false])) {
-    width:min(520px, calc(100vw - var(--dock-right) - 32px)); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.45);
-    & :is(#dockTop, .dockOpts) { display:none; }
-    & .dockPane { padding:6px; }
-    & :is(#askText, #askSend) { height:34px; min-height:0; }
-  }
-  #askHelp { position:absolute; bottom:calc(100% + 8px); right:0; width:340px; max-width:calc(100vw - 32px); background:var(--panel); border:1px solid var(--line2); border-radius:12px; padding:12px; font-size:12px; color:var(--muted); box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  #panelClose { width:36px; height:36px; padding:0; display:grid; place-items:center; }
+  /* the session picker: a ranked list, then a confirmation or the honest "not reachable" */
+  #sessionPicker { width:min(460px, calc(100vw - var(--dock-right) - 32px)); max-height:calc(100vh - var(--bar-h) - 100px); overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  #pickTitle { margin:0; font-size:14px; line-height:1.45; letter-spacing:0; text-transform:none; color:var(--fg); font-weight:650; display:block; }
+  #sessionPicker .pickSub { margin:2px 0 0; color:var(--muted); font-size:12px; }
+  .pickGroup { margin:4px 2px 0; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .pickRows { display:flex; flex-direction:column; gap:4px; }
+  .pickRow { display:grid; grid-template-columns:10px minmax(0,1fr) auto; column-gap:10px; align-items:center; text-align:left; height:auto; min-height:48px; padding:6px 10px; border-radius:10px; background:var(--bg); }
+  .pickRow .dot { width:8px; height:8px; background:var(--ok); }
+  .pickRow.busy .dot { background:var(--warn); }
+  .pickRow.off .dot { background:#5a6a7c; }
+  .pickRow.off .pickName { color:var(--muted); }
+  .pickName { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pickDir { grid-column:2; color:var(--muted); font:11px ui-monospace,Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pickState { grid-row:1 / span 2; grid-column:3; text-align:right; color:var(--muted); font-size:11px; line-height:1.3; }
+  .pickState span { display:block; }
+  .pickNote { margin:0; color:var(--muted); font-size:12px; }
+  .pickNote code { font:11px ui-monospace,Menlo,monospace; color:var(--fg); }
+  .pickCard { background:var(--bg); border:1px solid var(--line2); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .pickCard p { margin:0; font-size:13px; overflow-wrap:anywhere; }
+  .pickCard .muted { color:var(--muted); font-size:12px; }
+  .pickCard .warnNote { color:var(--warn); }
+  .pickCard pre { margin:0; padding:8px 10px; background:var(--panel); border:1px solid var(--line2); border-radius:8px; color:var(--fg); white-space:pre-wrap; overflow-wrap:anywhere; font:11px ui-monospace,Menlo,monospace; }
+  .pickActs { display:flex; gap:8px; justify-content:flex-end; }
+  #pickMsg { color:var(--danger); }
+  #pickMsg:empty { display:none; }
+  .pickFoot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 8px; margin-top:6px; }
+  #askHelpBtn { padding:0 8px; height:32px; font-size:12px; margin-left:-8px; }
+  #askHelp { margin-top:6px; background:var(--bg); border:1px solid var(--line2); border-radius:12px; padding:12px; font-size:12px; color:var(--muted); }
   #askHelp ol { margin:0; padding-left:18px; }
-  #askHelp pre { margin:8px 0 0; padding:8px 10px; overflow:auto; white-space:pre-wrap; font:11px ui-monospace,Menlo,monospace; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:8px; }
+  #askHelp pre { margin:8px 0 0; padding:8px 10px; overflow:auto; white-space:pre-wrap; font:11px ui-monospace,Menlo,monospace; color:var(--fg); background:var(--panel); border:1px solid var(--line2); border-radius:8px; }
   .dockPane { padding:10px; display:flex; flex-direction:column; gap:8px; }
   .dockLine { display:flex; gap:8px; align-items:flex-end; }
   #ask input[type=text], #ask textarea { display:block; width:100%; min-width:0; font:inherit; font-size:13px; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:0 12px; height:32px; }
@@ -79,7 +114,7 @@
   label.tog input:disabled + i { opacity:.45; }
   #askMsg { color:var(--muted); font-size:12px; min-width:0; white-space:pre-wrap; }
   #askMsg:empty::before { content:'Paste a screenshot to attach it'; }
-  #askAttachBtn { width:32px; height:32px; padding:0; font-size:18px; }
+  #askAttachBtn { width:32px; height:32px; padding:0; display:grid; place-items:center; }
   #askImages { display:flex; flex-wrap:wrap; gap:8px; }
   #askImages .thumb { position:relative; }
   #askImages img { display:block; height:56px; max-width:120px; object-fit:cover; border:1px solid var(--line2); border-radius:6px; }
@@ -264,6 +299,9 @@
     #nav { top:auto; left:8px; right:8px; bottom:8px; width:auto; height:62vh; border:1px solid var(--line2); border-radius:16px; }
     #ask, #runCard { left:8px; right:8px; bottom:8px; width:auto; margin:0; }
     #runCard { z-index:16; }
+    #askPanel, #sessionPicker, #dockBar { width:100%; }
+    #dockBar { justify-content:space-between; }
+    #askOpen .lbl { display:none; }
     #runHead { flex-wrap:wrap; }
     #runCard.fail #runTitle { margin-right:auto; }
     #runCard.fail #runMsg { order:1; flex:1 1 100%; }
@@ -273,7 +311,6 @@
     #q { flex:1 1 140px; width:auto; min-width:0; }
     #flowSel { max-width:100%; }
     .dockGrid .field { flex-basis:100%; }
-    #dockTop { flex-wrap:wrap; }
     #dockTabs button { padding:0 8px; }
   }
 </style>
@@ -319,62 +356,98 @@
   <div id="runApproval" hidden></div>
 </section>
 
-<section id="ask" hidden aria-label="Ask Claude">
-  <div id="dockTop">
-    <div id="dockTabs" role="tablist" aria-label="What do you want Claude to do">
-      <button type="button" role="tab" id="tabChange" tabindex="0" aria-selected="true" aria-controls="askForm">Change the map</button>
-      <button type="button" role="tab" id="tabNew" tabindex="-1" aria-selected="false" aria-controls="newScreen">New screen</button>
-      <button type="button" role="tab" id="tabCapture" tabindex="-1" aria-selected="false" aria-controls="capturePane">Capture now</button>
+<section id="ask" hidden aria-label="Claude">
+  <section id="askPanel" class="dockFloat" aria-label="Ask Claude" hidden>
+    <div id="dockTop">
+      <div id="dockTabs" role="tablist" aria-label="What do you want Claude to do">
+        <button type="button" role="tab" id="tabChange" tabindex="0" aria-selected="true" aria-controls="askForm">Change the map</button>
+        <button type="button" role="tab" id="tabNew" tabindex="-1" aria-selected="false" aria-controls="newScreen">New screen</button>
+        <button type="button" role="tab" id="tabCapture" tabindex="-1" aria-selected="false" aria-controls="capturePane">Capture now</button>
+      </div>
+      <span class="spacer"></span>
+      <button id="panelClose" class="ghost" type="button" aria-label="Close (Esc)" title="Close (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-    <span class="spacer"></span>
-    <span id="askState" role="status"></span>
-    <div id="askHelpWrap">
-      <button id="askHelpBtn" class="ghost" type="button" aria-expanded="false" aria-label="How to link a Claude session">?</button>
+
+    <form id="askForm" class="dockPane" role="tabpanel" aria-labelledby="tabChange">
+      <div class="dockLine">
+        <textarea id="askText" rows="2" placeholder="Ask Claude for a change to this map…" aria-label="Ask Claude"></textarea>
+        <button id="askSend" class="pri" type="submit">Send</button>
+      </div>
+      <div id="askImages" hidden></div>
+      <div class="dockOpts">
+        <button id="askAttachBtn" class="ghost" type="button" aria-label="Attach an image" title="Attach an image"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7L14 5.5a3.2 3.2 0 014.6 4.5l-8.6 8.6a1.4 1.4 0 01-2-2L15 8"/></svg></button>
+        <input id="askFile" type="file" accept="image/png,image/jpeg" multiple hidden>
+        <label class="tog"><input id="askAttach" type="checkbox"><i></i><span id="askAttachText">Attach my comments (0)</span></label>
+        <button id="askWorker" type="button" hidden>Run with a new Claude</button>
+        <span class="spacer"></span>
+        <span id="askMsg" role="status"></span>
+      </div>
+    </form>
+
+    <div id="newScreen" class="dockPane" role="tabpanel" aria-labelledby="tabNew" hidden>
+      <div class="dockGrid">
+        <label class="field"><span>Title</span><input id="nsTitle" type="text" placeholder="Title of the new screen" aria-label="Title of the new screen"></label>
+        <label class="field"><span>Action that leads to it (optional)</span><input id="nsAction" type="text" placeholder="Action that leads to it (e.g. tap «Pay»)" aria-label="Action that leads to the new screen"></label>
+        <label class="field full"><span>What the screen needs</span><textarea id="nsDescription" rows="2" placeholder="What the screen needs…" aria-label="Description of the new screen"></textarea></label>
+      </div>
+      <div class="dockOpts">
+        <label id="nsFromLabel" class="tog"><input id="nsFrom" type="checkbox"><i></i>Reached from the selected screen</label>
+        <span class="spacer"></span>
+        <button id="nsCapture" type="button">Capture it now</button>
+        <button id="nsSend" class="pri" type="button">Ask for the screen</button>
+      </div>
+    </div>
+
+    <div id="capturePane" class="dockPane" role="tabpanel" aria-labelledby="tabCapture" hidden>
+      <div class="dockGrid">
+        <label class="field"><span>Title</span><input id="capTitle" type="text" placeholder="e.g. Transfer confirmation" aria-label="Title of the screen to capture"></label>
+        <label class="field"><span>Where is the app?</span><input id="capNote" type="text" placeholder="URL for web, or “iOS simulator”" aria-label="Where the app runs"></label>
+      </div>
+      <div class="dockOpts">
+        <span>Claude opens the app, takes the screenshot and adds it to the map.</span>
+        <span class="spacer"></span>
+        <button id="capSend" class="pri" type="button">Capture it now</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="sessionPicker" class="dockFloat" role="dialog" aria-labelledby="pickTitle" hidden>
+    <div>
+      <h3 id="pickTitle">Which Claude answers this map?</h3>
+      <p class="pickSub">Requests from the app go to the session you pick. Only open sessions are listed.</p>
+    </div>
+    <div id="pickList">
+      <div id="pickGroups"></div>
+      <div class="pickFoot">
+        <p class="pickNote">Not here? Run <code>flow-map link</code> inside the session you want.</p>
+        <button id="askHelpBtn" class="ghost" type="button" aria-expanded="false" aria-controls="askHelp">Settings the session needs</button>
+      </div>
       <div id="askHelp" hidden></div>
     </div>
-  </div>
+    <div id="pickConfirm" class="pickCard" hidden>
+      <p><b id="pickName"></b><br><span id="pickDir" class="muted"></span></p>
+      <p id="pickBusy" class="muted warnNote">It is working now. Your requests will arrive between its steps.</p>
+      <p id="pickKeep" class="muted"></p>
+      <p id="pickMsg" role="alert"></p>
+      <div class="pickActs"><button id="pickBack" type="button">Back</button><button id="pickLink" class="pri" type="button">Link this map</button></div>
+    </div>
+    <div id="pickOff" class="pickCard" hidden>
+      <p><b id="offName"></b> can’t be reached from the app.</p>
+      <p class="muted">It has no address the app can use. Run this inside that session; the map keeps its current link until then.</p>
+      <pre id="offCommand"></pre>
+      <div class="pickActs"><button id="offBack" type="button">Back</button><span id="offCopyHere"></span></div>
+    </div>
+  </section>
 
-  <form id="askForm" class="dockPane" role="tabpanel" aria-labelledby="tabChange">
-    <div class="dockLine">
-      <textarea id="askText" rows="2" placeholder="Ask Claude for a change to this map…" aria-label="Ask Claude"></textarea>
-      <button id="askSend" class="pri" type="submit">Send</button>
-    </div>
-    <div id="askImages" hidden></div>
-    <div class="dockOpts">
-      <button id="askAttachBtn" class="ghost" type="button" aria-label="Attach an image" title="Attach an image">＋</button>
-      <input id="askFile" type="file" accept="image/png,image/jpeg" multiple hidden>
-      <label class="tog"><input id="askAttach" type="checkbox"><i></i><span id="askAttachText">Attach my comments (0)</span></label>
-      <button id="askWorker" type="button" hidden>Run with a new Claude</button>
-      <span class="spacer"></span>
-      <span id="askMsg" role="status"></span>
-    </div>
-  </form>
-
-  <div id="newScreen" class="dockPane" role="tabpanel" aria-labelledby="tabNew" hidden>
-    <div class="dockGrid">
-      <label class="field"><span>Title</span><input id="nsTitle" type="text" placeholder="Title of the new screen" aria-label="Title of the new screen"></label>
-      <label class="field"><span>Action that leads to it (optional)</span><input id="nsAction" type="text" placeholder="Action that leads to it (e.g. tap «Pay»)" aria-label="Action that leads to the new screen"></label>
-      <label class="field full"><span>What the screen needs</span><textarea id="nsDescription" rows="2" placeholder="What the screen needs…" aria-label="Description of the new screen"></textarea></label>
-    </div>
-    <div class="dockOpts">
-      <label id="nsFromLabel" class="tog"><input id="nsFrom" type="checkbox"><i></i>Reached from the selected screen</label>
-      <span class="spacer"></span>
-      <button id="nsCapture" type="button">Capture it now</button>
-      <button id="nsSend" class="pri" type="button">Ask for the screen</button>
-    </div>
-  </div>
-
-  <div id="capturePane" class="dockPane" role="tabpanel" aria-labelledby="tabCapture" hidden>
-    <div class="dockGrid">
-      <label class="field"><span>Title</span><input id="capTitle" type="text" placeholder="e.g. Transfer confirmation" aria-label="Title of the screen to capture"></label>
-      <label class="field"><span>Where is the app?</span><input id="capNote" type="text" placeholder="URL for web, or “iOS simulator”" aria-label="Where the app runs"></label>
-    </div>
-    <div class="dockOpts">
-      <span>Claude opens the app, takes the screenshot and adds it to the map.</span>
-      <span class="spacer"></span>
-      <button id="capSend" class="pri" type="button">Capture it now</button>
-    </div>
-  </div>
+  <nav id="dockBar" aria-label="Claude and map actions">
+    <button id="dockMark" class="dockTool" type="button" aria-pressed="false" aria-label="Mark area: select a screen first" title="Select a screen to mark an area" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1zM14 7l3 3"/></svg></button>
+    <span class="dockSep" aria-hidden="true"></span>
+    <button id="dockNew" class="dockTool" type="button" aria-pressed="false" aria-label="New screen" title="New screen"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 9v6M9 12h6"/></svg></button>
+    <button id="dockCapture" class="dockTool" type="button" aria-pressed="false" aria-label="Capture now" title="Capture now"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <span class="dockSep" aria-hidden="true"></span>
+    <button id="askState" type="button" aria-expanded="false" aria-controls="sessionPicker"><span class="dot"></span><span id="askStateText"></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button id="askOpen" class="pri" type="button" aria-expanded="false" aria-controls="askPanel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="lbl">Ask Claude</span></button>
+  </nav>
 </section>
 <div id="flowsPop" class="pop" hidden></div>
 <div id="results" class="pop" hidden></div>
@@ -932,7 +1005,7 @@ function showEmptyMapHelp() {
   const examples = STARTERS.map(([label, title, description]) => {
     const button = el('button', '', label);
     button.type = 'button';
-    button.onclick = () => { $('nsTitle').value = title; $('nsDescription').value = description; selectTab($('tabNew')); $('nsDescription').focus(); };
+    button.onclick = () => { $('nsTitle').value = title; $('nsDescription').value = description; showPanel($('tabNew')); $('nsDescription').focus(); };
     return button;
   });
   const another = el('a', '', 'Open another map…');
@@ -943,7 +1016,7 @@ function showEmptyMapHelp() {
     el('div', 'examples', null, ...examples),
     el('div', 'where', 'Saved in', el('code', 'shotpath', DATA.folder), copyButton('', DATA.folder), another),
   );
-  selectTab($('tabNew'));
+  showPanel($('tabNew'));
 }
 
 // called again when flows are hidden or shown
@@ -1348,7 +1421,19 @@ function updateTargetControls() {
   $('nsFrom').disabled = !open;
   if (!open) $('nsFrom').checked = false;
   updateExportButton();
+  updateDockMark();
 }
+// "Mark area" on the dock bar is the drawer's button seen from the canvas: it waits for an open screen and says why
+function updateDockMark() {
+  const open = Boolean(cur) && !$('nav').hidden;
+  const reason = !canAnnotate ? 'Open the map with the app to mark areas' : !open ? 'Select a screen to mark an area' : showingBefore ? 'Marking works on the current capture, not on an earlier one' : '';
+  const mark = $('dockMark');
+  mark.disabled = reason !== '';
+  mark.setAttribute('aria-pressed', String(annotating && !mark.disabled));
+  mark.title = reason || 'Mark area (A)';
+  mark.setAttribute('aria-label', reason ? 'Mark area: ' + reason : 'Mark area on the selected screen (A)');
+}
+$('dockMark').onclick = () => setAnnotating(!annotating);
 // server-only, and the server has no route to the entry screen (400)
 function updateExportButton() {
   $('exportRoute').hidden = !serverAnswered;
@@ -1485,6 +1570,7 @@ function setAnnotating(on) {
   if (annotating) htmlOf = null;
   $('ann').classList.toggle('on', annotating);
   setToggle('annBtn', annotating);
+  updateDockMark();
   $('annBanner').hidden = !annotating;
   renderViewMode();
   say(annotating ? 'Drag to mark an area, or click once for the whole screen.' : '');
@@ -1536,6 +1622,7 @@ function renderPills() {
 }
 function refreshAnn() {
   $('annWrap').hidden = !canAnnotate;
+  updateDockMark();
   $('annHint').hidden = canAnnotate || $('nav').hidden;
   $('copyTop').hidden = !canAnnotate || !anns.length;
   $('copyTop').textContent = `Copy annotations (${anns.length})`;
@@ -1708,14 +1795,42 @@ async function loadGroups() {
 // ---------- ask the Claude Code session linked to the map for changes ----------
 $('askAttach').onchange = () => { attachChosen = true; };
 // the dock's three panes, one shown at a time (each tab names its pane in aria-controls); what Claude answers always goes to the "Change the map" pane, so that is the one shown
+const askPanel = $('askPanel'), picker = $('sessionPicker');
 const dockTabs = [...document.querySelectorAll('#dockTabs [role=tab]')];
+const FIRST_FIELD = { tabChange: 'askText', tabNew: 'nsTitle', tabCapture: 'capTitle' };
 function selectTab(selected) {
   for (const tab of dockTabs) {
     tab.setAttribute('aria-selected', String(tab === selected));
     tab.tabIndex = tab === selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = tab !== selected;
   }
+  updateDockButtons();
 }
+// the bar's buttons say which pane the panel shows (Ask Claude is the "Change the map" one)
+function updateDockButtons() {
+  const shown = askPanel.hidden ? null : dockTabs.find(tab => tab.getAttribute('aria-selected') === 'true').id;
+  $('askOpen').setAttribute('aria-expanded', String(shown === 'tabChange'));
+  $('dockNew').setAttribute('aria-pressed', String(shown === 'tabNew'));
+  $('dockCapture').setAttribute('aria-pressed', String(shown === 'tabCapture'));
+}
+// the panel and the session picker never show together; `focus` moves the cursor to the pane's first field
+function showPanel(tab, { focus = false } = {}) {
+  closePicker();
+  selectTab(tab);
+  askPanel.hidden = false;
+  updateDockButtons();
+  if (focus) $(FIRST_FIELD[tab.id]).focus();
+}
+function hidePanel() { askPanel.hidden = true; updateDockButtons(); }
+// a bar button opens its pane, and closes the panel when that pane is already the one shown
+const toggleFromBar = tab => {
+  if (!askPanel.hidden && tab.getAttribute('aria-selected') === 'true') hidePanel();
+  else showPanel(tab, { focus: true });
+};
+$('askOpen').onclick = () => toggleFromBar($('tabChange'));
+$('dockNew').onclick = () => toggleFromBar($('tabNew'));
+$('dockCapture').onclick = () => toggleFromBar($('tabCapture'));
+$('panelClose').onclick = () => { hidePanel(); $('askOpen').focus(); };
 dockTabs.forEach(tab => { tab.onclick = () => selectTab(tab); });
 // the tabs pattern: arrows move between the tabs (wrapping), Home and End jump to the ends; the selected tab is the only one in the Tab order
 $('dockTabs').addEventListener('keydown', ev => {
@@ -1726,19 +1841,21 @@ $('dockTabs').addEventListener('keydown', ev => {
   selectTab(dockTabs[to]);
   dockTabs[to].focus();
 });
-const askSay = text => { $('askMsg').textContent = text; $('runMsg').textContent = text; selectTab($('tabChange')); };
+const askSay = text => { $('askMsg').textContent = text; $('runMsg').textContent = text; showPanel($('tabChange')); };
 let sessionAlive = true;  // what the last status answer said; new screens and re-captures go to the app's own Claude when it is false
+let sessionLinked = false;
 async function showAskBox() {
   try {
     const reply = await fetch('/__flowmap-app/session');
     if (!reply.ok) return;
     const session = await reply.json();
     serverAnswered = true; updateExportButton();
+    sessionLinked = Boolean(session.linked);
     sessionAlive = Boolean(session.alive);  // a map that is not linked reports no `alive`: it asks the app's own Claude
     $('ask').hidden = false;
-    $('askState').textContent = !session.linked ? 'Runs on its own' : sessionAlive ? 'Session linked' : 'Session gone';
+    $('askStateText').textContent = !session.linked ? 'Runs on its own' : sessionAlive ? 'Session linked' : 'Session gone';
     $('askState').title = !session.linked ? 'No session is linked: Claude runs on its own and asks you to approve commands'
-      : sessionAlive ? 'Requests go to the Claude Code session linked to this map' : 'The linked session is not open any more: relink it, or run with a new Claude';
+      : sessionAlive ? 'Requests go to the Claude Code session linked to this map' : 'The linked session is not open any more: pick another one, or run with a new Claude';
     $('askState').className = !session.linked ? '' : sessionAlive ? 'ok' : 'warn';
     $('askWorker').hidden = !session.linked || sessionAlive;
     $('designContract').hidden = false;
@@ -1760,6 +1877,121 @@ $('askHelpBtn').onclick = async () => {
     panel.replaceChildren(steps, settings);
   } catch (e) { panel.textContent = 'Could not load the instructions.'; }
 };
+
+// ---------- the session picker: the chip opens it; the list is asked for each time, ranked by the app ----------
+const PICK_VIEWS = { list: 'pickList', confirm: 'pickConfirm', off: 'pickOff' };
+const showPickView = name => { for (const [view, id] of Object.entries(PICK_VIEWS)) $(id).hidden = view !== name; };
+let pickAsk = 0;  // the list asked for last: an older answer that arrives late is dropped
+const inThisProject = cwd => { const root = cwd.replace(/\/+$/, ''); return DATA.folder === root || DATA.folder.startsWith(root + '/'); };
+const sinceText = updatedAt => {
+  const seconds = Math.max(0, Math.round((Date.now() - updatedAt) / 1000));
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return seconds + ' s ago';
+  if (seconds < 3600) return Math.round(seconds / 60) + ' min ago';
+  if (seconds < 86400) return Math.round(seconds / 3600) + ' h ago';
+  return Math.round(seconds / 86400) + ' d ago';
+};
+const shellQuote = text => /^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.replace(/'/g, "'\\''") + "'";
+function pickRow(session) {
+  const status = !session.linkable ? 'Not reachable' : session.status === 'busy' ? 'Busy' : 'Idle';
+  const detail = !session.linkable ? 'from here' : session.updatedAt == null ? '' : sinceText(session.updatedAt);
+  const row = el('button', 'pickRow' + (!session.linkable ? ' off' : session.status === 'busy' ? ' busy' : ''), null,
+    el('span', 'dot'), el('span', 'pickName', session.name), el('span', 'pickDir', session.cwd),
+    el('span', 'pickState', null, el('span', '', status), ...(detail ? [el('span', '', detail)] : [])));
+  row.type = 'button';
+  row.setAttribute('role', 'radio');
+  row.setAttribute('aria-checked', 'false');
+  row.onclick = () => session.linkable ? showConfirm(session) : showOff(session);
+  return row;
+}
+function renderSessions(sessions) {
+  const groups = [['In this project', sessions.filter(s => inThisProject(s.cwd))], ['Other projects', sessions.filter(s => !inThisProject(s.cwd))]].filter(([, rows]) => rows.length);
+  $('pickGroups').replaceChildren(...(groups.length ? groups.flatMap(([label, rows]) => {
+    const list = el('div', 'pickRows', null, ...rows.map(pickRow));
+    list.setAttribute('role', 'radiogroup');
+    list.setAttribute('aria-label', label);
+    return [el('div', 'pickGroup', label), list];
+  }) : [el('p', 'pickNote', 'No Claude Code session is open.')]));
+}
+async function showPickList() {
+  showPickView('list');
+  const ask = ++pickAsk;
+  const say = text => { if (ask === pickAsk) $('pickGroups').replaceChildren(el('p', 'pickNote', text)); };
+  say('Looking for open sessions…');
+  let reply;
+  try { reply = await fetch('/__flowmap-app/linkable-sessions'); } catch (e) { say('Could not reach the app.'); return; }
+  const body = await reply.json().catch(() => ({}));
+  if (!reply.ok) { say(body.error || 'Could not list the open sessions.'); return; }
+  if (ask !== pickAsk) return;
+  renderSessions(body.sessions);
+  $('pickGroups').querySelector('.pickRow')?.focus();
+}
+function showConfirm(session) {
+  showPickView('confirm');
+  $('pickName').textContent = session.name;
+  $('pickDir').textContent = session.cwd;
+  $('pickBusy').hidden = session.status !== 'busy';
+  $('pickKeep').textContent = (sessionLinked ? 'Replaces the current link. ' : '') + 'Messages go straight to that session; the app only tells you they were sent.';
+  $('pickMsg').textContent = '';
+  $('pickLink').disabled = false;
+  $('pickLink').onclick = () => linkSession(session.sessionId);
+  $('pickLink').focus();
+}
+function showOff(session) {
+  showPickView('off');
+  $('offName').textContent = session.name;
+  const command = 'flow-map link ' + shellQuote(DATA.folder);
+  $('offCommand').textContent = command;
+  const copy = copyButton('pri', command);
+  copy.textContent = 'Copy command';
+  $('offCopyHere').replaceChildren(copy);
+  copy.focus();
+}
+async function linkSession(sessionId) {
+  $('pickLink').disabled = true;
+  $('pickMsg').textContent = '';
+  try {
+    const r = await postJson('/__flowmap-app/link-session', { sessionId });
+    const body = await r.json().catch(() => ({}));
+    if (r.ok) { closePicker(); await showAskBox(); $('askState').focus(); return; }
+    $('pickMsg').textContent = body.error || 'Could not link this session.';
+  } catch (e) { $('pickMsg').textContent = 'Could not reach the app.'; }
+  $('pickLink').disabled = false;
+}
+function openPicker() {
+  hidePanel();
+  picker.hidden = false;
+  $('askState').setAttribute('aria-expanded', 'true');
+  showPickList();
+}
+function closePicker() {
+  pickAsk++;
+  picker.hidden = true;
+  $('askState').setAttribute('aria-expanded', 'false');
+  $('askHelp').hidden = true;
+  $('askHelpBtn').setAttribute('aria-expanded', 'false');
+}
+$('askState').onclick = () => { if (picker.hidden) openPicker(); else closePicker(); };
+$('pickBack').onclick = $('offBack').onclick = showPickList;
+// the rows are one group for the keyboard, though the screen splits them in two lists
+$('pickGroups').addEventListener('keydown', ev => {
+  const rows = [...$('pickGroups').querySelectorAll('.pickRow')], at = rows.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[ev.key];
+  if (at < 0 || to === undefined || !rows[to]) return;
+  ev.preventDefault();
+  rows[to].focus();
+});
+// Esc closes what is open above the bar, one layer at a time, before the drawer or the selection hear it; the focus goes back to the control that opened it
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape' || (askPanel.hidden && picker.hidden) || annotating || pending) return;
+  ev.stopPropagation();
+  const inside = $('ask').contains(document.activeElement) && document.activeElement !== $('askOpen') && document.activeElement !== $('askState');
+  const opener = picker.hidden ? $('askOpen') : $('askState');
+  hidePanel();
+  closePicker();
+  if (inside) opener.focus();
+});
+
 // Asks Claude through one of the app's endpoints and says what came of it. A started worker run is followed by pollRun,
 // which calls `clear` when it is done; the answer of the session calls it at once. Returns true while a run is being followed.
 // `startsRun`: the button only starts the app's own Claude, so it has no session to report on.
@@ -1923,7 +2155,7 @@ function showRunFailed(retry) {
   };
   $('runDismiss').hidden = false;
 }
-$('runDismiss').onclick = () => { showRunCard(false); $('tabChange').focus(); };
+$('runDismiss').onclick = () => { showRunCard(false); ($('askPanel').hidden ? $('askOpen') : $('tabChange')).focus(); };
 function endFollowing(onDone) {
   showRunCard(false);
   $('runEvents').hidden = true;
