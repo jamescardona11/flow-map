@@ -168,14 +168,23 @@
   .node .piece.t-screen { --t:#3d6f9e; }
   .node .piece.t-screen img { display:block; border-radius:10px 10px 0 0; border-bottom:1px solid var(--line2); }
   .node .piece.t-screen .card { padding:10px 14px; }
-  .node .piece.gfx { width:680px; z-index:5; box-shadow:0 18px 48px rgba(0,0,0,.6); }
-  .node .piece.gfx img { display:block; }
-  .node .piece.gfx .card { flex-direction:row; align-items:center; gap:12px; }
+  .node .piece.gfx { width:720px; z-index:5; box-shadow:0 18px 48px rgba(0,0,0,.6); }
   .node .piece.gfx .line { display:none; }
-  .node .piece.gfx .name { margin:0; flex:1; }
-  .node .gfxbtn { align-self:flex-start; margin-top:6px; font-size:11px; font-weight:600; color:var(--accent); background:var(--bg); border:1px solid var(--line2); border-radius:999px; padding:2px 10px; cursor:pointer; }
-  .node .piece.gfx .gfxbtn { margin:0; }
-  .node .gfxbtn:hover { border-color:var(--accent); }
+  .node .piece.gfx { border-radius:14px; overflow:hidden; }
+  .node .piece.t-actor.gfx .card { padding:14px 16px; }
+  .node .piece .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
+  .node .piece .chips:empty { display:none; }
+  .node .chip { font-size:11px; font-weight:600; color:var(--accent); background:var(--bg); border:1px solid var(--line2); border-radius:999px; padding:2px 10px; cursor:pointer; white-space:nowrap; }
+  .node .chip:hover { border-color:var(--accent); }
+  .node .chip.on { background:var(--accent); color:var(--bg); border-color:var(--accent); }
+  .node .chip.ask { color:var(--muted); border-style:dashed; font-weight:500; }
+  .node .piece .viewer { display:none; flex-direction:column; white-space:normal; }
+  .node .piece.gfx .viewer { display:flex; }
+  .node .piece .viewer img { display:block; width:100%; height:auto !important; border:0; border-top:1px solid var(--line2); border-radius:0; background:var(--bg); }
+  .node .piece .vbar { display:flex; align-items:center; gap:8px; padding:9px 14px; }
+  .node .piece .vtitle { flex:1; font-weight:600; font-size:13px; color:var(--fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .node .piece .vcount { font-size:12px; color:var(--muted); }
+  .node .piece .vnote { padding:0 14px 12px; font-size:13px; line-height:1.4; color:var(--muted); }
   .node:has(.piece.gfx) { z-index:5; }
   .node.dim { opacity:.18; }
   .node.picked img { outline:3px solid var(--accent); outline-offset:4px; }
@@ -341,6 +350,7 @@
     <input id="q" type="search" placeholder="Search screens ( / )" aria-label="Search screens" autocomplete="off">
     <button id="flowsBtn">Flows</button>
     <select id="flowSel" aria-label="Jump to a flow"></select>
+    <button id="collapseBtn" hidden title="Close every open image">Collapse all</button>
     <button id="tourBtn" hidden title="Walk one path step by step ( T )">Tour</button>
     <div id="zoomGroup" role="group" aria-label="Zoom">
       <button id="zout" aria-label="Zoom out">−</button>
@@ -803,24 +813,47 @@ const scheduleEdges = id => {
 };
 
 // A piece is a compact card: its name and up to two lines. Its type (meta.type) sets the shape and the colour, and
-// meta.highlight marks the piece the view is about. Its diagram is hidden until the person asks for it; the choice is kept.
+// meta.highlight marks the piece the view is about. What there is to look at stays closed: `meta.media` lists it as
+// [{ kind: 'screen' | 'diagram', ref: <id of the screen that holds the image and its detail page> }], one chip per kind.
+// A chip opens its images inside the card; a piece with nothing to show offers to ask for a graphic.
 const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', screen: 'Real screen' };
-const gfxShown = new Set((store.get('gfx') || '').split(',').filter(Boolean));
+const MEDIA_KINDS = { screen: 'Screens', diagram: 'Diagram' };
+const mediaOpen = new Map();  // piece id -> { kind, i }: the image open in its card
+const mediaOf = s => {
+  const own = (s.meta.media || []).filter(x => byId[x.ref] && MEDIA_KINDS[x.kind]);
+  return own.length || !MEDIA_KINDS[s.meta.type] || s.meta.graphic === false ? own : [{ kind: s.meta.type, ref: s.id }];
+};
+function askFor(s) {
+  $('ask').hidden = false;
+  $('askText').value = `For the piece "${s.title}" (${s.id}): add a diagram or a real capture that shows `;
+  $('askText').focus();
+}
 function pieceBody(s, img) {
-  const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service';
-  const btn = el('span', 'gfxbtn');
+  const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service', media = mediaOf(s);
   const lines = m.lines || [m.subtitle, ...(m.points || [])].filter(Boolean).slice(0, 2);
+  const chips = el('span', 'chips'), viewer = el('span', 'viewer');
   const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, img,
-    el('span', 'card', null,
-      el('span', 'name', s.title),
-      ...lines.slice(0, 2).map(x => el('span', 'line', x)),
-      ...(m.graphic === false ? [] : [btn])));
+    el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)), chips), viewer);
   box.style.minHeight = THUMB_H + 'px';
-  const sync = () => { const on = gfxShown.has(s.id); box.classList.toggle('gfx', on); btn.textContent = on ? 'Hide' : (m.button || 'Show diagram'); };
-  btn.onclick = e => {
-    e.stopPropagation();
-    gfxShown.has(s.id) ? gfxShown.delete(s.id) : gfxShown.add(s.id);
-    store.set('gfx', [...gfxShown].join(',') || null); sync();
+  const chip = (text, cls, run) => { const c = el('span', 'chip ' + cls, text); c.onclick = e => { e.stopPropagation(); run(); }; return c; };
+  const sync = () => {
+    const open = mediaOpen.get(s.id), list = open ? media.filter(x => x.kind === open.kind) : [];
+    box.classList.toggle('gfx', !!open);
+    chips.replaceChildren(...Object.keys(MEDIA_KINDS).filter(k => media.some(x => x.kind === k)).map(k => {
+      const n = media.filter(x => x.kind === k).length;
+      return chip(MEDIA_KINDS[k] + (n > 1 ? ' · ' + n : ''), open?.kind === k ? 'on' : '', () => { open?.kind === k ? mediaOpen.delete(s.id) : mediaOpen.set(s.id, { kind: k, i: 0 }); sync(); });
+    }), ...(media.length ? [] : [chip('+ ask for a graphic', 'ask', () => askFor(s))]));
+    if (!open) return viewer.replaceChildren();
+    const at = open.i % list.length, shot = byId[list[at].ref];
+    const step = d => chip(d < 0 ? '←' : '→', '', () => { open.i = (at + d + list.length) % list.length; sync(); });
+    viewer.replaceChildren(
+      Object.assign(thumbImg(shot.image), { alt: shot.title, loading: 'eager' }),
+      el('span', 'vbar', null,
+        ...(list.length > 1 ? [step(-1), el('span', 'vcount', `${at + 1} / ${list.length}`), step(1)] : []),
+        el('span', 'vtitle', shot.title),
+        chip(shot.id === s.id ? 'Detail' : 'Detail and traffic', '', () => openNav(shot.id, true)),
+        chip('Close', '', () => { mediaOpen.delete(s.id); sync(); })),
+      ...(shot.description && shot.id !== s.id ? [el('span', 'vnote', shot.description)] : []));
   };
   sync();
   return box;
@@ -1094,6 +1127,8 @@ function tourEnd() {
   document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
   if (e) track(e, () => drawEdge(e));
 }
+$('collapseBtn').hidden = !ARCH;
+$('collapseBtn').onclick = () => { mediaOpen.clear(); rebuildMap(); };
 $('tourBtn').hidden = !TOURS.length;
 $('tourBtn').onclick = () => tour ? tourEnd() : tourStart();
 addEventListener('keydown', e => {
@@ -1204,6 +1239,7 @@ $('resetBtn').onclick = async () => {
 };
 function revealFlowOf(id) {
   const flow = byId[id]?.flow;
+  if (byId[id]?.meta?.attached) return;  // it is shown inside the piece it belongs to
   if (flow && hidden.has(flow)) { hidden.delete(flow); rebuildMap(); }
 }
 $('zin').onclick = () => zoomCenter(1.25);
