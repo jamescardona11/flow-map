@@ -32,7 +32,12 @@ function openReader(id) {
   $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), close), frame);
   $('reader').hidden = false;
   closeNav();
-  focusScreen(id);
+  // The map stays where the reader left it. It moves only when the panel covers the piece, and only sideways, the least that shows it.
+  const n = nodeEl(id);
+  if (!n) return;
+  const box = n.getBoundingClientRect(), over = box.right + 24 - $('reader').getBoundingClientRect().left;
+  if (over > 0) animateTo(zoom, tx - Math.min(over, box.left - 24), ty);
+  n.classList.remove('flash'); void n.offsetWidth; n.classList.add('flash');
 }
 const drawerOpenNav = openNav;
 openNav = (id, ...rest) => isPiecePage(id) ? openReader(id) : (closeReader(), drawerOpenNav(id, ...rest));
