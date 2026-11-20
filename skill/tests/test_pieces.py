@@ -72,6 +72,13 @@ class PiecesTest(unittest.TestCase):
         with self.assertRaises(flowmap.FlowMapError):
             pieces.scaffold(str(fresh), "Shop", repo=None)
 
+    def test_a_term_inside_the_definition_of_another_term_does_not_break_the_page(self):
+        self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "summary": "The api and the db."}, SOURCE["nodes"][1]],
+                    "glossary": [{"id": "api", "term": "api", "def": "It talks to the db."}, {"id": "db", "term": "db", "def": "Behind the api."}]})
+        pieces.build(str(self.root), accept=False)
+        page = (self.root / "screens-src" / "api.html").read_text()
+        self.assertIn('<abbr title="It talks to the db.">api</abbr> and the <abbr title="Behind the api.">db</abbr>', page)
+
 
 if __name__ == "__main__":
     unittest.main()

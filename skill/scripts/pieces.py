@@ -130,11 +130,18 @@ def read_code(arch, lock, accept):
 def page(n, arch, code, edges):
     esc, nodes = html.escape, {x["id"]: x for x in arch["nodes"]}
     terms = sorted(arch.get("glossary", []), key=lambda g: -len(g["term"]))
-    def gloss(text):  # the first use of a glossary term in a text carries its definition
-        text = esc(text)
-        for g in terms:
-            text = re.sub(rf"(?<![\w>])({re.escape(esc(g['term']))})(?![\w<])", lambda m: f"<abbr title=\"{esc(g['def'])}\">{m.group(1)}</abbr>", text, count=1, flags=re.I)
-        return text
+    by_term = {g["term"].lower(): g for g in terms}
+    words = re.compile(r"(?<!\w)(" + "|".join(re.escape(g["term"]) for g in terms) + r")(?!\w)", re.I) if terms else None
+    def gloss(text):  # the first use of a glossary term in a text carries its definition; one pass, so a definition is never marked up
+        if not words: return esc(text)
+        seen, out, at = set(), [], 0
+        for m in words.finditer(text):
+            key = m.group(1).lower()
+            if key in seen: continue
+            seen.add(key)
+            out.append(esc(text[at:m.start()]) + f"<abbr title=\"{esc(by_term[key]['def'])}\">{esc(m.group(1))}</abbr>")
+            at = m.end()
+        return "".join(out) + esc(text[at:])
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
