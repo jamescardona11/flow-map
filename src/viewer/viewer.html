@@ -19,15 +19,33 @@
   button.ghost { background:transparent; border-color:transparent; color:var(--muted); padding:0 8px; height:28px; }
   button.ghost:hover:not(:disabled) { background:var(--panel2); color:var(--fg); border-color:transparent; }
   button.ghost.danger:hover:not(:disabled) { color:var(--danger); }
-  button.active { border-color:var(--warn); color:var(--warn); background:rgba(232,176,74,.12); }
+  button.active { border-color:var(--line2); color:var(--fg); background:var(--raise); box-shadow:inset 0 0 0 1px var(--line2); }  /* selected is neutral: amber is only for warnings */
   kbd { font:600 11px ui-monospace,Menlo,monospace; color:var(--muted); background:var(--bg); border:1px solid var(--line2); border-bottom-width:2px; border-radius:5px; padding:0 5px; margin-left:4px; }
   header { flex:none; min-height:48px; padding:7px 16px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; background:var(--panel); border-bottom:1px solid var(--line); position:relative; z-index:20; }
   header h1 { font-size:15px; font-weight:650; margin:0; min-width:0; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #chooseMap { flex:none; color:var(--muted); font-size:13px; text-decoration:none; white-space:nowrap; }
+  #chooseMap { flex:none; display:inline-flex; align-items:center; min-height:32px; padding:0 4px; color:var(--muted); font-size:13px; text-decoration:none; white-space:nowrap; }
   #chooseMap:hover { color:var(--fg); }
   #chooseMap:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #legend, #sub { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:12px; line-height:20px; padding:0 9px; border:1px solid var(--line2); border-radius:999px; white-space:nowrap; }
   #legend:empty, #sub:empty { display:none; }
+  #legend .warnCount { color:var(--warn); font-weight:600; }
+  /* the bar keeps what is used all the time; the rest is in the "⋯" menu, with a dot when something in it is not at its default */
+  #changesBadge { display:inline-block; min-width:18px; height:18px; line-height:18px; padding:0 5px; margin-left:6px; border-radius:9px; background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:700; text-align:center; }
+  #topMore { position:relative; flex:none; }
+  body.pieces #topMore { display:none; }
+  #topMoreBtn { position:relative; width:32px; padding:0; display:grid; place-items:center; }
+  #topMoreDot { position:absolute; top:-3px; right:-3px; width:8px; height:8px; box-sizing:content-box; border:2px solid var(--panel); border-radius:50%; background:var(--accent); }
+  #topMoreMenu { position:absolute; right:0; top:calc(100% + 6px); z-index:3; width:min(320px, calc(100vw - 24px)); padding:4px; background:var(--panel); border:1px solid var(--line2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  #topMoreMenu button { display:flex; width:100%; align-items:center; gap:10px; height:36px; border:0; background:transparent; border-radius:8px; text-align:left; }
+  #topMoreMenu button:hover:not(:disabled), #topMoreMenu button:focus-visible, #topMoreMenu button.active { background:var(--raise); }
+  #topMoreMenu button:focus-visible { outline-offset:-2px; }
+  #topMoreMenu kbd { margin-left:auto; }
+  #topMoreMenu .menuNote, #topMoreMenu #resetBtn:not(.active)::after { margin-left:auto; color:var(--warn); font-size:11px; }
+  #topMoreMenu #resetBtn:not(.active)::after { content:'custom'; }
+  #topMoreMenu .chk { width:16px; height:16px; border-radius:5px; border:1px solid #5a6a7c; background:var(--bg); display:grid; place-items:center; flex:none; }
+  #topMoreMenu [aria-checked=true] .chk { background:var(--accent); border-color:var(--accent); }
+  #topMoreMenu [aria-checked=true] .chk::after { content:''; width:4px; height:8px; border:solid var(--accent-ink); border-width:0 2px 2px 0; transform:rotate(45deg) translate(-1px,-1px); }
+  .menuSep { height:1px; background:var(--line); margin:4px 8px; }
   #blocks { position:fixed; top:calc(var(--bar-h) + 8px); left:16px; z-index:12; max-width:min(520px, calc(100vw - 32px)); background:var(--panel); border:1px solid rgba(232,176,74,.5); border-radius:12px; padding:4px 12px; color:var(--warn); font-size:12px; cursor:pointer; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   #blocks.open { display:block; }
   .tools { margin-left:auto; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; align-items:center; }
@@ -158,7 +176,7 @@
   #zoomGroup, #compareGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
   #zoomGroup button, #compareGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
   #zoomGroup button:hover:not(:disabled), #compareGroup button:hover:not(:disabled) { background:#202833; }
-  #compareGroup button.active { background:rgba(232,176,74,.12); color:var(--warn); }
+  #compareGroup button.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
   #compareGroup button:disabled { opacity:.45; cursor:default; }
   #zlabel { align-self:stretch; display:flex; align-items:center; justify-content:center; min-width:42px; text-align:center; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
   #empty { position:absolute; left:calc((100% - var(--dock-right)) / 2); top:38%; transform:translate(-50%, -50%); width:min(560px, calc(100% - var(--dock-right) - 32px)); padding:24px; text-align:center; color:var(--muted); cursor:default; user-select:text; -webkit-user-select:text; }
@@ -276,7 +294,6 @@
   button.lab { height:auto; cursor:pointer; color:var(--fg); }
   button.lab:hover { border-color:var(--accent); background:#161c23; }
   .no-edges #svg > path:not(.front), .no-edges .lab:not(.f) { display:none; }  /* Connections off: the unexplored stubs are not connections yet */
-  #edgesBtn[aria-pressed=false] { border-color:var(--warn); color:var(--warn); }
   path.hit { pointer-events:stroke; cursor:pointer; }
   path.hit:hover { stroke:rgba(140,196,238,.25); }
   .node.flash img { animation:flash 1.4s ease-out; }
@@ -409,8 +426,8 @@
     #runMsg { flex-basis:140px; white-space:normal; overflow:visible; text-overflow:clip; }
     header { height:auto; min-height:48px; padding:6px 12px; flex-wrap:wrap; }
     .tools { flex:1 1 100%; margin-left:0; }
-    #q { flex:1 1 140px; width:auto; min-width:0; }
-    #flowSel { max-width:100%; }
+    #q { flex:1 1 80px; width:auto; min-width:0; }
+    #flowSel { max-width:112px; }
     .dockGrid .field { flex-basis:100%; }
     #dockTabs button { padding:0 8px; }
   }
@@ -451,10 +468,8 @@
   <span id="legend"></span>
   <div class="tools">
     <input id="q" type="search" placeholder="Search screens ( / )" aria-label="Search screens" autocomplete="off">
-    <button id="flowsBtn">Flows</button>
     <div id="viewSel" role="tablist" aria-label="What to look at" hidden></div>
     <select id="flowSel" aria-label="Jump to a flow"></select>
-    <button id="collapseBtn" hidden title="Close every open image">Collapse all</button>
     <button id="studyBtn" hidden title="Question cards: answer, then see the piece that holds the answer ( S )">Cards</button>
     <button id="tourBtn" hidden title="Walk one path step by step ( T )">Tour</button>
     <div id="zoomGroup" role="group" aria-label="Zoom">
@@ -463,22 +478,30 @@
       <button id="zin" aria-label="Zoom in">+</button>
       <button id="zfit">Fit</button>
     </div>
-    <button id="groupBtn" hidden title="Group the selected screens so they move together (shift-click or press Space on a screen to select)">Group <kbd>G</kbd></button>
     <form id="groupForm" hidden>
       <input id="groupName" maxlength="60" placeholder="Group name" aria-label="Group name" autocomplete="off">
       <button class="pri" type="submit">Save</button>
       <button id="groupCancel" type="button">Cancel</button>
     </form>
     <span id="groupMsg" role="status"></span>
-    <button id="resetBtn" hidden title="Forget the positions you dragged and use the automatic layout">Reset layout</button>
     <div id="compareGroup" role="group" aria-label="What the map draws" title="After: the current captures. Before: the earlier ones, in the same places. Both: side by side.">
       <button data-mode="after">After</button><button data-mode="before">Before</button><button data-mode="both">Both</button>
     </div>
-    <button id="edgesBtn" aria-pressed="true" title="Hide or show the connections between screens (E)">Connections</button>
-    <button id="changesBtn" title="Every capture of every screen, newest first">Changes</button>
-    <button id="copyTop" hidden>Copy annotations</button>
-    <button id="navBtn">Details</button>
+    <button id="changesBtn" title="Every capture of every screen, newest first">Changes<span id="changesBadge" hidden></span></button>
     <details id="more" hidden><summary aria-label="More options">More</summary><div class="menu"></div></details>
+    <div id="topMore">
+      <button id="topMoreBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="topMoreMenu" aria-label="More options"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg><span id="topMoreDot" hidden></span></button>
+      <div id="topMoreMenu" role="menu" aria-label="More options" hidden>
+        <button id="edgesBtn" role="menuitemcheckbox" aria-checked="true" title="Hide or show the connections between screens (E)"><span class="chk" aria-hidden="true"></span>Connections<kbd>E</kbd></button>
+        <button id="flowsBtn" role="menuitem">Flows<span id="flowsNote" class="menuNote" hidden></span></button>
+        <button id="collapseBtn" role="menuitem" hidden title="Close every open image">Collapse all</button>
+        <button id="groupBtn" role="menuitem" hidden title="Group the selected screens so they move together (shift-click or press Space on a screen to select)">Group selected screens<kbd>G</kbd></button>
+        <button id="resetBtn" role="menuitem" hidden title="Forget the positions you dragged and use the automatic layout">Reset layout</button>
+        <div class="menuSep" role="separator"></div>
+        <button id="copyTop" role="menuitem" hidden>Copy annotations</button>
+        <button id="navBtn" role="menuitem">Details panel</button>
+      </div>
+    </div>
   </div>
 </header>
 <div id="mapChanged" role="status" hidden>The map changed. <button id="mapChangedReload" class="pri" type="button">Reload</button></div>
@@ -723,8 +746,9 @@ const store = {
 // Connections: one class on #view hides every edge line and label (nothing is redrawn); the choice is kept per browser and applied before the map is drawn
 function setEdgesShown(shown) {
   $('view').classList.toggle('no-edges', !shown);
-  $('edgesBtn').setAttribute('aria-pressed', String(shown));
+  $('edgesBtn').setAttribute('aria-checked', String(shown));
   store.set('edges', shown ? null : 'hidden');
+  syncMoreDot();
 }
 setEdgesShown(store.get('edges') !== 'hidden');
 $('edgesBtn').onclick = () => setEdgesShown($('view').classList.contains('no-edges'));
@@ -769,13 +793,18 @@ const bandsOf = () => visibleFlows().flatMap(f => {
   return openFlow && byId[openFlow.piece].flow === f.id ? [...own, { flow: FLOWMAP, ids: openFlow.ids }] : own;
 }).filter(b => b.ids.length);
 const visibleFlows = () => DATA.flows.filter(f => !hidden.has(f.id));
+// Only the counts that are not zero: "6 screens", then "2 unexplored branches" and "3 changed" when there are any.
 function updateLegend() {
   const hiddenCount = screens.length - shownScreens().length;
-  $('legend').textContent = [
-    `${screens.length} ${NOUN}${hiddenCount ? ` (${hiddenCount} hidden)` : ''}`,
-    `${DATA.frontier.length} unexplored branches`,
-    `${screens.filter(s => s.status === 'changed').length} changed`,
-  ].join(' · ');
+  const unexplored = DATA.frontier.length, changed = screens.filter(s => s.status === 'changed').length;
+  const counts = [`${screens.length} ${NOUN}${hiddenCount ? ` (${hiddenCount} hidden)` : ''}`];
+  if (unexplored) counts.push(el('span', 'warnCount', `${unexplored} unexplored ${unexplored === 1 ? 'branch' : 'branches'}`));
+  if (changed) counts.push(el('span', 'warnCount', `${changed} changed`));
+  $('legend').replaceChildren(...counts.flatMap((part, i) => i ? [' · ', part] : [part]));
+  if (PIECES) return;  // its "Capture history" button has no badge
+  $('changesBadge').hidden = !changed;
+  $('changesBadge').textContent = changed;
+  if (changed) $('changesBtn').setAttribute('aria-label', `Changes (${changed} changed)`); else $('changesBtn').removeAttribute('aria-label');
 }
 
 // ---------- map ----------
@@ -1560,7 +1589,9 @@ function syncFlows() {
     const dot = el('span', 'dot'); dot.style.background = f.color;
     return el('label', 'fl', null, cb, dot, `${f.title} (${screens.filter(sc => sc.flow === f.id).length})`);
   }));
-  $('flowsBtn').textContent = hidden.size ? `Flows (${hidden.size} hidden)` : 'Flows';
+  if (PIECES) $('flowsBtn').textContent = hidden.size ? `Flows (${hidden.size} hidden)` : 'Flows';
+  else { $('flowsNote').hidden = !hidden.size; $('flowsNote').textContent = `${hidden.size} hidden`; }
+  syncMoreDot();
 }
 $('flowsBtn').onclick = ev => { ev.stopPropagation(); $('flowsPop').hidden = !$('flowsPop').hidden; $('results').hidden = true; };
 let saveTimer = 0, resetArmed = false;
@@ -1568,6 +1599,7 @@ function updateResetBtn() {
   $('resetBtn').hidden = !Object.keys(custom).length;
   $('resetBtn').textContent = resetArmed ? 'Click again to reset' : 'Reset layout';
   $('resetBtn').classList.toggle('active', resetArmed);  // no aria-pressed: its label already says what the next click does
+  syncMoreDot();
 }
 const setToggle = (id, on) => { $(id).classList.toggle('active', on); $(id).setAttribute('aria-pressed', String(Boolean(on))); };
 const localLayout = () => store.set(LKEY, JSON.stringify(custom));
@@ -1613,6 +1645,52 @@ $('compareGroup').hidden = !hasBefore;  // a map with no "before" has nothing to
 document.querySelectorAll('#compareGroup button').forEach(b => b.onclick = () => {
   mode = b.dataset.mode; syncCompare(); store.set('compare', mode); rebuildMap();
 });
+
+// ---------- the "⋯" menu of the bar ----------
+// Same keyboard behaviour as the drawer's menu. Connections (a checkbox) and the first click of Reset layout (it only arms the
+// confirmation) keep the menu open; any other item closes it. Focus goes back to "⋯" unless the item moved it somewhere (the group name).
+const topMenuItems = () => [...$('topMoreMenu').querySelectorAll('[role^=menuitem]:not(:disabled):not([hidden])')];
+function setTopMenu(open) {
+  $('topMoreMenu').hidden = !open;
+  $('topMoreBtn').setAttribute('aria-expanded', String(open));
+}
+// the blue dot: something that is not on the bar (arrows, flows, layout) is not at its default
+function syncMoreDot() {
+  const custom = $('edgesBtn').getAttribute('aria-checked') === 'false' || $('flowsNote')?.hidden === false || !$('resetBtn').hidden;
+  $('topMoreDot').hidden = !custom;
+  $('topMoreBtn').title = custom ? 'More options (some are not at their default)' : '';
+}
+$('topMoreBtn').onclick = () => {
+  setTopMenu($('topMoreMenu').hidden);
+  if (!$('topMoreMenu').hidden) topMenuItems()[0]?.focus();
+};
+$('topMoreMenu').onkeydown = e => {
+  if (e.key === 'Tab') { setTopMenu(false); return; }  // focus moves on: the menu is no trap
+  e.stopPropagation();  // the map's shortcuts (E, G, 0…) do not act while the menu has the focus
+  const items = topMenuItems(), at = items.indexOf(document.activeElement);
+  if (e.key === 'Escape') { setTopMenu(false); $('topMoreBtn').focus(); }
+  else if (e.key === 'ArrowDown') items[(at + 1) % items.length]?.focus();
+  else if (e.key === 'ArrowUp') items[(at - 1 + items.length) % items.length]?.focus();
+  else if (e.key === 'Home') items[0]?.focus();
+  else if (e.key === 'End') items.at(-1)?.focus();
+  else return;
+  e.preventDefault();
+};
+// in the capture phase: Flows and Changes stop the click from bubbling
+$('topMoreMenu').addEventListener('click', e => {
+  const item = e.target.closest('[role^=menuitem]');
+  if (!item || $('topMoreMenu').hidden || item.id === 'edgesBtn' || (item.id === 'resetBtn' && !resetArmed)) return;
+  setTopMenu(false);
+  setTimeout(() => { if (!document.activeElement || document.activeElement === document.body || $('topMoreMenu').contains(document.activeElement)) $('topMoreBtn').focus(); });
+}, true);
+addEventListener('pointerdown', e => { if (!$('topMoreMenu').hidden && !$('topMore').contains(e.target)) setTopMenu(false); });
+syncMoreDot();
+if (PIECES) {  // a map of pieces keeps its own "More" (above) and the bar it had: the two controls that stayed out of it go back where they were
+  for (const b of [$('groupBtn'), $('copyTop')]) b.removeAttribute('role');
+  $('groupBtn').firstChild.textContent = 'Group ';
+  $('groupForm').before($('groupBtn'));
+  $('more').before($('copyTop'));
+}
 
 // ---------- groups ----------
 const GROUP_PAD = 24, GROUP_HEAD = 80;  // the gap on top leaves room for the flow title and the group label

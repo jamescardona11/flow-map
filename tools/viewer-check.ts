@@ -270,7 +270,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("ask box", () => w.page.locator("#ask").isVisible());
       const layout = await w.page.evaluate(() => {
         const header = document.querySelector("header")!;
-        const inBar = ["chooseMap", "title", "legend", "q", "flowsBtn", "zout", "zlabel", "zin", "zfit", "changesBtn", "navBtn"];
+        const inBar = ["chooseMap", "title", "legend", "q", "flowSel", "zout", "zlabel", "zin", "zfit", "changesBtn", "topMoreBtn"];
         const notInBar = ["ask", "newScreen", "designContract", "runEvents", "runApproval"];
         const view = document.getElementById("view")!.getBoundingClientRect();
         return {
@@ -1276,7 +1276,7 @@ const scenarios: Record<string, () => Promise<string>> = {
         return {
           width: innerWidth, bottom: box.bottom, scroll: header.scrollWidth, client: header.clientWidth, title: title.width,
           clipped: controls.filter((el) => { const b = el.getBoundingClientRect(); return b.right > innerWidth + 0.5 || b.left < -0.5; }).map((el) => el.id || el.tagName),
-          unreachable: ["navBtn", "changesBtn"].filter((id) => { const b = document.getElementById(id)!.getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.id !== id; }),
+          unreachable: ["topMoreBtn", "changesBtn"].filter((id) => { const b = document.getElementById(id)!.getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.id !== id; }),
           viewTop: document.getElementById("view")!.getBoundingClientRect().top,
           navTop: nav.hidden ? null : nav.getBoundingClientRect().top,
         };
@@ -1291,13 +1291,16 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (b.title < 1) problems.push(`the title has ${b.title}px`);
         if (problems.length) throw new Error(`${where}: ${problems.join("; ")}`);
       };
-      await w.page.evaluate(() => { for (const id of ["groupBtn", "resetBtn", "copyTop"]) document.getElementById(id)!.hidden = false; });
+      await w.page.evaluate(() => {  // what the bar can show beyond its usual controls: the group form and the count on Changes
+        document.getElementById("groupForm")!.hidden = false;
+        const badge = document.getElementById("changesBadge")!; badge.hidden = false; badge.textContent = "12";
+      });
       await check("at 390 wide", false);
 
       await w.page.setViewportSize({ width: 1100, height: 800 });
       await w.page.evaluate(() => { location.hash = "#/s/a1-home"; });
       await until("drawer open", () => w.page.locator("#nav").isVisible());
-      await check("at 1100 wide with every optional button", true);
+      await check("at 1100 wide with the group form and the changes count", true);
       return "ok";
     } finally { await w.close(); }
   },
@@ -1517,6 +1520,87 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
+  // the bar keeps the controls used all the time; the rest is in the "⋯" menu, which says with a dot when something in it is not at its default
+  async topBarMenu() {
+    const w = await world([{ before: [init] }]);
+    try {
+      const problems: string[] = [];
+      const visible = (sel: string) => w.page.locator(sel).isVisible();
+      const text = (sel: string) => w.page.evaluate((s: string) => document.querySelector(s)!.textContent, sel);
+      await w.page.goto(w.base + "/");
+      await until("nodes drawn", async () => (await w.page.locator(".node").count()) > 0);
+      // the counts: a part that is zero is not shown
+      const plain = await text("#legend");
+      if (/unexplored|changed/.test(plain ?? "")) problems.push(`the counts show a zero part: "${plain}"`);
+      if (await visible("#changesBadge")) problems.push("Changes has a count when nothing changed");
+
+      // a map with a changed screen, an unexplored branch, a "before" and two flows
+      const map = JSON.parse(await readFile(join(w.folder, "map.json"), "utf8"));
+      map.flows.push({ id: "other", title: "Other", color: "#6fcf97" });
+      map.screens.push({ ...map.screens[0], id: "a2-next", title: "Next", status: "changed", previous: "screens/a1-home.png" }, { ...map.screens[0], id: "a3-other", title: "Other", flow: "other" });
+      map.frontier = [{ from: "a2-next", action: "open settings" }];
+      await writeFile(join(w.folder, "map.json"), JSON.stringify(map));
+      await until("the page reloads with the new map", async () => (await w.page.locator(".node").count()) === 3);
+      const counts = await text("#legend");
+      if (counts !== "3 screens · 1 unexplored branch · 1 changed") problems.push(`the counts are "${counts}"`);
+      if ((await text("#changesBadge")) !== "1" || !(await visible("#changesBadge"))) problems.push("Changes does not show the number of changed screens");
+
+      // the bar and the closed menu
+      const onBar = ["#q", "#flowSel", "#zoomGroup", "#compareGroup", "#changesBtn", "#topMoreBtn"], inMenu = ["#edgesBtn", "#flowsBtn", "#navBtn"];
+      for (const sel of onBar) if (!(await visible(sel))) problems.push(`${sel} is not on the bar`);
+      for (const sel of inMenu) if (await visible(sel)) problems.push(`${sel} is on the bar, it belongs in the menu`);
+      const attr = (sel: string, name: string) => w.page.getAttribute(sel, name);
+      if ((await attr("#topMoreBtn", "aria-haspopup")) !== "menu" || (await attr("#topMoreBtn", "aria-expanded")) !== "false" || (await attr("#topMoreBtn", "aria-label")) !== "More options") problems.push("the ⋯ button is not a closed menu button named More options");
+      if (await visible("#topMoreDot")) problems.push("the dot shows with everything at its default");
+      // selected is not amber
+      const amber = await w.page.evaluate(() => { const b = document.querySelector("#compareGroup button.active")!, c = getComputedStyle(b); return `${c.color} ${c.backgroundColor}`.includes("232, 176, 74"); });
+      if (amber) problems.push("the selected button of the compare group is amber");
+
+      // the open menu: roles, order and focus
+      await w.page.click("#topMoreBtn");
+      if (!(await visible("#topMoreMenu")) || (await attr("#topMoreBtn", "aria-expanded")) !== "true") problems.push("clicking ⋯ does not open the menu");
+      if ((await attr("#topMoreMenu", "role")) !== "menu" || (await attr("#edgesBtn", "role")) !== "menuitemcheckbox" || (await attr("#edgesBtn", "aria-checked")) !== "true") problems.push("the menu or Connections do not use the menu and menuitemcheckbox roles");
+      if (!(await w.page.evaluate(() => document.getElementById("topMoreMenu")!.contains(document.activeElement)))) problems.push("opening the menu does not move the focus into it");
+      const order = await w.page.evaluate(() => Array.from(document.querySelectorAll("#topMoreMenu > *")).map((n) => n.id || n.getAttribute("role")).join(","));
+      if (order !== "edgesBtn,flowsBtn,collapseBtn,groupBtn,resetBtn,separator,copyTop,navBtn") problems.push(`the menu items are in this order: ${order}`);
+      await w.page.keyboard.press("ArrowDown");
+      if ((await w.page.evaluate(() => document.activeElement?.id)) !== "flowsBtn") problems.push("ArrowDown does not go to the next item");
+      await w.page.keyboard.press("End");
+      if ((await w.page.evaluate(() => document.activeElement?.id)) !== "navBtn") problems.push("End does not go to the last visible item");
+
+      // Connections off: the checkbox and the dot say so, and the menu stays open
+      await w.page.click("#edgesBtn");
+      if ((await attr("#edgesBtn", "aria-checked")) !== "false" || !(await visible("#topMoreDot")) || !(await visible("#topMoreMenu"))) problems.push("hiding the connections does not show the dot and keep the menu open");
+      await w.page.click("#edgesBtn");
+      if (await visible("#topMoreDot")) problems.push("the dot stays after the connections are shown again");
+
+      // Esc closes and returns the focus; a click outside closes
+      await w.page.keyboard.press("Escape");
+      if (await visible("#topMoreMenu") || !(await w.page.evaluate(() => document.activeElement?.id === "topMoreBtn"))) problems.push("Esc does not close the menu and focus ⋯");
+      await w.page.click("#topMoreBtn");
+      await w.page.click("#title");
+      if (await visible("#topMoreMenu")) problems.push("a click outside does not close the menu");
+
+      // Flows: the item closes the menu and opens its list; hiding a flow is noted in the menu and with the dot
+      await w.page.click("#topMoreBtn");
+      await w.page.click("#flowsBtn");
+      if (await visible("#topMoreMenu") || !(await visible("#flowsPop"))) problems.push("Flows does not close the menu and open its list");
+      await w.page.click("#flowsPop label:nth-of-type(2) input");
+      await until("the flow is hidden", async () => (await w.page.locator(".node").count()) === 2);
+      if (!(await visible("#topMoreDot"))) problems.push("the dot does not show with a flow hidden");
+      await w.page.click("#topMoreBtn");
+      if ((await text("#flowsNote")) !== "1 hidden") problems.push("the menu does not say how many flows are hidden");
+      await w.page.keyboard.press("Escape");
+
+      // every item, for the order and the separator
+      await w.page.evaluate(() => { for (const id of ["collapseBtn", "groupBtn", "resetBtn", "copyTop"]) document.getElementById(id)!.hidden = false; });
+      await w.page.click("#topMoreBtn");
+      const all = await w.page.evaluate(() => Array.from(document.querySelectorAll("#topMoreMenu [role^=menuitem]")).filter((b) => b.checkVisibility()).map((b) => b.id).join(","));
+      if (all !== "edgesBtn,flowsBtn,collapseBtn,groupBtn,resetBtn,copyTop,navBtn") problems.push(`with every item shown the menu has: ${all}`);
+      if (problems.length) throw new Error(problems.join("; "));
+      return "ok";
+    } finally { await w.close(); }
+  },
   // the Connections button hides every edge (line, arrowhead, label) without redrawing the map, remembers the choice per browser, and E toggles it
   async connectionsToggle() {
     const w = await world([{ before: [init] }]);
@@ -1534,18 +1618,20 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.goto(w.base + "/");
       const ready = async () => (await w.page.locator(".node").count()) === 3;
       await until("three nodes drawn", ready);
+      await new Promise((r) => setTimeout(r, 1000));  // the map file was just written: the page may still reload once, which would close the menu
+      await until("three nodes drawn after the reload", ready);
       // what is on screen: edge lines and labels (the unexplored stub and its label are not connections yet), screens, their title tags and the flow headings
       const look = () => w.page.evaluate(() => {
         const shown = (el: Element) => { const b = el.getBoundingClientRect(); return el.checkVisibility() && (b.width > 0 || b.height > 0); };
         const count = (sel: string) => Array.from(document.querySelectorAll(sel)).filter(shown).length;
         return {
-          pressed: document.getElementById("edgesBtn")?.getAttribute("aria-pressed") ?? "missing",
+          pressed: document.getElementById("edgesBtn")?.getAttribute("aria-checked") ?? "missing",
           edgeLines: count('#svg > path:not([stroke="#e0a63a"])'), edgeLabels: count(".lab:not(.f)"),
           nodes: count(".node"), tags: count(".node .tag"), zones: count(".zone"), frontier: count(".lab.f"),
         };
       });
       const start = await look();
-      if (start.pressed !== "true") throw new Error(`by default aria-pressed is ${start.pressed}, expected true`);
+      if (start.pressed !== "true") throw new Error(`by default aria-checked is ${start.pressed}, expected true`);
       if (start.edgeLines < 2 || start.edgeLabels !== 2) throw new Error(`by default the edges are not drawn: ${JSON.stringify(start)}`);
       if (start.nodes !== 3 || start.zones < 1 || start.frontier !== 1) throw new Error(`the fixture is not what the scenario expects: ${JSON.stringify(start)}`);
       const hiddenState = { ...start, pressed: "false", edgeLines: 0, edgeLabels: 0 };
@@ -1554,9 +1640,12 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (JSON.stringify(now) !== JSON.stringify(hiddenState)) throw new Error(`${when}: expected ${JSON.stringify(hiddenState)}, got ${JSON.stringify(now)}`);
       };
 
+      await w.page.click("#topMoreBtn");
       await w.page.click("#edgesBtn");
       await expectHidden("after clicking Connections");
+      if (!(await w.page.locator("#topMoreMenu").isVisible())) throw new Error("the menu closed when a checkbox was toggled");
       await w.page.click("#edgesBtn");
+      await w.page.keyboard.press("Escape");
       const again = await look();
       if (JSON.stringify(again) !== JSON.stringify(start)) throw new Error(`clicking again did not restore the map: ${JSON.stringify(again)} vs ${JSON.stringify(start)}`);
 
