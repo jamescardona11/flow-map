@@ -897,7 +897,7 @@ function pieceBody(s, img) {
         const on = openFlow?.piece === s.id;
         return chip(`${on ? 'Hide flow map' : 'Flow map'} · ${n} ${n === 1 ? 'screen' : 'screens'}`, on ? 'on' : '', () => setOpenFlow(on ? null : { piece: s.id, ids: of.map(x => x.ref) }));
       }
-      return chip(MEDIA_KINDS[k] + (n > 1 ? ' · ' + n : ''), open?.kind === k ? 'on' : '', () => { open?.kind === k ? mediaOpen.delete(s.id) : mediaOpen.set(s.id, { kind: k, i: 0 }); sync(); });
+      return chip((k === 'screen' ? 'Enlarge' : MEDIA_KINDS[k]) + (n > 1 ? ' · ' + n : ''), open?.kind === k ? 'on' : '', () => { open?.kind === k ? mediaOpen.delete(s.id) : mediaOpen.set(s.id, { kind: k, i: 0 }); sync(); });
     }), ...(media.length ? [] : [chip('+ ask for a graphic', 'ask', () => askFor(s))]));
     if (!open) return viewer.replaceChildren();
     const at = open.i % list.length, shot = byId[list[at].ref];
