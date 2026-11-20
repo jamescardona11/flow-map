@@ -321,20 +321,20 @@
   }
 
   /* walkthrough: one step lights one piece and the arrow that reaches it; the rest of the map dims */
-  #tour { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:30; width:min(760px, calc(100vw - 32px)); display:flex; gap:14px; padding:14px 16px; background:var(--panel); border:1px solid var(--line2); border-radius:14px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
-  #tour .tbody { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
-  #tour .tcount { font:600 11px system-ui; letter-spacing:.08em; text-transform:uppercase; color:#e0a63a; display:flex; gap:10px; align-items:center; }
-  #tour .tcount select { font:inherit; text-transform:none; letter-spacing:0; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:1px 4px; }
-  #tour .tbar { flex:1; height:3px; background:var(--line2); border-radius:2px; overflow:hidden; }
-  #tour .tbar i { display:block; height:100%; background:#e0a63a; transition:width .2s; }
-  #tour h2 { margin:0; font-size:16px; }
-  #tour p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.45; }
-  #tour .tevent { align-self:flex-start; font:12px ui-monospace,Menlo,monospace; color:#cfe3f5; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #tour .tbtns { display:flex; gap:8px; margin-top:4px; align-items:center; }
-  #tour .tbtns .sp { flex:1; }
-  #tour .tshot { flex:none; width:230px; height:auto; padding:0; border:1px solid var(--line2); border-radius:8px; overflow:hidden; background:var(--bg); cursor:zoom-in; align-self:flex-start; }
-  #tour .tshot img { display:block; width:100%; height:auto; }
-  #tour .tshot span { display:block; font-size:11px; color:var(--muted); padding:3px 6px; text-align:left; }
+  .deck { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:30; width:min(760px, calc(100vw - 32px)); display:flex; gap:14px; padding:14px 16px; background:var(--panel); border:1px solid var(--line2); border-radius:14px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  .deck .tbody { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
+  .deck .tcount { font:600 11px system-ui; letter-spacing:.08em; text-transform:uppercase; color:#e0a63a; display:flex; gap:10px; align-items:center; }
+  .deck .tcount select { font:inherit; text-transform:none; letter-spacing:0; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:1px 4px; }
+  .deck .tbar { flex:1; height:3px; background:var(--line2); border-radius:2px; overflow:hidden; }
+  .deck .tbar i { display:block; height:100%; background:#e0a63a; transition:width .2s; }
+  .deck h2 { margin:0; font-size:16px; }
+  .deck p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.45; }
+  .deck .tevent { align-self:flex-start; font:12px ui-monospace,Menlo,monospace; color:#cfe3f5; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .deck .tbtns { display:flex; gap:8px; margin-top:4px; align-items:center; }
+  .deck .tbtns .sp { flex:1; }
+  .deck .tshot { flex:none; width:230px; height:auto; padding:0; border:1px solid var(--line2); border-radius:8px; overflow:hidden; background:var(--bg); cursor:zoom-in; align-self:flex-start; }
+  .deck .tshot img { display:block; width:100%; height:auto; }
+  .deck .tshot span { display:block; font-size:11px; color:var(--muted); padding:3px 6px; text-align:left; }
   body.touring #ask { display:none !important; }
   body.touring .node { opacity:.16; transition:opacity .2s; }
   body.touring .node.ton2 { opacity:.7; }
@@ -343,6 +343,9 @@
   body.touring #svg > path, body.touring .lab { opacity:.1; }
   body.touring #svg > path.ton, body.touring .lab.ton { opacity:1; }
   body.touring .zone { opacity:.35; }
+  .deck .tanswer { color:var(--fg); }
+  .deck .tknown { color:#6fcf97; }
+  body.studying #ask { display:none !important; }
 </style>
 </head>
 <body>
@@ -356,6 +359,7 @@
     <button id="flowsBtn">Flows</button>
     <select id="flowSel" aria-label="Jump to a flow"></select>
     <button id="collapseBtn" hidden title="Close every open image">Collapse all</button>
+    <button id="studyBtn" hidden title="Question cards: answer, then see the piece that holds the answer ( S )">Cards</button>
     <button id="tourBtn" hidden title="Walk one path step by step ( T )">Tour</button>
     <div id="zoomGroup" role="group" aria-label="Zoom">
       <button id="zout" aria-label="Zoom out">−</button>
@@ -448,7 +452,8 @@
 <div id="flowsPop" class="pop" hidden></div>
 <div id="results" class="pop" hidden></div>
 <div id="changesPop" class="pop" hidden></div>
-<aside id="tour" hidden aria-label="Walkthrough"></aside>
+<aside id="tour" class="deck" hidden aria-label="Walkthrough"></aside>
+<aside id="study" class="deck" hidden aria-label="Question cards"></aside>
 <div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d9bd6"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
 
 <aside id="nav" hidden role="dialog" aria-label="Screen detail">
@@ -1168,12 +1173,16 @@ function tourShow(i) {
   }
   box.replaceChildren(...kids);
   // the piece goes to the middle of what the card leaves free
-  const z = Math.max(zoom, .8), r = screenBox(st.piece), free = viewEl.clientHeight - box.offsetHeight - 18;
+  centerAbove(st.piece, box);
+}
+function centerAbove(id, box) {
+  const z = Math.max(zoom, .8), r = screenBox(id), free = viewEl.clientHeight - box.offsetHeight - 18;
   animateTo(z, visibleW() / 2 - (r.x + r.w / 2) * z, Math.max(60, free / 2) - (r.y + r.h / 2) * z);
 }
 function tourStart(t = TOURS[0]) {
   if (!t) return;
   if (tour) tourEnd();
+  studyEnd();  // one mode at a time
   tour = t; closeNav();
   document.body.classList.add('touring'); $('tour').hidden = false;
   tourShow(0);
@@ -1195,6 +1204,67 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); tourAt === tour.steps.length - 1 ? tourEnd() : tourShow(tourAt + 1); }
   else if (e.key === 'ArrowLeft') tourShow(tourAt - 1);
   else if (e.key === 'Escape') tourEnd();
+  else return;
+  e.stopImmediatePropagation();
+}, true);
+
+// ---------- question cards ----------
+// `meta.cards` of the map: [{ id, q, a, piece, screen? }]. A card asks; the answer shows with the piece that holds it lit on the
+// board. What the person knew is kept in this browser, and the cards they did not know come first the next time.
+const CARDS = (meta.cards || []).filter(c => c.q && byId[c.piece]);
+const cardMarks = () => { try { return JSON.parse(store.get('cards') || '{}'); } catch (e) { return {}; } };
+let study = null;  // { order: [card], at, shown }
+function studyShow() {
+  const c = study.order[study.at], box = $('study'), k = cardMarks();
+  document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+  document.body.classList.toggle('touring', study.shown);  // the board dims only when the answer is out
+  const bar = el('span', 'tbar', null, el('i')); bar.firstChild.style.width = (100 * (study.at + 1) / study.order.length) + '%';
+  const btn = (text, run) => { const b = el('button', '', text); b.onclick = run; return b; };
+  const mark = v => { store.set('cards', JSON.stringify({ ...cardMarks(), [c.id]: v })); study.at + 1 < study.order.length ? (study.at++, study.shown = false, studyShow()) : studyEnd(); };
+  const kids = [el('div', 'tbody', null,
+    el('div', 'tcount', null, el('span', '', `Card ${study.at + 1} of ${study.order.length}`), bar, el('span', 'tknown', `${CARDS.filter(x => k[x.id] === 'ok').length} known`)),
+    el('h2', '', c.q),
+    ...(study.shown ? [el('p', 'tanswer', c.a), el('span', 'tevent', '→ ' + byId[c.piece].title)] : [el('p', '', 'Answer it out loud, then check.')]),
+    el('div', 'tbtns', null, ...(study.shown
+      ? [btn('I knew it (1)', () => mark('ok')), btn('I did not (2)', () => mark('no')), el('span', 'sp'), btn('Open piece', () => openNav(c.piece, true))]
+      : [btn('Show answer (Space)', () => { study.shown = true; studyShow(); }), btn('Skip', () => mark(k[c.id] || 'no')), el('span', 'sp')]),
+      btn('Close', studyEnd)))];
+  const shot = study.shown && c.screen && byId[c.screen];
+  if (shot) {
+    const b = el('button', 'tshot', null, Object.assign(thumbImg(thumbOf(shot)), { loading: 'eager' }), el('span', '', shot.title));
+    b.onclick = () => openNav(shot.id, true);
+    kids.push(b);
+  }
+  box.replaceChildren(...kids);
+  if (!study.shown) return;
+  revealFlowOf(c.piece);
+  nodeEl(c.piece)?.classList.add('ton');
+  centerAbove(c.piece, box);
+}
+function studyStart() {
+  if (!CARDS.length) return;
+  if (tour) tourEnd();  // one mode at a time
+  const k = cardMarks(), rank = c => ({ no: 0, ok: 2 })[k[c.id]] ?? 1;
+  study = { order: CARDS.slice().sort((a, b) => rank(a) - rank(b)), at: 0, shown: false };
+  closeNav(); document.body.classList.add('studying'); $('study').hidden = false;
+  studyShow();
+}
+function studyEnd() {
+  if (!study) return;
+  study = null; document.body.classList.remove('studying', 'touring'); $('study').hidden = true;
+  document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+}
+$('studyBtn').hidden = !CARDS.length;
+$('studyBtn').onclick = () => study ? studyEnd() : studyStart();
+addEventListener('keydown', e => {
+  if (e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!study) { if (e.key.toLowerCase() === 's' && CARDS.length && !tour && $('nav').hidden) studyStart(); return; }
+  if (!$('nav').hidden) return;
+  const press = i => $('study').querySelectorAll('.tbtns button')[i]?.click();
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!study.shown) press(0); }
+  else if (e.key === '1' && study.shown) press(0);
+  else if (e.key === '2' && study.shown) press(1);
+  else if (e.key === 'Escape') studyEnd();
   else return;
   e.stopImmediatePropagation();
 }, true);
