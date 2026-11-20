@@ -177,6 +177,25 @@
   .flowframe .fhead b { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:#6db8e8; }
   .flowframe .fhead span { flex:1; overflow:hidden; text-overflow:ellipsis; }
   .flowframe .fhead button { font-size:12px; padding:2px 10px; height:auto; }
+  /* one view at a time: the board, or one layer of the map as a sheet over it */
+  #viewSel { display:inline-flex; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:2px; }
+  #viewSel button { border:0; background:none; height:28px; padding:0 10px; border-radius:8px; color:var(--muted); font-size:13px; }
+  #viewSel button.on { background:var(--panel2); color:var(--fg); }
+  #sheet { position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; background:var(--bg); padding:26px max(24px, calc(50vw - 520px)) 80px; }
+  #sheet h2 { margin:0 0 4px; font-size:22px; } #sheet .sub { color:var(--muted); margin:0 0 22px; }
+  #sheet .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
+  #sheet .it { text-align:left; display:block; width:100%; height:auto; padding:14px 16px; border:1px solid var(--line2); border-radius:12px; background:var(--panel); color:var(--fg); white-space:normal; font:inherit; }
+  #sheet button.it:hover { border-color:var(--accent); }
+  #sheet .it b { display:block; margin-bottom:4px; } #sheet .it span { display:block; color:var(--muted); font-size:13px; line-height:1.45; }
+  #sheet .it .where { margin-top:8px; font:12px ui-monospace,Menlo,monospace; color:var(--accent); }
+  #sheet .it.no { border-color:#7a3d3d; } #sheet .it.ok { border-color:#2f6b4a; } #sheet .it.drift { border-left:3px solid #b04a4a; } #sheet .it.match { border-left:3px solid #2f6b4a; }
+  #sheet .it img { display:block; width:100%; height:auto; border-radius:8px; margin-top:10px; background:var(--bg); }
+  #sheet .wide { grid-template-columns:1fr; } #sheet .row { display:flex; gap:10px; margin:0 0 18px; }
+  #sheet .it .op { display:inline-block; min-width:70px; font:600 11px system-ui; text-transform:uppercase; letter-spacing:.06em; }
+  #sheet .op.add { color:#7fd8a4; } #sheet .op.remove { color:#ff9c9c; } #sheet .op.change { color:#f0c060; }
+  .node .piece .badges { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; } .node .piece .badges:empty { display:none; }
+  .node .badge { font:600 10px system-ui; border-radius:999px; padding:1px 8px; background:var(--bg); border:1px solid var(--line2); color:var(--muted); }
+  .node .badge.stale { background:#4a3410; color:#f0c060; border-color:#6b4a14; } .node .badge.drift { background:#4a1d1d; color:#ff9c9c; border-color:#6b2a2a; }
   .node .piece .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
   .node .piece .chips:empty { display:none; }
   .node .chip { font-size:11px; font-weight:600; color:var(--accent); background:var(--bg); border:1px solid var(--line2); border-radius:999px; padding:2px 10px; cursor:pointer; white-space:nowrap; }
@@ -357,6 +376,7 @@
   <div class="tools">
     <input id="q" type="search" placeholder="Search screens ( / )" aria-label="Search screens" autocomplete="off">
     <button id="flowsBtn">Flows</button>
+    <div id="viewSel" role="tablist" aria-label="What to look at" hidden></div>
     <select id="flowSel" aria-label="Jump to a flow"></select>
     <button id="collapseBtn" hidden title="Close every open image">Collapse all</button>
     <button id="studyBtn" hidden title="Question cards: answer, then see the piece that holds the answer ( S )">Cards</button>
@@ -452,6 +472,7 @@
 <div id="flowsPop" class="pop" hidden></div>
 <div id="results" class="pop" hidden></div>
 <div id="changesPop" class="pop" hidden></div>
+<section id="sheet" hidden></section>
 <aside id="tour" class="deck" hidden aria-label="Walkthrough"></aside>
 <aside id="study" class="deck" hidden aria-label="Question cards"></aside>
 <div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d9bd6"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
@@ -890,7 +911,12 @@ function pieceBody(s, img) {
   const lines = m.lines || [m.subtitle, ...(m.points || [])].filter(Boolean).slice(0, 2);
   const chips = el('span', 'chips'), viewer = el('span', 'viewer');
   const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, img,
-    el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)), chips), viewer);
+    el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)),
+      el('span', 'badges', null,
+        ...(m.drift ? [el('span', 'badge drift', 'ADR ≠ code' + (m.drift > 1 ? ' · ' + m.drift : ''))] : []),
+        ...(m.stale ? [el('span', 'badge stale', 'code changed')] : []),
+        ...(m.tags || []).map(t => el('span', 'badge', t))),
+      chips), viewer);
   box.style.minHeight = THUMB_H + 'px';
   const chip = (text, cls, run) => { const c = el('span', 'chip ' + cls, text); c.onclick = e => { e.stopPropagation(); run(); }; return c; };
   const sync = () => {
@@ -1192,6 +1218,7 @@ function tourEnd() {
   tour = null; document.body.classList.remove('touring'); $('tour').hidden = true;
   document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
   if (e) track(e, () => drawEdge(e));
+  if (view === 'tour') { view = 'explain'; markView(); }
 }
 $('collapseBtn').hidden = !ARCH;
 $('collapseBtn').onclick = () => { mediaOpen.clear(); setOpenFlow(null); };
@@ -1268,6 +1295,66 @@ addEventListener('keydown', e => {
   else return;
   e.stopImmediatePropagation();
 }, true);
+
+// ---------- one view at a time ----------
+// The board explains; each other layer of the map (`meta.cards`, `meta.decisions`, ...) is its own view. A view exists only if the
+// map has that layer, and one is on at a time: a sheet over the board, a mode of the board, or the board with other flows shown.
+const isCapture = s => s.meta?.type === 'screen', isDiagram = s => s.meta?.type === 'diagram';
+const captureFlows = new Set(DATA.flows.filter(f => screens.some(s => s.flow === f.id) && screens.filter(s => s.flow === f.id).every(isCapture)).map(f => f.id));
+const hiddenAtStart = new Set(hidden);
+const VIEWS = [
+  ['explain', 'Explain', () => true],
+  ['screens', 'Screens', () => captureFlows.size > 0],
+  ['diagrams', 'Diagrams', () => screens.some(isDiagram)],
+  ['tour', 'Tour', () => TOURS.length > 0],
+  ['cards', 'Cards', () => CARDS.length > 0],
+  ['decisions', 'Decisions', () => (meta.decisions || []).length > 0],
+  ['glossary', 'Glossary', () => (meta.glossary || []).length > 0],
+  ['changes', 'Changes', () => (meta.changes || []).length > 0],
+].filter(v => ARCH && v[2]());
+let view = 'explain';
+const markView = () => $('viewSel').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+const goToPiece = id => { setView('explain'); focusScreen(id); nodeEl(id)?.classList.add('ton'); setTimeout(() => nodeEl(id)?.classList.remove('ton'), 2400); };
+const item = (cls, title, text, where, run) => {
+  const b = el(run ? 'button' : 'div', 'it ' + cls, null, el('b', '', title), ...(text ? [el('span', '', text)] : []), ...(where ? [el('span', 'where', where)] : []));
+  if (run) b.onclick = run;
+  return b;
+};
+const SHEETS = {
+  diagrams: () => ['Diagrams', 'Every diagram of this map. Click one for its detail.', 'wide',
+    screens.filter(isDiagram).map(d => { const b = item('', d.title, d.description, null, () => { setView('explain'); openNav(d.id, true); }); b.appendChild(thumbImg(d.image)); return b; })],
+  cards: () => { const k = cardMarks(); return ['Cards', `${CARDS.filter(c => k[c.id] === 'ok').length} of ${CARDS.length} known. Review asks the ones you did not know first.`, '',
+    CARDS.map(c => item(k[c.id] || '', c.q, k[c.id] ? c.a : 'Not answered yet.', '→ ' + byId[c.piece].title, () => goToPiece(c.piece))),
+    ['Start review', () => { setView('explain'); studyStart(); }]]; },
+  decisions: () => ['Decisions', 'What the ADR says against what the code does. Red: they differ.', 'wide',
+    (meta.decisions || []).slice().sort((a, b) => (a.status === 'match') - (b.status === 'match')).map(d => item(d.status, d.title + (d.status === 'drift' ? ' — ADR ≠ code' : ' — match'), `ADR: ${d.adr}  ·  Code: ${d.code}`, '→ ' + d.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(d.nodes[0])))],
+  glossary: () => ['Glossary', 'One name for each thing. The detail page of a piece underlines these words.', '',
+    (meta.glossary || []).slice().sort((a, b) => a.term.localeCompare(b.term)).map(g => item('', g.term, g.def))],
+  changes: () => ['Changes', 'What changed in the map, build by build. Newest first.', 'wide',
+    (meta.changes || []).map(c => { const b = item('', '', `${c.what} · ${c.text || c.id}`, c.at, byId[c.id] ? () => goToPiece(c.id) : null); b.firstChild.replaceWith(el('span', 'op ' + c.op, { add: 'added', remove: 'removed', change: 'changed' }[c.op])); return b; })],
+};
+function setView(next) {
+  if (tour) tourEnd();
+  studyEnd(); closeNav();
+  view = next; markView();
+  const sheet = $('sheet'), build = SHEETS[view];
+  sheet.hidden = !build;
+  // Screens shows only the real captures as one flow map; every other view shows the flows the map opened with
+  const want = view === 'screens' ? new Set(DATA.flows.filter(f => !captureFlows.has(f.id)).map(f => f.id)) : hiddenAtStart;
+  if (want.size !== hidden.size || [...want].some(f => !hidden.has(f))) { hidden.clear(); want.forEach(f => hidden.add(f)); openFlow = null; rebuildMap(); fit(); }
+  if (build) {
+    const [title, sub, cls, items, action] = build();
+    const act = action ? [el('div', 'row', null, Object.assign(el('button', 'pri', action[0]), { onclick: action[1] }))] : [];
+    sheet.replaceChildren(el('h2', '', title), el('p', 'sub', sub), ...act, el('div', 'grid ' + cls, null, ...items));
+    sheet.scrollTop = 0;
+  }
+  if (view === 'tour') tourStart();
+}
+if (VIEWS.length > 1) {
+  $('viewSel').hidden = false;
+  $('viewSel').replaceChildren(...VIEWS.map(([id, text]) => { const b = el('button', id === view ? 'on' : '', text); b.dataset.view = id; b.onclick = () => setView(id); return b; }));
+  $('tourBtn').hidden = $('studyBtn').hidden = true;  // the selector starts them
+}
 
 // a map with no screens tells what to do and where it lives, and opens the dock on the form that asks for the first one
 const STARTERS = [
