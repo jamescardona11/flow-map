@@ -43,10 +43,20 @@ class PiecesTest(unittest.TestCase):
         self.assertEqual(built["edges"][0]["kind"], "write")
         self.assertEqual(len(built["meta"]["cards"]), 1)
 
+        self.write({**SOURCE, "nodes": SOURCE["nodes"][1:], "edges": [], "cards": [], "risks": []})  # the first piece, the entry of the map, goes
+        pieces.build(str(self.root), accept=False)
+        self.assertEqual(flowmap.check(self.root), [])
+        self.write({**SOURCE, "nodes": SOURCE["nodes"][:1], "edges": [], "cards": [], "risks": []})
+        pieces.build(str(self.root), accept=False)
+        self.assertEqual([s["id"] for s in json.loads((self.root / "map.json").read_text())["screens"]], ["api"])
+        self.assertEqual(flowmap.check(self.root), [])
+        self.write(SOURCE)
+        pieces.build(str(self.root), accept=False)
+
         self.write({**SOURCE, "cards": []})
         pieces.build(str(self.root), accept=False)
         changes = json.loads((self.root / "map.json").read_text())["meta"]["changes"]
-        self.assertEqual([(c["op"], c["what"], c["id"]) for c in changes], [("remove", "tarjeta", "c1")])
+        self.assertEqual([(c["op"], c["what"], c["id"]) for c in changes][:1], [("remove", "tarjeta", "c1")])  # newest first
 
     def test_refuses_a_source_that_names_a_piece_that_does_not_exist(self):
         self.write({**SOURCE, "edges": [{"from": "api", "to": "nowhere"}]})

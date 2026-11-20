@@ -25,17 +25,33 @@ code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px
 .sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.sev-high{border-color:#b04a4a;background:none;color:inherit}.d.sev-medium{border-color:#a8791f;background:none;color:inherit}.d.sev-low{background:none;color:inherit}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d.drift{border-color:#b04a4a;background:none;color:inherit}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}
 abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}"""
 
+def _read_json(path):
+    with open(path, encoding="utf-8") as f: return json.load(f)
+
+
+def _write_json(path, data, indent):
+    with open(path, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False, indent=indent)
+
+
+def _write_text(path, text):
+    with open(path, "w", encoding="utf-8") as f: f.write(text)
+
+
+def _write_bytes(path, data):
+    with open(path, "wb") as f: f.write(data)
+
+
 def _blank_png(path):
     """A piece has no capture: its screen gets a small dark image, which the app never shows."""
     row = b"\x00" + b"\x0b\x0d\x10" * 16
     def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * 16)) + chunk(b"IEND", b""))
+    _write_bytes(path, b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * 16)) + chunk(b"IEND", b""))
 
 
 def load(folder):
     path = os.path.join(folder, "pieces.json")
     if not os.path.exists(path): raise flowmap.FlowMapError(f"{path} does not exist: a map of pieces is written there")
-    return json.load(open(path))
+    return _read_json(path)
 
 
 def scaffold(folder, title, repo):
@@ -49,12 +65,12 @@ def scaffold(folder, title, repo):
         {"id": "store", "view": "System", "type": "database", "title": "Store", "lines": ["what it keeps"], "summary": "Replace: what is kept here and who may touch it."}],
         "edges": [{"from": "client", "to": "service", "label": "asks", "kind": "call", "highlight": True}, {"from": "service", "to": "store", "label": "writes", "kind": "write"}],
         "walkthroughs": [], "cards": [], "risks": [], "decisions": [], "glossary": []}
-    json.dump(start, open(path, "w"), ensure_ascii=False, indent=1)
+    _write_json(path, start, 1)
     build(folder, accept=False)
 
 
 def problems(folder):
-    return check(load(folder), json.load(open(os.path.join(folder, "map.json"))))
+    return check(load(folder), _read_json(os.path.join(folder, "map.json")))
 
 
 def check(arch, mp):
@@ -100,7 +116,7 @@ def read_code(arch, lock, accept):
         for i, a in enumerate(n.get("code", [])):
             key, found = f"{n['id']}#{a['path']}#{a['pattern']}", {"path": a["path"], "note": a.get("note", "")}
             try:
-                lines = open(os.path.join(repo, a["path"]), encoding="utf-8").read().split("\n")
+                with open(os.path.join(repo, a["path"]), encoding="utf-8") as f: lines = f.read().split("\n")
                 at = next(k for k, line in enumerate(lines) if re.search(a["pattern"], line))
                 text = "\n".join(lines[at:at + a.get("lines", 10)])
                 digest = hashlib.sha1(text.encode()).hexdigest()[:12]
@@ -162,10 +178,10 @@ def mutations(old, new):
 
 def build(folder, accept):
     arch, mpath, lpath = load(folder), os.path.join(folder, "map.json"), os.path.join(folder, "pieces.lock.json")
-    mp = json.load(open(mpath))
+    mp = _read_json(mpath)
     bad = check(arch, mp)
     if bad: raise flowmap.FlowMapError("pieces.json has problems; nothing was written:\n  " + "\n  ".join(bad))
-    lock = json.load(open(lpath)) if os.path.exists(lpath) else {}
+    lock = _read_json(lpath) if os.path.exists(lpath) else {}
     code = read_code(arch, lock, accept)
     existing = {s["id"]: s for s in mp["screens"]}
     tmp = tempfile.mkdtemp()
@@ -175,11 +191,11 @@ def build(folder, accept):
         src = os.path.join(folder, "screens-src", n["id"] + ".html")
         text = page(n, arch, code, arch["edges"])
         if n["id"] not in existing:
-            open(draft, "w").write(text)
+            _write_text(draft, text)
             flowmap.add(folder, n["id"], n["title"], n.get("view", "Sistema"), blank, description=n["summary"], html=draft)
         else:
-            open(src, "w").write(text)
-    mp = json.load(open(mpath))
+            _write_text(src, text)
+    mp = _read_json(mpath)
     ids = {n["id"] for n in arch["nodes"]}
     for s in mp["screens"]:
         n = next((x for x in arch["nodes"] if x["id"] == s["id"]), None)
@@ -190,14 +206,21 @@ def build(folder, accept):
         s["meta"] = {"kind": "piece", "type": n["type"], "lines": n.get("lines", []), "graphic": False, "media": n.get("media", []), "tags": n.get("tags", []),
                      **({"highlight": True} if n.get("highlight") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}),
                      **({"risk": rs[0], "risks": len(rs)} if rs else {})}
+    # a piece taken out of the source leaves the map, with its arrows; captures and diagrams are not pieces of the source and stay
+    gone = {s["id"] for s in mp["screens"] if s["id"] not in ids and s.get("meta", {}).get("kind") == "piece" and s["meta"].get("type") in TYPES}
+    mp["screens"] = [s for s in mp["screens"] if s["id"] not in gone]
+    mp["edges"] = [e for e in mp["edges"] if e["from"] not in gone and e["to"] not in gone]
+    if mp.get("entry") not in {s["id"] for s in mp["screens"]}: mp["entry"] = arch["nodes"][0]["id"]
+    used = {s["flow"] for s in mp["screens"]}
+    mp["flows"] = [f for f in mp["flows"] if f["id"] in used]  # a view with no piece left is not drawn
     mp["edges"] = [e for e in mp["edges"] if not (e["from"] in ids and e["to"] in ids)] + [{"from": e["from"], "to": e["to"], "action": e.get("label", ""), "kind": e.get("kind", "call"), "highlight": bool(e.get("highlight"))} for e in arch["edges"]]
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     changed = [{**m, "at": now} for m in mutations(lock["arch"], arch)] if "arch" in lock else []
     log = (changed + lock.get("changes", []))[:200]
     mp.setdefault("meta", {}).update(walkthroughs=arch.get("walkthroughs", []), cards=arch.get("cards", []), glossary=arch.get("glossary", []), decisions=arch.get("decisions", []), risks=arch.get("risks", []), changes=log[:60])
-    json.dump(mp, open(mpath, "w"), ensure_ascii=False, indent=2)
+    _write_json(mpath, mp, 2)
     lock.update(arch=arch, changes=log)
-    json.dump(lock, open(lpath, "w"), ensure_ascii=False, indent=1)
+    _write_json(lpath, lock, 1)
     stale = [f"{k} ({a['path']})" for k, v in code.items() for a in v if a["stale"]]
     print(f"built {len(arch['nodes'])} pieces, {len(arch['edges'])} arrows · {len(arch.get('walkthroughs', []))} walkthroughs · {len(arch.get('cards', []))} cards · {len(arch.get('glossary', []))} terms · {len(arch.get('decisions', []))} decisions · {len(arch.get('risks', []))} risks")
     print(f"changes since the last build: {len(changed)}" + "".join(f"\n  {m['op']} {m['what']} {m['id']}" for m in changed[:12]))
