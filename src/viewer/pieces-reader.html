@@ -1,0 +1,60 @@
+<!-- A map of pieces: the reading panel of a piece and the presentation of a walkthrough. Appended to the viewer page by map-page.ts;
+     it only uses the viewer's own functions (openNav, tourShow, tourEnd), it does not edit its markup. -->
+<style>
+  #reader { position:fixed; top:var(--bar-h); right:0; bottom:0; z-index:25; width:min(780px, 64vw); display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line2); box-shadow:-18px 0 48px rgba(0,0,0,.45); }
+  #reader header { min-height:0; padding:10px 14px; gap:10px; flex-wrap:nowrap; border-bottom:1px solid var(--line); background:var(--panel); }
+  #reader .rtype { font:600 11px system-ui; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
+  #reader .rtitle { flex:1; font:600 15px ui-monospace,"SF Mono",Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #reader iframe { flex:1; width:100%; border:0; background:var(--bg); }
+  body.presenting > header, body.presenting #ask, body.presenting #hint { display:none !important; }
+  body.presenting #tour { width:min(1180px, calc(100vw - 48px)); bottom:28px; padding:22px 26px; gap:22px; }
+  body.presenting #tour h2 { font-size:26px; }
+  body.presenting #tour p { font-size:18px; line-height:1.5; }
+  body.presenting #tour .tevent { font-size:15px; padding:5px 10px; white-space:normal; }
+  body.presenting #tour .tshot { width:min(480px, 38vw); }
+  body.presenting #tour .tcount { font-size:13px; }
+</style>
+<aside id="reader" hidden aria-label="Piece"></aside>
+<script>
+// ---------- the reading panel of a piece ----------
+// A piece has a page (summary, facts, critical points, decisions, code, questions), not a capture: it opens at reading size in its
+// own panel. Everything else (a real screen, a diagram, a screen of an app map) keeps the detail drawer.
+const isPiecePage = id => { const s = byId[id]; return s?.meta?.kind === 'piece' && s.meta.type !== 'screen' && s.meta.type !== 'diagram' && !!s.html; };
+function closeReader() { $('reader').hidden = true; $('reader').replaceChildren(); }
+function openReader(id) {
+  const s = byId[id], close = el('button', '', 'Close'), frame = Object.assign(document.createElement('iframe'), { src: s.html, title: s.title });
+  close.onclick = closeReader;
+  $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), close), frame);
+  $('reader').hidden = false;
+  closeNav();
+  focusScreen(id);
+}
+const drawerOpenNav = openNav;
+openNav = (id, ...rest) => isPiecePage(id) ? openReader(id) : (closeReader(), drawerOpenNav(id, ...rest));
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || $('reader').hidden || e.target.matches('textarea,input,select')) return;
+  closeReader(); e.stopImmediatePropagation();
+}, true);
+
+// ---------- presenting a walkthrough ----------
+// Full screen, no bars, the step and its real screen large. P turns it on and off while a walkthrough runs; leaving the walkthrough ends it.
+const presenting = () => document.body.classList.contains('presenting');
+function setPresenting(on) {
+  document.body.classList.toggle('presenting', on);
+  if (on) { closeReader(); document.documentElement.requestFullscreen?.().catch(() => {}); }
+  else if (document.fullscreenElement) document.exitFullscreen();
+  if (tour) tourShow(tourAt);  // the card changed size: centre the piece again
+}
+const plainTourShow = tourShow, plainTourEnd = tourEnd;
+tourShow = i => {
+  plainTourShow(i);
+  const b = el('button', '', presenting() ? 'Stop presenting (P)' : 'Present (P)');
+  b.onclick = () => setPresenting(!presenting());
+  $('tour').querySelector('.tbtns .sp')?.after(b);
+};
+tourEnd = () => { plainTourEnd(); if (presenting()) setPresenting(false); };
+addEventListener('keydown', e => {
+  if (!tour || e.key.toLowerCase() !== 'p' || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  setPresenting(!presenting());
+});
+</script>
