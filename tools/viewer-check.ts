@@ -420,7 +420,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("ask box", () => w.page.locator("#ask").isVisible());
       await until("chip", async () => (await chip()).text !== "");
       const unlinked = await chip();
-      if (unlinked.text !== "Runs on its own") throw new Error(`unlinked chip reads "${unlinked.text}"`);
+      if (unlinked.text !== "Own Claude") throw new Error(`unlinked chip reads "${unlinked.text}"`);
       if (Math.max(...unlinked.colour) - Math.min(...unlinked.colour) > 30) throw new Error(`the unlinked chip is not grey: rgb(${unlinked.colour})`);
 
       // a run replaces the dock with the run card, which wraps the approval box and the cancel button
@@ -1180,7 +1180,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     try {
       await w.page.setViewportSize({ width: 1440, height: 900 });
       await w.page.goto(w.base + "/");
-      await until("chip", async () => ((await w.page.textContent("#askState")) ?? "").trim() === "Runs on its own");
+      await until("chip", async () => ((await w.page.textContent("#askState")) ?? "").trim() === "Own Claude");
       if (await w.page.locator("#sessionPicker").isVisible()) throw new Error("the picker is open before the chip was pressed");
       if ((await w.page.getAttribute("#askState", "aria-expanded")) !== "false") throw new Error("the chip does not say the picker is closed");
 
@@ -1192,6 +1192,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("the list", async () => (await w.page.locator(".pickRow").count()) === 4);
       if ((await w.page.getAttribute("#askState", "aria-expanded")) !== "true") throw new Error("the chip does not say the picker is open");
       if (JSON.stringify(await rows()) !== JSON.stringify(wanted)) throw new Error(`the list is ${JSON.stringify(await rows())}, expected ${JSON.stringify(wanted)}`);
+      if ((await w.page.locator("#pickGroups .tag").count()) !== 0) throw new Error("a row says it is linked on a map that has no link");
+      if (((await w.page.textContent("#askStateLive")) ?? "") !== "") throw new Error("the first render of the chip was announced");
       if (await w.page.locator("#askPanel").isVisible()) throw new Error("the panel and the picker are open together");
       const groups = await w.page.evaluate(() => Array.from(document.querySelectorAll("#pickGroups [role=radiogroup]")).map((g) => g.getAttribute("aria-label")));
       if (groups.join("|") !== "In this project|Other projects") throw new Error(`the radiogroups are ${JSON.stringify(groups)}`);
@@ -1224,7 +1226,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (((await w.page.textContent("#pickOff button.pri")) ?? "").trim() !== "Copy command") throw new Error("no Copy command button");
       await w.page.click("#offBack");
       await until("back to the list", async () => (await w.page.locator("#pickList").isVisible()) && (await w.page.locator(".pickRow").count()) === 4);
-      if ((await w.page.textContent("#askState"))!.trim() !== "Runs on its own") throw new Error("the map was linked by looking at an unreachable session");
+      if ((await w.page.textContent("#askState"))!.trim() !== "Own Claude") throw new Error("the map was linked by looking at an unreachable session");
 
       // a busy session asks for confirmation and says it is working; a refused link keeps the picker and says why
       await w.page.click(".pickRow >> nth=0");
@@ -1244,18 +1246,101 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.click("#pickLink");
       await until("chip says linked", async () => ((await w.page.textContent("#askState")) ?? "").trim() === "Session linked");
       if (JSON.stringify(posted.body) !== JSON.stringify({ sessionId: "id-wt" })) throw new Error(`the link body is ${JSON.stringify(posted.body)}`);
+      if (((await w.page.textContent("#askStateLive")) ?? "") !== "Session linked") throw new Error("the change of the chip to Session linked was not announced in #askStateLive");
+      await w.page.evaluate(() => { document.getElementById("askStateLive")!.textContent = ""; return (window as unknown as { showAskBox(): Promise<void> }).showAskBox(); });
+      if (((await w.page.textContent("#askStateLive")) ?? "") !== "") throw new Error("an unchanged chip was announced again");
       if (await w.page.locator("#sessionPicker").isVisible()) throw new Error("the picker stayed open after linking");
-      const status = await (await fetch(w.base + "/__flowmap-app/session")).json() as { linked: boolean; alive: boolean };
-      if (!status.linked || !status.alive) throw new Error(`the app says ${JSON.stringify(status)} after linking`);
+      const status = await (await fetch(w.base + "/__flowmap-app/session")).json() as { linked: boolean; alive: boolean; sessionId?: string };
+      if (!status.linked || !status.alive || status.sessionId !== "id-wt") throw new Error(`the app says ${JSON.stringify(status)} after linking`);
 
       // with a link in place the confirmation says it replaces it; the page never carries the socket
       await w.page.click("#askState");
       await until("the list with a link", async () => (await w.page.locator(".pickRow").count()) === 4);
+      // item 6: only the linked row carries the "Linked" tag (11 px, green, bordered pill) and its accessible name says so
+      const linkedRows = () => w.page.evaluate(() => Array.from(document.querySelectorAll("#pickGroups .pickRow")).filter((row) => row.querySelector(".tag.cur")).map((row) => row.querySelector(".pickName")!.textContent));
+      await until("the Linked tag", async () => (await linkedRows()).join() === "orbit worktree");
+      const tag = await w.page.evaluate(() => { const t = getComputedStyle(document.querySelector("#pickGroups .tag.cur")!); return { text: document.querySelector("#pickGroups .tag.cur")!.textContent, size: t.fontSize, border: t.borderTopWidth, color: t.color, radius: parseFloat(t.borderTopLeftRadius) }; });
+      if (tag.text !== "Linked" || tag.size !== "11px" || tag.border !== "1px" || rgb(tag.color).join() !== "111,207,151" || tag.radius < 8) throw new Error(`the Linked tag is ${JSON.stringify(tag)}`);
+      if ((await w.page.locator("role=radio[name=/linked/i]").count()) !== 1) throw new Error("exactly one row should have 'linked' in its accessible name");
+      // it is refreshed when the picker opens: the map is linked to another session behind the page's back, no waiting for the 10 s poll
+      await w.page.keyboard.press("Escape");
+      await until("picker closed to relink", async () => !(await w.page.locator("#sessionPicker").isVisible()));
+      const relinked = await fetch(w.base + "/__flowmap-app/link-session", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: "id-app" }) });
+      if (!relinked.ok) throw new Error(`relinking behind the page failed: ${relinked.status}`);
+      await w.page.click("#askState");
+      await until("the Linked tag moved on opening", async () => (await w.page.locator(".pickRow").count()) === 4 && (await linkedRows()).join() === "orbit app");
       await w.page.click(".pickRow >> nth=1");
       await until("confirm view with a link", () => w.page.locator("#pickConfirm").isVisible());
       if (!/Replaces the current link/.test((await w.page.textContent("#pickConfirm")) ?? "")) throw new Error("the confirmation does not say it replaces the link");
       const html = await w.page.evaluate(() => document.documentElement.outerHTML);
       if (html.includes(".sock")) throw new Error("a socket path reached the page");
+      return "ok";
+    } finally { await w.close(); }
+  },
+  // polish fixes 1, 2 and 4: no empty flow selector, "Attach my comments" off with no comments, "Ask" beside the icon on a phone
+  // (5 and 6, the chip announcement and the Linked tag, are asserted in sessionPicker, which is the scenario that changes the link)
+  async polishFixes() {
+    const empty = await emptyWorld();
+    try {
+      await empty.page.goto(empty.base + "/");
+      await until("empty state shown", () => empty.page.locator("#empty").isVisible());
+      const flowSel = () => empty.page.evaluate(() => ({ options: (document.getElementById("flowSel") as HTMLSelectElement).options.length, shown: document.getElementById("flowSel")!.checkVisibility() }));
+      const noFlows = await flowSel();
+      if (noFlows.options !== 0 || noFlows.shown) throw new Error(`on a map with no flows #flowSel is ${JSON.stringify(noFlows)}, expected no options and hidden`);
+    } finally { await empty.close(); }
+
+    const w = await world([{ before: [init] }]);
+    try {
+      await w.page.setViewportSize({ width: 1440, height: 900 });
+      await w.page.goto(w.base + "/");
+      await until("ask box", () => w.page.locator("#ask").isVisible());
+      const flows = await w.page.evaluate(() => ({ options: (document.getElementById("flowSel") as HTMLSelectElement).options.length, shown: document.getElementById("flowSel")!.checkVisibility() }));
+      if (flows.options !== 1 || !flows.shown) throw new Error(`on a map with a flow #flowSel is ${JSON.stringify(flows)}, expected one option and shown`);
+
+      // 2: with no comments the checkbox is disabled, muted, and says why in its title and its accessible description
+      const attach = () => w.page.evaluate(() => {
+        const input = document.getElementById("askAttach") as HTMLInputElement, label = input.closest("label")!;
+        const describedBy = input.getAttribute("aria-describedby");
+        return { disabled: input.disabled, checked: input.checked, title: label.title, text: label.textContent!.trim(), color: getComputedStyle(label).color, description: describedBy ? document.getElementById(describedBy)?.textContent ?? null : null };
+      });
+      const none = await attach();
+      if (!none.disabled || none.checked || none.title !== "No comments to attach yet" || none.description !== "No comments to attach yet" || none.text !== "Attach my comments (0)") throw new Error(`with no comments the checkbox is ${JSON.stringify(none)}`);
+      if (rgb(none.color).join() !== "154,165,177") throw new Error(`the disabled label is ${none.color}, expected the muted colour rgb(154, 165, 177)`);
+      await mkdir(join(w.folder, "temp"), { recursive: true });
+      const comment = { id: "a1-home-01", screen: "a1-home", rect: { x: 0, y: 0, w: 1, h: 1 }, comment: "Comment 1", crop: "temp/a1-home-01.png", fingerprint: "f", at: "2026-11-07T00:00:00+00:00" };
+      await writeFile(join(w.folder, "temp", "annotations.json"), JSON.stringify({ version: 1, seq: { "a1-home": 1 }, annotations: [comment] }));
+      await w.page.reload();
+      await until("the checkbox is enabled with one comment", async () => !(await attach()).disabled);
+      const some = await attach();
+      if (!some.checked || some.title !== "" || some.description !== null || some.text !== "Attach my comments (1)") throw new Error(`with a comment the checkbox is ${JSON.stringify(some)}`);
+      await openPanel(w.page);
+      // the person's own choice (uncheck, check again), then the last comment goes: the box must end disabled and unchecked
+      await w.page.click("#askAttach");
+      await w.page.click("#askAttach");
+      if (!(await attach()).checked) throw new Error("the checkbox could not be checked by hand");
+      await w.page.evaluate(() => (window as unknown as { removeAnn(a: { id: string }): Promise<void> }).removeAnn({ id: "a1-home-01" }));
+      await until("the checkbox is off again when the count drops to 0", async () => (await attach()).disabled);
+      const dropped = await attach();
+      if (dropped.checked || dropped.text !== "Attach my comments (0)") throw new Error(`after the last comment went the checkbox is ${JSON.stringify(dropped)}, expected unchecked and (0)`);
+
+      // 4: "Ask" shows beside the icon at 390 px and the long label stays on a wide screen; the name does not depend on either
+      const ask = () => w.page.evaluate(() => {
+        const button = document.getElementById("askOpen")!, short = button.querySelector(".short")!, long = button.querySelector(".lbl")!;
+        const bar = document.getElementById("dockBar")!;
+        const kids = Array.from(bar.children).filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect());
+        return {
+          name: button.getAttribute("aria-label"), shortHidden: short.getAttribute("aria-hidden"), shortText: short.textContent, shortShown: short.checkVisibility(), longShown: long.checkVisibility(),
+          oneRow: kids.every((box) => Math.abs(box.top - kids[0].top) < 12), fits: bar.scrollWidth <= bar.clientWidth && bar.getBoundingClientRect().right <= innerWidth && bar.getBoundingClientRect().left >= 0,
+          visible: ["dockMark", "dockNew", "dockCapture", "askState", "askOpen"].filter((id) => document.getElementById(id)!.checkVisibility()),
+        };
+      });
+      const wide = await ask();
+      if (wide.name !== "Ask Claude" || wide.shortShown || !wide.longShown) throw new Error(`at 1440 px the Ask button is ${JSON.stringify(wide)}`);
+      await w.page.setViewportSize({ width: 390, height: 800 });
+      const phone = await ask();
+      if (phone.name !== "Ask Claude" || phone.shortText !== "Ask" || phone.shortHidden !== "true" || !phone.shortShown || phone.longShown) throw new Error(`at 390 px the Ask button is ${JSON.stringify(phone)}`);
+      if (!phone.oneRow || !phone.fits || phone.visible.length !== 5) throw new Error(`at 390 px the bar does not fit on one row: ${JSON.stringify(phone)}`);
+      if ((await w.page.locator('role=button[name="Ask Claude"]').count()) !== 1) throw new Error("the accessible name of the Ask button is not 'Ask Claude'");
       return "ok";
     } finally { await w.close(); }
   },

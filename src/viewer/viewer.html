@@ -9,6 +9,7 @@
   :root { --bg:#0b0d10; --panel:#12161b; --panel2:#181e25; --line:#252c35; --line2:#333d49; --fg:#eef1f4; --muted:#9aa5b1; --edge:#c9d3dc; --warn:#e8b04a; --accent:#8cc4ee; --accent-ink:#06121c; --danger:#ef7a70; --raise:#1d242d; --ok:#6fcf97; --bar-h:48px; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 -apple-system,"Helvetica Neue",sans-serif; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
   button, select { font:inherit; font-size:13px; color:var(--fg); background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:0 12px; height:32px; cursor:pointer; transition:background .12s, border-color .12s; }
   button:hover:not(:disabled) { background:#202833; border-color:var(--accent); }
@@ -65,6 +66,7 @@
   .dockTool:hover:not(:disabled) { background:var(--raise); color:var(--fg); border-color:transparent; }
   .dockTool[aria-pressed=true] { background:rgba(140,196,238,.16); color:var(--accent); box-shadow:inset 0 0 0 1px rgba(140,196,238,.35); }
   #askOpen { height:36px; padding:0 14px; border-radius:10px; display:inline-flex; align-items:center; gap:8px; }
+  #askOpen .short { display:none; }  /* the one word that stays beside the icon on a phone */
   #askOpen { transition:background .12s, border-color .12s, color .12s, box-shadow .12s; }
   body:has(#askPanel:not([hidden])) #askOpen { background:var(--panel2); color:var(--fg); border:1px solid var(--line2); }  /* with the panel open, its own primary button is the only filled one */
   body:has(#askPanel:not([hidden])) #askOpen[aria-expanded=false]:hover:not(:disabled) { background:var(--raise); }
@@ -96,7 +98,10 @@
   .pickRow.busy .dot { background:var(--warn); }
   .pickRow.off .dot { background:#5a6a7c; }
   .pickRow.off .pickName { color:var(--muted); }
-  .pickName { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pickTitle { display:flex; align-items:center; gap:8px; min-width:0; }
+  .pickRow .tag { flex:none; font-size:11px; line-height:1; padding:3px 7px; border-radius:999px; border:1px solid var(--line2); color:var(--muted); }
+  .pickRow .tag.cur { color:var(--ok); border-color:rgba(111,207,151,.4); }
+  .pickName { min-width:0; font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pickDir { grid-column:2; color:var(--muted); font:11px ui-monospace,Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pickState { grid-row:1 / span 2; grid-column:3; text-align:right; color:var(--muted); font-size:11px; line-height:1.3; }
   .pickState span { display:block; }
@@ -133,6 +138,8 @@
   label.tog input:checked + i::after { content:''; position:absolute; left:4px; top:1px; width:4px; height:8px; border:solid var(--accent-ink); border-width:0 2px 2px 0; transform:rotate(45deg); }
   label.tog input:focus-visible + i { outline:2px solid var(--accent); outline-offset:2px; }
   label.tog input:disabled + i { opacity:.45; }
+  label.tog:has(input:disabled) { color:var(--muted); cursor:default; }
+  label.tog input:disabled { cursor:default; }
   #askMsg { color:var(--muted); font-size:12px; min-width:0; white-space:pre-wrap; }
   #askMsg:empty::before { content:'Paste a screenshot to attach it'; }
   #askAttachBtn { width:32px; height:32px; padding:0; display:grid; place-items:center; }
@@ -423,6 +430,7 @@
     #askPanel, #sessionPicker, #dockBar { width:100%; }
     #dockBar { justify-content:space-between; }
     #askOpen .lbl { display:none; }
+    #askOpen .short { display:inline; }
     #empty { top:0; padding-top:8px; transform:translateX(-50%); }  /* the open panel covers the lower half of a phone: the footer row stays above it */
     #empty .where { margin-top:10px; }
     #runHead { flex-wrap:wrap; }
@@ -539,6 +547,7 @@
         <button id="askAttachBtn" class="ghost" type="button" aria-label="Attach an image" title="Attach an image"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7L14 5.5a3.2 3.2 0 014.6 4.5l-8.6 8.6a1.4 1.4 0 01-2-2L15 8"/></svg></button>
         <input id="askFile" type="file" accept="image/png,image/jpeg" multiple hidden>
         <label class="tog"><input id="askAttach" type="checkbox"><i></i><span id="askAttachText">Attach my comments (0)</span></label>
+        <span id="askAttachWhy" hidden>No comments to attach yet</span>
         <button id="askWorker" type="button" hidden>Run with a new Claude</button>
         <span class="spacer"></span>
         <span id="askMsg" role="status"></span>
@@ -607,9 +616,10 @@
     <button id="dockCapture" class="dockTool" type="button" aria-pressed="false" aria-label="Capture now" title="Capture now"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></button>
     <span class="dockSep" aria-hidden="true"></span>
     <button id="askState" type="button" aria-expanded="false" aria-controls="sessionPicker"><span class="dot"></span><span id="askStateText"></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-    <button id="askOpen" class="pri" type="button" aria-expanded="false" aria-controls="askPanel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="lbl">Ask Claude</span></button>
+    <button id="askOpen" class="pri" type="button" aria-label="Ask Claude" aria-expanded="false" aria-controls="askPanel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="lbl">Ask Claude</span><span class="short" aria-hidden="true">Ask</span></button>
   </nav>
 </section>
+<span id="askStateLive" class="sr-only" role="status" aria-live="polite"></span>
 <div id="flowsPop" class="pop" hidden></div>
 <div id="results" class="pop" hidden></div>
 <div id="changesPop" class="pop" hidden></div>
@@ -1569,6 +1579,7 @@ function rebuildMap(first = false) {
   clearEdges();
   Object.keys(pos).forEach(k => delete pos[k]);
   $('flowSel').replaceChildren(...visibleFlows().map(f => new Option(f.title, f.id)));
+  $('flowSel').hidden = !$('flowSel').options.length;  // an empty selector is a box with only a chevron
   updateLegend();
   syncFlows();
   const empty = !shownScreens().length;
@@ -2288,6 +2299,11 @@ function refreshAnn() {
   $('askAttachText').textContent = `Attach my comments (${anns.length})`;
   $('annCount').textContent = anns.filter(a => a.screen === cur).length;
   if (!attachChosen) $('askAttach').checked = anns.length > 0;
+  const noComments = !anns.length;
+  $('askAttach').disabled = noComments;
+  if (noComments) $('askAttach').checked = false;
+  $('askAttach').closest('label').title = noComments ? $('askAttachWhy').textContent : '';
+  if (noComments) $('askAttach').setAttribute('aria-describedby', 'askAttachWhy'); else $('askAttach').removeAttribute('aria-describedby');
   renderPills();
   if (!cur) return;
   const mine = anns.filter(a => a.screen === cur);
@@ -2501,6 +2517,8 @@ $('dockTabs').addEventListener('keydown', ev => {
 const askSay = text => { $('askMsg').textContent = text; $('runMsg').textContent = text; showPanel($('tabChange')); };
 let sessionAlive = true;  // what the last status answer said; new screens and re-captures go to the app's own Claude when it is false
 let sessionLinked = false;
+let linkedSessionId;  // the picker marks this one; a link made from inside a session has none
+let chipState = null;
 async function showAskBox() {
   try {
     const reply = await fetch('/__flowmap-app/session');
@@ -2510,8 +2528,12 @@ async function showAskBox() {
     sessionLinked = Boolean(session.linked);
     sessionAlive = Boolean(session.alive);  // a map that is not linked reports no `alive`: it asks the app's own Claude
     $('ask').hidden = false;
-    $('askStateText').textContent = !session.linked ? 'Runs on its own' : sessionAlive ? 'Session linked' : 'Session gone';
-    $('askState').title = !session.linked ? 'No session is linked: Claude runs on its own and asks you to approve commands'
+    linkedSessionId = session.sessionId;
+    const state = !session.linked ? 'Own Claude' : sessionAlive ? 'Session linked' : 'Session gone';
+    if (chipState !== null && state !== chipState) $('askStateLive').textContent = state;  // announced when it changes, not when it first appears
+    chipState = state;
+    $('askStateText').textContent = state;
+    $('askState').title = !session.linked ? "No session is linked: the app's own Claude answers and asks you to approve commands"
       : sessionAlive ? 'Requests go to the Claude Code session linked to this map' : 'The linked session is not open any more: pick another one, or run with a new Claude';
     $('askState').className = !session.linked ? '' : sessionAlive ? 'ok' : 'warn';
     $('askWorker').hidden = !session.linked || sessionAlive;
@@ -2552,8 +2574,9 @@ const shellQuote = text => /^[\w@%+=:,./-]+$/.test(text) ? text : "'" + text.rep
 function pickRow(session) {
   const status = !session.linkable ? 'Not reachable' : session.status === 'busy' ? 'Busy' : 'Idle';
   const detail = !session.linkable ? 'from here' : session.updatedAt == null ? '' : sinceText(session.updatedAt);
+  const isLinked = linkedSessionId !== undefined && session.sessionId === linkedSessionId;
   const row = el('button', 'pickRow' + (!session.linkable ? ' off' : session.status === 'busy' ? ' busy' : ''), null,
-    el('span', 'dot'), el('span', 'pickName', session.name), el('span', 'pickDir', session.cwd),
+    el('span', 'dot'), el('span', 'pickTitle', null, el('span', 'pickName', session.name), ...(isLinked ? [el('span', 'tag cur', 'Linked')] : [])), el('span', 'pickDir', session.cwd),
     el('span', 'pickState', null, el('span', '', status), ...(detail ? [el('span', '', detail)] : [])));
   row.type = 'button';
   row.setAttribute('role', 'radio');
@@ -2575,10 +2598,12 @@ async function showPickList() {
   const ask = ++pickAsk;
   const say = text => { if (ask === pickAsk) $('pickGroups').replaceChildren(el('p', 'pickNote', text)); };
   say('Looking for open sessions…');
+  const status = showAskBox();  // which session is linked now, so its row can say so
   let reply;
   try { reply = await fetch('/__flowmap-app/linkable-sessions'); } catch (e) { say('Could not reach the app.'); return; }
   const body = await reply.json().catch(() => ({}));
   if (!reply.ok) { say(body.error || 'Could not list the open sessions.'); return; }
+  await status;
   if (ask !== pickAsk) return;
   renderSessions(body.sessions);
   $('pickGroups').querySelector('.pickRow')?.focus();

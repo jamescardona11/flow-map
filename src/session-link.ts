@@ -72,9 +72,14 @@ export async function removeLegacyLink(folder: string): Promise<void> {
   }
 }
 
-/** What the page may know about the link: the socket's file name, never its directory and never the token. */
-export function describeLink(session: Session | null): { linked: false } | { linked: true; socket: string } {
-  return session ? { linked: true, socket: basename(session.socket) } : { linked: false };
+/**
+ * What the page may know about the link: the socket's file name and, for a link made from the app, the session id (so the
+ * picker can mark the linked row). Never the socket's directory and never the token.
+ */
+export function describeLink(session: Session | null): { linked: false } | { linked: true; socket: string; sessionId?: string } {
+  if (!session) return { linked: false };
+  const link = { linked: true as const, socket: basename(session.socket) };
+  return session.sessionId ? { ...link, sessionId: session.sessionId } : link;
 }
 
 /** Replaces the map's link with this session: a file readable only by the user, in the app's data dir. */

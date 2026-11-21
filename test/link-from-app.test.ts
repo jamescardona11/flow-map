@@ -156,7 +156,7 @@ describe("linking a map to a session chosen in the app", () => {
     const request = await fromPage("POST", "/__flowmap-app/request", { text: "Make the header blue" });
 
     expect(linked.status).toBe(200);
-    expect(JSON.parse(status.body)).toEqual({ linked: true, socket: "s.sock", alive: true });
+    expect(JSON.parse(status.body)).toEqual({ linked: true, socket: "s.sock", alive: true, sessionId: "chosen" });
     expect(request.status).toBe(200);
     await waitFor(() => receivedMessages(chosen).length === 1, "the chosen session to receive the request");
     const lines = receivedMessages(chosen)[0]!.trimEnd().split("\n");
