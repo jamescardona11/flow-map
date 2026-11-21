@@ -8,9 +8,9 @@
   #reader iframe { flex:1; width:100%; border:0; background:var(--bg); }
   /* a step of a walkthrough moves: something travels along the lit arrow and the piece that receives it answers */
   #svg .packet { fill:#ffd27a; filter:drop-shadow(0 0 6px #e0a63a); pointer-events:none; }
-  .node.arrive .piece { animation:arrive .6s ease-out; }
+  .node.arrive .piece, .node.flash .piece { animation:arrive .6s ease-out; }
   @keyframes arrive { 0% { transform:scale(1); } 35% { transform:scale(1.06); box-shadow:0 0 0 10px rgba(224,166,58,.28); } 100% { transform:scale(1); } }
-  @media (prefers-reduced-motion: reduce) { #svg .packet { display:none; } .node.arrive .piece { animation:none; } }
+  @media (prefers-reduced-motion: reduce) { #svg .packet { display:none; } .node.arrive .piece, .node.flash .piece { animation:none; } }
   /* where the reader is: inside a piece, or looking at one tag. One bar, under the top bar; each part has its own way out */
   #crumbs { position:fixed; top:calc(var(--bar-h) + 10px); left:50%; transform:translateX(-50%); z-index:20; display:flex; gap:8px; align-items:center; padding:6px 8px 6px 14px; border-radius:999px; background:var(--panel); border:1px solid var(--line2); box-shadow:0 8px 24px rgba(0,0,0,.4); font:13px system-ui; color:var(--muted); }
   #crumbs b { color:var(--fg); font-weight:600; }
@@ -38,6 +38,7 @@
 // ---------- the reading panel of a piece ----------
 // A piece has a page (summary, facts, critical points, decisions, code, questions), not a capture: it opens at reading size in its
 // own panel. Everything else (a real screen, a diagram, a screen of an app map) keeps the detail drawer.
+const replay = (n, cls) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); };  // plays an animation again
 const isPiecePage = id => { const s = byId[id]; return s?.meta?.kind === 'piece' && s.meta.type !== 'screen' && s.meta.type !== 'diagram' && !!s.html; };
 function closeReader() { $('reader').hidden = true; $('reader').replaceChildren(); }
 function openReader(id) {
@@ -55,7 +56,7 @@ function openReader(id) {
   if (!n) return;
   const box = n.getBoundingClientRect(), over = box.right + 24 - $('reader').getBoundingClientRect().left;
   if (over > 0) animateTo(zoom, tx - Math.min(over, box.left - 24), ty);
-  n.classList.remove('flash'); void n.offsetWidth; n.classList.add('flash');
+  replay(n, 'flash');
 }
 const drawerOpenNav = openNav;
 openNav = (id, ...rest) => isPiecePage(id) ? openReader(id) : (closeReader(), drawerOpenNav(id, ...rest));
@@ -82,7 +83,7 @@ let packetRun = 0;
 function sendPacket() {
   const run = ++packetRun, st = tourStep(), line = edgeEls.get(tourEdge(st))?.find(n => n.tagName === 'path' && !n.classList.contains('hit'));
   document.querySelectorAll('#svg .packet').forEach(n => n.remove());
-  const land = () => { const n = nodeEl(st.piece); if (!n || run !== packetRun) return; document.querySelectorAll('.node.arrive').forEach(x => x.classList.remove('arrive')); void n.offsetWidth; n.classList.add('arrive'); };
+  const land = () => { const n = nodeEl(st.piece); if (!n || run !== packetRun) return; document.querySelectorAll('.node.arrive').forEach(x => x.classList.remove('arrive')); replay(n, 'arrive'); };
   if (!line || reduceMotion) return land();
   const dot = svgEl('circle', { r: 7, class: 'packet' }), length = line.getTotalLength(), started = performance.now(), MS = 750;
   $('svg').appendChild(dot);
@@ -116,34 +117,44 @@ addEventListener('keydown', e => {
 
 // ---------- where the reader is: inside a piece, one tag ----------
 // A piece can have an inside: a view of the map (`meta.opens`). Opening it shows only that view; the bar says where the reader is
-// and takes them back. A tag on a card dims every piece without it. Both are read from what the board shows, so any other way
-// of changing the board (a view, the flows list) ends them without a second switch to keep in step.
-let level = null, tagOn = null;  // the piece whose inside is open; the tag in use
+// and takes them back one level, to the flows that were shown before. A tag on a card dims every piece without it.
+// A walkthrough or a card review shows whatever flow its piece is in, then puts the board back as it was. Any other change of the
+// flows (a view of the top bar, the flows list) ends the levels: the bar is read from what the board shows.
+let levels = [], tagOn = null, held = null;  // [{ piece, before: the flows hidden before it was opened }]; the tag in use; the flows hidden before a walkthrough or review
+const showOnly = want => { hidden.clear(); want.forEach(f => hidden.add(f)); openFlow = null; rebuildMap(); };
+const ownerOf = flow => screens.find(s => s.meta?.opens === flow);
 function syncCrumbs() {
-  if (level && (hidden.has(level.meta.opens) || visibleFlows().length !== 1)) level = null;
-  const out = (text, run) => Object.assign(el('button', '', text), { onclick: run });
+  const top = levels.at(-1);
+  if (top && !held && (hidden.has(top.piece.meta.opens) || visibleFlows().length !== 1)) levels = [];
+  const out = (text, run) => Object.assign(el('button', '', text), { onclick: run }), at = levels.at(-1)?.piece;
   const parts = [];
-  if (level) parts.push(out('← ' + (DATA.flows.find(f => f.id === level.flow)?.title || 'Back'), leaveLevel), el('span', '', 'inside'), el('b', '', level.title));
-  if (tagOn) parts.push(el('span', '', (level ? '· ' : '') + 'only'), el('b', '', tagOn), out('Show all', () => filterTag(tagOn)));
+  if (at) parts.push(out('← ' + (DATA.flows.find(f => f.id === at.flow)?.title || 'Back'), leaveLevel), el('span', '', 'inside'), el('b', '', at.title));
+  if (tagOn) parts.push(el('span', '', (at ? '· ' : '') + 'only'), el('b', '', tagOn), out('Show all', () => filterTag(tagOn)));
   $('crumbs').replaceChildren(...parts);
-  $('crumbs').hidden = !parts.length;
+  $('crumbs').hidden = !parts.length || !!held;
 }
 function enterLevel(s) {
-  level = s; closeReader(); closeNav();
-  hidden.clear(); DATA.flows.forEach(f => { if (f.id !== s.meta.opens) hidden.add(f.id); });
-  openFlow = null; rebuildMap(); fit();
+  closeReader(); closeNav();
+  levels.push({ piece: s, before: new Set(hidden) });
+  showOnly(DATA.flows.filter(f => f.id !== s.meta.opens).map(f => f.id)); fit();
 }
 function leaveLevel() {
-  const from = level.id;
-  level = null; hidden.clear(); hiddenAtStart.forEach(f => hidden.add(f));
-  rebuildMap(); fit();
-  nodeEl(from)?.classList.add('flash');
+  const { piece, before } = levels.pop();
+  showOnly(before); fit();
+  if (nodeEl(piece.id)) replay(nodeEl(piece.id), 'flash');
 }
 function filterTag(t) {
   tagOn = tagOn === t ? null : t;
   $('tagRule').textContent = tagOn ? `.node .piece:not([data-tags*=${JSON.stringify('|' + tagOn + '|')}]) { opacity:.18; }` : '';
   syncCrumbs();
 }
-const plainRebuildMap = rebuildMap;
+const plainRebuildMap = rebuildMap, plainReveal = revealFlowOf, plainTourStart = tourStart, plainStudyStart = studyStart, plainStudyEnd = studyEnd, endTour = tourEnd;
 rebuildMap = (...a) => { plainRebuildMap(...a); syncCrumbs(); };
+// going to a piece that lives inside another opens that level, so the board never shows an inside next to its outside
+revealFlowOf = id => { const flow = byId[id]?.flow, owner = !held && flow && hidden.has(flow) && ownerOf(flow); owner ? enterLevel(owner) : plainReveal(id); };
+const release = () => { if (!held) return; const back = held; held = null; if (back.size !== hidden.size || [...back].some(f => !hidden.has(f))) showOnly(back); else syncCrumbs(); };
+tourStart = (t = TOURS[0]) => { if (!t) return; if (tour) tourEnd(); studyEnd(); held = new Set(hidden); plainTourStart(t); };
+tourEnd = () => { endTour(); release(); };
+studyStart = () => { if (!CARDS.length) return; if (tour) tourEnd(); held = new Set(hidden); plainStudyStart(); };
+studyEnd = () => { const was = study; plainStudyEnd(); if (was) release(); };
 </script>

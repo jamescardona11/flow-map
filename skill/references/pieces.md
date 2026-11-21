@@ -44,6 +44,6 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | `traces[].file` | in the map folder: a list of `{"at": ms, "name", "data"}`, one per captured event, from real or seeded traffic (never patient data) |
 | `traces[].rules` | `match` is a regular expression on the event `name`. The first rule that matches makes a step (`piece`, `from`, `title`, `note`); an event with no rule is left out |
 
-A trace becomes one more walkthrough. Each step shows the captured message and its time since the first event, so the walkthrough is made again from a new capture and not rewritten by hand. The rules say which piece handled an event: that part is the author's reading of the code, and the capture cannot prove it.
+A trace becomes one more walkthrough. Each step shows the captured message and its time since the first step, so the walkthrough is made again from a new capture and not rewritten by hand. The rules say which piece handled an event: that part is the author's reading of the code, and the capture cannot prove it.
 
 The build writes nothing when a reference does not resolve. It records each added, removed or changed piece, arrow, card, risk, decision and term; the app shows them in the Changes view.

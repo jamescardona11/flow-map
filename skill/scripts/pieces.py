@@ -66,6 +66,7 @@ def scaffold(folder, title, repo):
 
 
 PAYLOAD_CHARS = 1200
+DEFAULT_VIEW = "Sistema"
 
 
 def with_traces(folder, arch):
@@ -76,21 +77,29 @@ def with_traces(folder, arch):
     """
     tours = []
     for t in arch.get("traces", []):
-        path = os.path.join(folder, t["file"])
-        if not os.path.exists(path): raise flowmap.FlowMapError(f"trace {t['id']}: {path} does not exist")
-        events, steps = sorted(_read_json(path), key=lambda e: e["at"]), []
-        for e in events:
-            rule = next((r for r in t["rules"] if re.search(r["match"], e["name"])), None)
-            if not rule: continue
-            data = e.get("data", "")
-            text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1)
-            steps.append({"piece": rule["piece"], **({"from": rule["from"]} if rule.get("from") else {}), "title": f"{len(steps) + 1} · {rule.get('title', e['name'])}",
-                          "note": rule.get("note", ""), "event": e["name"], "at": e["at"],
-                          "payload": text[:PAYLOAD_CHARS] + (" …" if len(text) > PAYLOAD_CHARS else "")})
-        if not steps: raise flowmap.FlowMapError(f"trace {t['id']}: no event of {t['file']} matches a rule")
-        for st in steps[::-1]: st["at"] -= steps[0]["at"]  # time since the first step
-        tours.append({"id": t["id"], "title": t["title"], "real": True, "events": len(events), "steps": steps})
+        try:
+            tours.append(_trace(folder, t))
+        except (KeyError, TypeError, ValueError, re.error) as error:  # a wrong rule or event is a problem to report, not a crash
+            raise flowmap.FlowMapError(f"trace {t.get('id')}: {type(error).__name__}: {error}") from error
     return {**arch, "walkthroughs": arch.get("walkthroughs", []) + tours}
+
+
+def _trace(folder, t):
+    path = os.path.realpath(os.path.join(folder, t["file"]))
+    if not path.startswith(os.path.realpath(folder) + os.sep): raise flowmap.FlowMapError(f"trace {t['id']}: {t['file']} must be a file inside the map folder")
+    if not os.path.exists(path): raise flowmap.FlowMapError(f"trace {t['id']}: {path} does not exist")
+    events, steps = sorted(_read_json(path), key=lambda e: e["at"]), []
+    for e in events:
+        rule = next((r for r in t["rules"] if re.search(r["match"], e["name"])), None)
+        if not rule: continue
+        data = e.get("data", "")
+        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1)
+        steps.append({"piece": rule["piece"], **({"from": rule["from"]} if rule.get("from") else {}), "title": f"{len(steps) + 1} · {rule.get('title', e['name'])}",
+                      "note": rule.get("note", ""), "event": e["name"], "at": e["at"],
+                      "payload": text[:PAYLOAD_CHARS] + (" …" if len(text) > PAYLOAD_CHARS else "")})
+    if not steps: raise flowmap.FlowMapError(f"trace {t['id']}: no event of {t['file']} matches a rule")
+    for st in steps[::-1]: st["at"] -= steps[0]["at"]  # time since the first step
+    return {"id": t["id"], "title": t["title"], "real": True, "events": len(events), "steps": steps}
 
 
 def problems(folder):
@@ -101,12 +110,17 @@ def check(arch, mp):
     bad, nodes = [], {n["id"]: n for n in arch["nodes"]}
     screens = {s["id"] for s in mp["screens"]}
     if len(nodes) != len(arch["nodes"]): bad.append("two nodes share an id")
+    views = {n.get("view", DEFAULT_VIEW) for n in arch["nodes"]}
+    if views and not views - {n.get("opens") for n in arch["nodes"]}: bad.append("every view is the inside of a piece: one view must be the top of the map")
+    tour_ids = [t["id"] for t in arch.get("walkthroughs", [])]
+    if len(set(tour_ids)) != len(tour_ids): bad.append("two walkthroughs or traces share an id")
     for n in arch["nodes"]:
         if not flowmap.ID_PATTERN.match(n["id"]): bad.append(f"{n['id']}: an id is lowercase letters, digits and hyphens")
         if n.get("type") not in TYPES: bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
         if len(n.get("lines", [])) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
-        if n.get("opens") and (n["opens"] == n.get("view") or not any(x.get("view") == n["opens"] for x in arch["nodes"])): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
+        if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
+        if any("|" in t for t in n.get("tags", [])): bad.append(f"{n['id']}: a tag cannot hold the character |")
         for m in n.get("media", []):
             if m.get("kind") not in MEDIA_KINDS or m.get("ref") not in screens: bad.append(f"{n['id']}: media {m} is not a capture or diagram of this map")
     pairs = set()
@@ -240,12 +254,15 @@ def build(folder, accept):
             if n["id"] in existing: _write_text(os.path.join(folder, "screens-src", n["id"] + ".html"), text)
             else:
                 _write_text(draft, text)
-                flowmap.add(folder, n["id"], n["title"], n.get("view", "Sistema"), blank, description=n["summary"], html=draft)
+                flowmap.add(folder, n["id"], n["title"], n.get("view", DEFAULT_VIEW), blank, description=n["summary"], html=draft)
     mp, ids = flowmap._load(folder), set(nodes)
     flow_of = {f["title"]: f["id"] for f in mp["flows"]}
     inside = {flow_of[n["opens"]] for n in arch["nodes"] if n.get("opens")}
-    for f in mp["flows"]:  # the inside of a piece is not drawn until the piece is opened
-        if f["id"] in inside: f["hidden"] = True
+    was = set(lock.get("inside", []))
+    for f in mp["flows"]:  # the inside of a piece is not drawn until the piece is opened; a flow the person showed again stays shown
+        if f["id"] in inside - was: f["hidden"] = True
+        if f["id"] in was - inside: f.pop("hidden", None)
+    lock["inside"] = sorted(inside)
     for s in mp["screens"]:
         n = nodes.get(s["id"])
         if not n: continue

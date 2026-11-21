@@ -91,7 +91,23 @@ class PiecesTest(unittest.TestCase):
         self.assertEqual([(s["piece"], s["event"], s["at"]) for s in steps], [("api", "ASK", 0), ("db", "SAVE", 30)])
         self.assertIn('"order": 7', steps[1]["payload"])
         inside = next(s for s in built["screens"] if s["id"] == "db")["meta"]["opens"]
-        self.assertEqual([f.get("hidden", False) for f in built["flows"] if f["id"] == inside], [True])
+        self.assertEqual([f["id"] for f in built["flows"] if f.get("hidden")], [inside])
+
+        subprocess_free = json.loads((self.root / "map.json").read_text())  # the person shows the inside again: the next build keeps it shown
+        next(f for f in subprocess_free["flows"] if f["id"] == inside).pop("hidden")
+        (self.root / "map.json").write_text(json.dumps(subprocess_free))
+        pieces.build(str(self.root), accept=False)
+        self.assertEqual([f["id"] for f in json.loads((self.root / "map.json").read_text())["flows"] if f.get("hidden")], [])
+
+    def test_a_wrong_trace_or_inside_is_reported_as_a_problem(self):
+        (self.root / "trace.json").write_text(json.dumps([{"at": 1, "name": "ASK"}]))
+        trace = {"id": "t", "title": "Real", "file": "trace.json", "rules": [{"match": "(", "piece": "api"}]}
+        for source in ({**SOURCE, "traces": [trace]},
+                       {**SOURCE, "traces": [{**trace, "file": "../trace.json"}]},
+                       {**SOURCE, "nodes": [{**n, "opens": "System"} for n in SOURCE["nodes"]]}):
+            self.write(source)
+            with self.assertRaises(flowmap.FlowMapError):
+                pieces.build(str(self.root), accept=False)
 
 if __name__ == "__main__":
     unittest.main()
