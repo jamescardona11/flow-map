@@ -77,9 +77,8 @@ export async function removeLegacyLink(folder: string): Promise<void> {
  * picker can mark the linked row). Never the socket's directory and never the token.
  */
 export function describeLink(session: Session | null): { linked: false } | { linked: true; socket: string; sessionId?: string } {
-  if (!session) return { linked: false };
-  const link = { linked: true as const, socket: basename(session.socket) };
-  return session.sessionId ? { ...link, sessionId: session.sessionId } : link;
+  // an undefined `sessionId` is dropped when the answer is serialised, so a link made from inside a session answers as before
+  return session ? { linked: true, socket: basename(session.socket), sessionId: session.sessionId } : { linked: false };
 }
 
 /** Replaces the map's link with this session: a file readable only by the user, in the app's data dir. */

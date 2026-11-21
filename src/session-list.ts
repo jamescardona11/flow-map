@@ -75,10 +75,14 @@ function isInside(folder: string, cwd: string): boolean {
 /**
  * The live interactive Claude Code sessions, in the order the person should see them: those whose folder contains the map
  * folder first (longest folder first), then idle before busy, then the most recently updated. A session is live when its pid
- * runs and, if it has a socket, the socket accepts a connection.
+ * runs and, if it has a socket, the socket accepts a connection. `only` keeps one session id, so linking it probes one socket
+ * instead of all of them.
  */
-export async function listOpenSessions(options: { claudeBin: string; sessionsDir: string; mapFolder: string }): Promise<OpenSession[]> {
-  const listed = (await runAgents(options.claudeBin)).filter(isListed).filter(({ pid }) => isProcessRunning(pid));
+export async function listOpenSessions(options: { claudeBin: string; sessionsDir: string; mapFolder: string; only?: string }): Promise<OpenSession[]> {
+  const listed = (await runAgents(options.claudeBin))
+    .filter(isListed)
+    .filter(({ sessionId }) => options.only === undefined || sessionId === options.only)
+    .filter(({ pid }) => isProcessRunning(pid));
   const mapFolder = await realpath(options.mapFolder);
   const sessions = await Promise.all(
     listed.map(async (entry): Promise<OpenSession | null> => {

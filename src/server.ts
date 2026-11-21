@@ -364,12 +364,13 @@ export async function createServer(options: {
   const LIST_FALLBACK = "Run `flow-map link` inside the session to link the map from there.";
 
   /** The open sessions the map could be linked to, or null after answering why they cannot be listed. */
-  async function listSessionsOrRefuse(refuse: Refuse, folder: string) {
+  async function listSessionsOrRefuse(refuse: Refuse, folder: string, only?: string) {
     try {
       return await listOpenSessions({
         claudeBin: options.claudeBin ?? "claude",
         sessionsDir: options.sessionsDir ?? join(homedir(), ".claude", "sessions"),
         mapFolder: folder,
+        only,
       });
     } catch (error) {
       if (error instanceof SessionListError) return void refuse(502, `${error.message} ${LIST_FALLBACK}`);
@@ -397,9 +398,9 @@ export async function createServer(options: {
     if (!body) return;
     if (typeof body.sessionId !== "string") return refuse(400, "sessionId must be the id of an open session.");
 
-    const sessions = await listSessionsOrRefuse(refuse, folder);
+    const sessions = await listSessionsOrRefuse(refuse, folder, body.sessionId);
     if (!sessions) return;
-    const chosen = sessions.find(({ sessionId }) => sessionId === body.sessionId);
+    const [chosen] = sessions;
     if (!chosen) return refuse(404, "That session is not open any more.");
     if (!chosen.socket) return refuse(409, `This session is not reachable from the app. ${LIST_FALLBACK}`);
     await writeSession(options.dataDir, folder, { socket: chosen.socket, sessionId: chosen.sessionId });
