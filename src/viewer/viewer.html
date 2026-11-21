@@ -1081,7 +1081,7 @@ function pieceBody(s, img) {
   const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service', media = mediaOf(s);
   const lines = (m.lines || []).slice(0, 2);
   const chips = el('span', 'chips'), viewer = el('span', 'viewer');
-  const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, img,
+  const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, ...(img ? [img] : []),
     el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)),
       el('span', 'badges', null,
         ...(m.risk ? [Object.assign(el('span', 'badge risk-' + m.risk, (m.risks > 1 ? m.risks + ' critical points' : 'critical point') + ' · ' + m.risk), { title: 'Something delicate lives here. See the Critical view.' })] : []),
@@ -1144,7 +1144,7 @@ function drawNodes() {
       const half = (cap, im) => { const h = el('span', 'half', null, el('span', 'cap', cap), im); h.dataset.side = cap.toLowerCase(); return h; };
       body = mode === 'both' ? el('span', 'pair', null, half('Before', before), half('After', img)) : half('Before', before);
     }
-    if (s.meta?.kind === 'piece') body = pieceBody(s, img);
+    if (s.meta?.kind === 'piece') body = pieceBody(s, MEDIA_KINDS[s.meta.type] ? img : null);  // only a capture or a diagram shows its image: a piece has none to load
     const b = el('button', 'node', null, tag, body);
     b.id = NODE_PREFIX + s.id;
     b.style.cssText = `left:${p.x}px;top:${p.y}px;width:${nodeW(s)}px;--c:${inOpenFlow(s.id) ? FLOWMAP.color : flowOf[s.flow].color}`;

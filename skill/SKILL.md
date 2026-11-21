@@ -155,6 +155,9 @@ python3 scripts/flowmap.py pieces <folder> --accept  # the code changed and the 
 | `nodes`, `edges` | What exists and who calls whom |
 | `media` on a node | The real screens and diagrams of that piece (ordinary screens of the map, added with `add`) |
 | `walkthroughs` | In what order things happen, one lit arrow per step |
+| `traces` | The same, read from a capture: each step shows the real message and its time. Made again from a new capture, not rewritten |
+| `opens` on a node | What is inside that piece: another view, hidden until the piece is opened |
+| `tags` on a node | A way to look at one concern: a click on a tag shows only the pieces that carry it |
 | `cards` | A question whose answer lives in a piece |
 | `risks`, `decisions` | Where the system is delicate, what was decided and at what cost |
 | `glossary` | One name for each thing |
