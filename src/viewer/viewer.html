@@ -1086,9 +1086,10 @@ function pieceBody(s, img) {
       el('span', 'badges', null,
         ...(m.risk ? [Object.assign(el('span', 'badge risk-' + m.risk, (m.risks > 1 ? m.risks + ' critical points' : 'critical point') + ' · ' + m.risk), { title: 'Something delicate lives here. See the Critical view.' })] : []),
         ...(m.stale ? [el('span', 'badge stale', 'code changed')] : []),
-        ...(m.tags || []).map(t => el('span', 'badge', t))),
+        ...(m.tags || []).map(t => Object.assign(el('span', 'badge tag', t), { title: 'Show only the pieces tagged ' + t, onclick: e => { e.stopPropagation(); filterTag(t); } }))),
       chips), viewer);
   box.style.minHeight = THUMB_H + 'px';
+  box.dataset.tags = '|' + (m.tags || []).join('|') + '|';
   const chip = (text, cls, run) => { const c = el('span', 'chip ' + cls, text); c.onclick = e => { e.stopPropagation(); run(); }; return c; };
   const sync = () => {
     const open = mediaOpen.get(s.id), list = open ? media.filter(x => x.kind === open.kind) : [];
@@ -1100,7 +1101,8 @@ function pieceBody(s, img) {
         return chip(`${on ? 'Hide flow map' : 'Flow map'} · ${n} ${n === 1 ? 'screen' : 'screens'}`, on ? 'on' : '', () => setOpenFlow(on ? null : { piece: s.id, ids: of.map(x => x.ref) }));
       }
       return chip((k === 'screen' ? 'Enlarge' : MEDIA_KINDS[k]) + (n > 1 ? ' · ' + n : ''), open?.kind === k ? 'on' : '', () => { open?.kind === k ? mediaOpen.delete(s.id) : mediaOpen.set(s.id, { kind: k, i: 0 }); sync(); });
-    }), ...(media.length ? [] : [chip('+ ask for a graphic', 'ask', () => askFor(s))]));
+    }), ...(m.opens ? [chip(`Open · ${screens.filter(x => x.flow === m.opens).length} pieces inside`, 'in', () => enterLevel(s))] : []),
+      ...(media.length || m.opens ? [] : [chip('+ ask for a graphic', 'ask', () => askFor(s))]));
     if (!open) return viewer.replaceChildren();
     const at = open.i % list.length, shot = byId[list[at].ref];
     const step = d => chip(d < 0 ? '←' : '→', '', () => { open.i = (at + d + list.length) % list.length; sync(); });
@@ -1411,6 +1413,11 @@ addEventListener('keydown', e => {
 // board. What the person knew is kept in this browser, and the cards they did not know come first the next time.
 const CARDS = (meta.cards || []).filter(c => c.q && byId[c.piece]);
 const cardMarks = () => { try { return JSON.parse(store.get('cards') || '{}'); } catch (e) { return {}; } };
+const CARD_DAYS = [0, 1, 3, 7, 16, 35], DAY = 864e5;  // days until a card returns, by how many times in a row it was known
+const cardOf = (k, id) => typeof k[id] === 'object' ? k[id] : { box: k[id] === 'ok' ? 1 : 0, due: 0, seen: !!k[id] };  // 'ok' / 'no' is the older form
+const knownCards = k => CARDS.filter(c => cardOf(k, c.id).box > 0).length;
+const dueCards = k => CARDS.filter(c => cardOf(k, c.id).due <= Date.now());
+const inDays = n => n === 1 ? 'tomorrow' : `in ${n} days`;
 let study = null;  // { order: [card], at, shown }
 function studyShow() {
   const c = study.order[study.at], box = $('study'), k = cardMarks();
@@ -1418,14 +1425,16 @@ function studyShow() {
   document.body.classList.toggle('touring', study.shown);  // the board dims only when the answer is out
   const bar = el('span', 'tbar', null, el('i')); bar.firstChild.style.width = (100 * (study.at + 1) / study.order.length) + '%';
   const btn = (text, run) => { const b = el('button', '', text); b.onclick = run; return b; };
-  const mark = v => { store.set('cards', JSON.stringify({ ...cardMarks(), [c.id]: v })); study.at + 1 < study.order.length ? (study.at++, study.shown = false, studyShow()) : studyEnd(); };
+  const next = () => study.at + 1 < study.order.length ? (study.at++, study.shown = false, studyShow()) : studyEnd();
+  const up = Math.min(cardOf(k, c.id).box + 1, CARD_DAYS.length - 1);
+  const mark = box => { store.set('cards', JSON.stringify({ ...cardMarks(), [c.id]: { box, due: Date.now() + CARD_DAYS[box] * DAY, seen: true } })); next(); };
   const kids = [el('div', 'tbody', null,
-    el('div', 'tcount', null, el('span', '', `Card ${study.at + 1} of ${study.order.length}`), bar, el('span', 'tknown', `${CARDS.filter(x => k[x.id] === 'ok').length} known`)),
+    el('div', 'tcount', null, el('span', '', `Card ${study.at + 1} of ${study.order.length}`), bar, el('span', 'tknown', `${knownCards(k)} known`)),
     el('h2', '', c.q),
     ...(study.shown ? [el('p', 'tanswer', c.a), el('span', 'tevent', '→ ' + byId[c.piece].title)] : [el('p', '', 'Answer it out loud, then check.')]),
     el('div', 'tbtns', null, ...(study.shown
-      ? [btn('I knew it (1)', () => mark('ok')), btn('I did not (2)', () => mark('no')), el('span', 'sp'), btn('Open piece', () => openNav(c.piece, true))]
-      : [btn('Show answer (Space)', () => { study.shown = true; studyShow(); }), btn('Skip', () => mark(k[c.id] || 'no')), el('span', 'sp')]),
+      ? [btn(`I knew it (1) · back ${inDays(CARD_DAYS[up])}`, () => mark(up)), btn('I did not (2) · back now', () => mark(0)), el('span', 'sp'), btn('Open piece', () => openNav(c.piece, true))]
+      : [btn('Show answer (Space)', () => { study.shown = true; studyShow(); }), btn('Skip', next), el('span', 'sp')]),
       btn('Close', studyEnd)))];
   const shot = study.shown && c.screen && byId[c.screen];
   if (shot) {
@@ -1442,8 +1451,8 @@ function studyShow() {
 function studyStart() {
   if (!CARDS.length) return;
   if (tour) tourEnd();  // one mode at a time
-  const k = cardMarks(), rank = c => ({ no: 0, ok: 2 })[k[c.id]] ?? 1;
-  study = { order: CARDS.slice().sort((a, b) => rank(a) - rank(b)), at: 0, shown: false };
+  const k = cardMarks(), due = dueCards(k), at = c => cardOf(k, c.id);  // the cards that are due, weakest first; with none due, all of them, soonest first
+  study = { order: (due.length ? due : CARDS.slice()).sort((a, b) => at(a).box - at(b).box || at(a).due - at(b).due), at: 0, shown: false };
   closeNav(); document.body.classList.add('studying'); $('study').hidden = false;
   studyShow();
 }
@@ -1494,9 +1503,9 @@ const item = (cls, title, text, where, run) => {
 const SHEETS = {
   diagrams: () => ['Diagrams', 'Every diagram of this map. Click one for its detail.', 'wide',
     screens.filter(isDiagram).map(d => { const b = item('', d.title, d.description, null, () => { setView('explain'); openNav(d.id, true); }); b.appendChild(thumbImg(d.image)); return b; })],
-  cards: () => { const k = cardMarks(); return ['Cards', `${CARDS.filter(c => k[c.id] === 'ok').length} of ${CARDS.length} known. Review asks the ones you did not know first.`, '',
-    CARDS.map(c => item(k[c.id] || '', c.q, k[c.id] ? c.a : 'Not answered yet.', '→ ' + byId[c.piece].title, () => goToPiece(c.piece))),
-    ['Start review', () => { setView('explain'); studyStart(); }]]; },
+  cards: () => { const k = cardMarks(), due = dueCards(k).length; return ['Cards', `${knownCards(k)} of ${CARDS.length} known · ${due} due now. A card you knew comes back later each time; one you missed comes back now.`, '',
+    CARDS.map(c => { const s = cardOf(k, c.id); return item(s.seen ? (s.box ? 'ok' : 'no') : '', c.q, s.seen ? c.a : 'Not answered yet.', '→ ' + byId[c.piece].title + (s.box && s.due > Date.now() ? ' · back ' + inDays(Math.ceil((s.due - Date.now()) / DAY)) : ''), () => goToPiece(c.piece)); }),
+    [due ? `Review ${due} due` : 'Review ahead of time', () => { setView('explain'); studyStart(); }]]; },
   critical: () => {
     const EV = { verified: 'checked against the code', read: 'read earlier, not checked again', deduced: 'deduced, not checked' }, order = ['high', 'medium', 'low'];
     const row = (cls, title, text, x) => { const b = item(cls, title, text, '→ ' + x.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(x.nodes[0])); b.insertBefore(el('span', 'ev ' + x.evidence, EV[x.evidence]), b.lastChild); return b; };

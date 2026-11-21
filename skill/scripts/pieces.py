@@ -65,8 +65,36 @@ def scaffold(folder, title, repo):
     build(folder, accept=False)
 
 
+PAYLOAD_CHARS = 1200
+
+
+def with_traces(folder, arch):
+    """A trace is a walkthrough read from a capture: each event of the file that a rule names becomes a step with what travelled.
+
+    The file is a list of `{"at": ms, "name": ..., "data": ...}`, in the map folder. A rule is `{"match": regex on the name,
+    "piece", "from"?, "title"?, "note"?}`; the first rule that matches wins and an event with no rule is left out.
+    """
+    tours = []
+    for t in arch.get("traces", []):
+        path = os.path.join(folder, t["file"])
+        if not os.path.exists(path): raise flowmap.FlowMapError(f"trace {t['id']}: {path} does not exist")
+        events, steps = sorted(_read_json(path), key=lambda e: e["at"]), []
+        for e in events:
+            rule = next((r for r in t["rules"] if re.search(r["match"], e["name"])), None)
+            if not rule: continue
+            data = e.get("data", "")
+            text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=1)
+            steps.append({"piece": rule["piece"], **({"from": rule["from"]} if rule.get("from") else {}), "title": f"{len(steps) + 1} · {rule.get('title', e['name'])}",
+                          "note": rule.get("note", ""), "event": e["name"], "at": e["at"],
+                          "payload": text[:PAYLOAD_CHARS] + (" …" if len(text) > PAYLOAD_CHARS else "")})
+        if not steps: raise flowmap.FlowMapError(f"trace {t['id']}: no event of {t['file']} matches a rule")
+        for st in steps[::-1]: st["at"] -= steps[0]["at"]  # time since the first step
+        tours.append({"id": t["id"], "title": t["title"], "real": True, "events": len(events), "steps": steps})
+    return {**arch, "walkthroughs": arch.get("walkthroughs", []) + tours}
+
+
 def problems(folder):
-    return check(load(folder), flowmap._load(folder))
+    return check(with_traces(folder, load(folder)), flowmap._load(folder))
 
 
 def check(arch, mp):
@@ -78,6 +106,7 @@ def check(arch, mp):
         if n.get("type") not in TYPES: bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
         if len(n.get("lines", [])) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
+        if n.get("opens") and (n["opens"] == n.get("view") or not any(x.get("view") == n["opens"] for x in arch["nodes"])): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
         for m in n.get("media", []):
             if m.get("kind") not in MEDIA_KINDS or m.get("ref") not in screens: bad.append(f"{n['id']}: media {m} is not a capture or diagram of this map")
     pairs = set()
@@ -172,7 +201,7 @@ def page(n, arch, code, nodes, gloss):
     if qs: h.append("<h2>Preguntas que se responden aquí</h2><ul>" + "".join(f"<li class='q'>{esc(c['q'])}<br><i>{esc(c['a'])}</i></li>" for c in qs) + "</ul>")
     return "".join(h) + "</div>"
 
-LISTS = [("nodes", "pieza", "title"), ("cards", "tarjeta", "q"), ("decisions", "decisión", "title"), ("risks", "riesgo", "title"), ("glossary", "término", "term"), ("walkthroughs", "recorrido", "title")]
+LISTS = [("traces", "traza", "title"), ("nodes", "pieza", "title"), ("cards", "tarjeta", "q"), ("decisions", "decisión", "title"), ("risks", "riesgo", "title"), ("glossary", "término", "term"), ("walkthroughs", "recorrido", "title")]
 
 
 def _diff(old, new, what, key, name, fields=False):
@@ -196,8 +225,8 @@ def mutations(old, new):
 
 def build(folder, accept):
     arch, lpath = load(folder), os.path.join(folder, "pieces.lock.json")
-    mp = flowmap._load(folder)
-    bad = check(arch, mp)
+    mp, full = flowmap._load(folder), with_traces(folder, arch)
+    bad = check(full, mp)
     if bad: raise flowmap.FlowMapError("pieces.json has problems; nothing was written:\n  " + "\n  ".join(bad))
     lock = _read_json(lpath) if os.path.exists(lpath) else {}
     code = read_code(arch, lock, accept)
@@ -213,6 +242,10 @@ def build(folder, accept):
                 _write_text(draft, text)
                 flowmap.add(folder, n["id"], n["title"], n.get("view", "Sistema"), blank, description=n["summary"], html=draft)
     mp, ids = flowmap._load(folder), set(nodes)
+    flow_of = {f["title"]: f["id"] for f in mp["flows"]}
+    inside = {flow_of[n["opens"]] for n in arch["nodes"] if n.get("opens")}
+    for f in mp["flows"]:  # the inside of a piece is not drawn until the piece is opened
+        if f["id"] in inside: f["hidden"] = True
     for s in mp["screens"]:
         n = nodes.get(s["id"])
         if not n: continue
@@ -220,7 +253,7 @@ def build(folder, accept):
         rs = sorted((r["severity"] for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=SEVERITY.index)
         s["title"], s["description"] = n["title"], n["summary"]
         s["meta"] = {"kind": "piece", "type": n["type"], "lines": n.get("lines", []), "media": n.get("media", []), "tags": n.get("tags", []),
-                     **({"highlight": True} if n.get("highlight") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}),
+                     **({"highlight": True} if n.get("highlight") else {}), **({"opens": flow_of[n["opens"]]} if n.get("opens") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}),
                      **({"risk": rs[0], "risks": len(rs)} if rs else {})}
     # a piece taken out of the source leaves the map, with its arrows; captures and diagrams are not pieces of the source and stay
     gone = {s["id"] for s in mp["screens"] if s["id"] not in ids and s.get("meta", {}).get("kind") == "piece" and s["meta"].get("type") in TYPES}
@@ -233,11 +266,11 @@ def build(folder, accept):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     changed = [{**m, "at": now} for m in mutations(lock["arch"], arch)] if "arch" in lock else []
     log = (changed + lock.get("changes", []))[:60]
-    mp.setdefault("meta", {}).update(walkthroughs=arch.get("walkthroughs", []), cards=arch.get("cards", []), glossary=arch.get("glossary", []), decisions=arch.get("decisions", []), risks=arch.get("risks", []), changes=log)
+    mp.setdefault("meta", {}).update(walkthroughs=full["walkthroughs"], cards=arch.get("cards", []), glossary=arch.get("glossary", []), decisions=arch.get("decisions", []), risks=arch.get("risks", []), changes=log)
     flowmap._save(folder, mp)
     lock.update(arch=arch, changes=log)
     _write_json(lpath, lock, 1)
     stale = [f"{k} ({a['path']})" for k, v in code.items() for a in v if a["stale"]]
-    print(f"built {len(arch['nodes'])} pieces, {len(arch['edges'])} arrows · {len(arch.get('walkthroughs', []))} walkthroughs · {len(arch.get('cards', []))} cards · {len(arch.get('glossary', []))} terms · {len(arch.get('decisions', []))} decisions · {len(arch.get('risks', []))} risks")
+    print(f"built {len(arch['nodes'])} pieces, {len(arch['edges'])} arrows · {len(full['walkthroughs'])} walkthroughs · {len(arch.get('cards', []))} cards · {len(arch.get('glossary', []))} terms · {len(arch.get('decisions', []))} decisions · {len(arch.get('risks', []))} risks")
     print(f"changes since the last build: {len(changed)}" + "".join(f"\n  {m['op']} {m['what']} {m['id']}" for m in changed[:12]))
     if stale: print("code changed under:", ", ".join(stale), "\n  review those pieces, then run: flowmap.py pieces <folder> --accept")

@@ -13,11 +13,13 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
     "facts": [{"k": "Tools", "v": "11, with a cap per turn"}],
     "code": [{"path": "src/run/gate.py", "pattern": "^CALLS_PER_RUN", "note": "the caps", "lines": 14}],
     "media": [{"kind": "screen", "ref": "r4-steps"}, {"kind": "diagram", "ref": "u1-sequence"}],
-    "tags": ["security"], "highlight": true
+    "tags": ["security"], "highlight": true, "opens": "Inside the gate"
   }],
   "edges": [{"from": "t5-agent", "to": "t6-gate", "label": "asks for a tool", "kind": "call", "highlight": true}],
   "walkthroughs": [{"id": "turn", "title": "One turn", "steps": [
     {"piece": "t6-gate", "from": "t5-agent", "title": "6 · Asks for a tool", "note": "Short.", "event": "TOOL_CALL_START", "screen": "r4-steps"}]}],
+  "traces": [{"id": "real-turn", "title": "One real turn", "file": "traces/turn.json", "rules": [
+    {"match": "^TOOL_CALL_START$", "piece": "t6-gate", "from": "t5-agent", "title": "Asks for a tool", "note": "Short."}]}],
   "cards": [{"id": "scope", "q": "Can the model choose the scope?", "a": "No.", "piece": "t6-gate", "screen": "r4-steps"}],
   "risks": [{"id": "open-filter", "title": "The filter lets text through when it cannot run", "severity": "high",
     "why": "Why it matters.", "mitigation": "What contains it.", "nodes": ["t4-filter"], "evidence": "verified", "decision": "turn-in-bff"}],
@@ -37,5 +39,11 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | `risks[].severity` | `high`, `medium`, `low` |
 | `evidence` | `verified`, `read`, `deduced` |
 | `walkthroughs[].steps[].from` | needs an arrow `from` → `piece` |
+| `nodes[].opens` | another view of the map: the inside of this piece. The view is hidden until the piece is opened |
+| `nodes[].tags` | free words; a click on one in the app shows only the pieces that carry it |
+| `traces[].file` | in the map folder: a list of `{"at": ms, "name", "data"}`, one per captured event, from real or seeded traffic (never patient data) |
+| `traces[].rules` | `match` is a regular expression on the event `name`. The first rule that matches makes a step (`piece`, `from`, `title`, `note`); an event with no rule is left out |
+
+A trace becomes one more walkthrough. Each step shows the captured message and its time since the first event, so the walkthrough is made again from a new capture and not rewritten by hand. The rules say which piece handled an event: that part is the author's reading of the code, and the capture cannot prove it.
 
 The build writes nothing when a reference does not resolve. It records each added, removed or changed piece, arrow, card, risk, decision and term; the app shows them in the Changes view.

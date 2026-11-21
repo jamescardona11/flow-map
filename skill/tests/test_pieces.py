@@ -80,5 +80,18 @@ class PiecesTest(unittest.TestCase):
         self.assertIn('<abbr title="It talks to the db.">api</abbr> and the <abbr title="Behind the api.">db</abbr>', page)
 
 
+    def test_a_trace_becomes_a_walkthrough_with_what_travelled_and_a_piece_opens_its_inside(self):
+        (self.root / "trace.json").write_text(json.dumps([{"at": 40, "name": "SAVE", "data": {"order": 7}}, {"at": 10, "name": "ASK", "data": "hello"}, {"at": 50, "name": "NOISE", "data": ""}]))
+        self.write({**SOURCE, "nodes": SOURCE["nodes"] + [{"id": "rows", "view": "Inside db", "type": "database", "title": "rows", "summary": "One row per order."}],
+                    "traces": [{"id": "t", "title": "Real", "file": "trace.json", "rules": [{"match": "^ASK$", "piece": "api"}, {"match": "^SAVE$", "piece": "db", "from": "api", "title": "Saved"}]}]})
+        self.write({**json.loads((self.root / "pieces.json").read_text()), "nodes": [{**n, **({"opens": "Inside db"} if n["id"] == "db" else {})} for n in json.loads((self.root / "pieces.json").read_text())["nodes"]]})
+        pieces.build(str(self.root), accept=False)
+        built = json.loads((self.root / "map.json").read_text())
+        steps = built["meta"]["walkthroughs"][0]["steps"]
+        self.assertEqual([(s["piece"], s["event"], s["at"]) for s in steps], [("api", "ASK", 0), ("db", "SAVE", 30)])
+        self.assertIn('"order": 7', steps[1]["payload"])
+        inside = next(s for s in built["screens"] if s["id"] == "db")["meta"]["opens"]
+        self.assertEqual([f.get("hidden", False) for f in built["flows"] if f["id"] == inside], [True])
+
 if __name__ == "__main__":
     unittest.main()

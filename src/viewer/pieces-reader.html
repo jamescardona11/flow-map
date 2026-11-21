@@ -11,6 +11,18 @@
   .node.arrive .piece { animation:arrive .6s ease-out; }
   @keyframes arrive { 0% { transform:scale(1); } 35% { transform:scale(1.06); box-shadow:0 0 0 10px rgba(224,166,58,.28); } 100% { transform:scale(1); } }
   @media (prefers-reduced-motion: reduce) { #svg .packet { display:none; } .node.arrive .piece { animation:none; } }
+  /* where the reader is: inside a piece, or looking at one tag. One bar, under the top bar; each part has its own way out */
+  #crumbs { position:fixed; top:calc(var(--bar-h) + 10px); left:50%; transform:translateX(-50%); z-index:20; display:flex; gap:8px; align-items:center; padding:6px 8px 6px 14px; border-radius:999px; background:var(--panel); border:1px solid var(--line2); box-shadow:0 8px 24px rgba(0,0,0,.4); font:13px system-ui; color:var(--muted); }
+  #crumbs b { color:var(--fg); font-weight:600; }
+  #crumbs button { border-radius:999px; padding:3px 10px; font-size:12px; }
+  .node .badge.tag { cursor:pointer; }
+  .node .badge.tag:hover { color:var(--fg); border-color:var(--accent); }
+  .node .chip.in { border-color:var(--accent); color:var(--accent); }
+  /* a step of a real turn carries what travelled */
+  #tour .tpayload { margin:0; max-height:132px; overflow:auto; font:12px/1.45 ui-monospace,Menlo,monospace; color:#cfe3f5; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:8px 10px; white-space:pre-wrap; word-break:break-word; }
+  #tour .treal { align-self:flex-start; font:600 11px system-ui; letter-spacing:.04em; color:#7fd8a4; }
+  body.presenting #tour .tpayload { font-size:15px; max-height:220px; }
+  body.presenting #crumbs { display:none; }
   body.presenting > header, body.presenting #hint { display:none; }
   body.presenting #tour { width:min(1180px, calc(100vw - 48px)); bottom:28px; padding:22px 26px; gap:22px; }
   body.presenting #tour h2 { font-size:26px; }
@@ -20,6 +32,8 @@
   body.presenting #tour .tcount { font-size:13px; }
 </style>
 <aside id="reader" hidden aria-label="Piece"></aside>
+<div id="crumbs" hidden></div>
+<style id="tagRule"></style>
 <script>
 // ---------- the reading panel of a piece ----------
 // A piece has a page (summary, facts, critical points, decisions, code, questions), not a capture: it opens at reading size in its
@@ -83,6 +97,12 @@ function sendPacket() {
 }
 tourShow = i => {
   plainTourShow(i);
+  const st = tourStep();
+  if (st.payload) {  // a step read from a capture: the real message, and when it happened
+    const pre = el('pre', 'tpayload', st.payload);
+    $('tour').querySelector('.tbtns').before(el('span', 'treal', `Captured${st.at != null ? ' · +' + st.at + ' ms' : ''}`), pre);
+    centerAbove(st.piece, $('tour'));
+  }
   sendPacket();
   $('tour').querySelector('.tbtns .sp')?.after(presentButton);
 };
@@ -93,4 +113,37 @@ addEventListener('keydown', e => {
   if (!tour || e.key.toLowerCase() !== 'p' || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
   setPresenting(!presenting());
 });
+
+// ---------- where the reader is: inside a piece, one tag ----------
+// A piece can have an inside: a view of the map (`meta.opens`). Opening it shows only that view; the bar says where the reader is
+// and takes them back. A tag on a card dims every piece without it. Both are read from what the board shows, so any other way
+// of changing the board (a view, the flows list) ends them without a second switch to keep in step.
+let level = null, tagOn = null;  // the piece whose inside is open; the tag in use
+function syncCrumbs() {
+  if (level && (hidden.has(level.meta.opens) || visibleFlows().length !== 1)) level = null;
+  const out = (text, run) => Object.assign(el('button', '', text), { onclick: run });
+  const parts = [];
+  if (level) parts.push(out('← ' + (DATA.flows.find(f => f.id === level.flow)?.title || 'Back'), leaveLevel), el('span', '', 'inside'), el('b', '', level.title));
+  if (tagOn) parts.push(el('span', '', (level ? '· ' : '') + 'only'), el('b', '', tagOn), out('Show all', () => filterTag(tagOn)));
+  $('crumbs').replaceChildren(...parts);
+  $('crumbs').hidden = !parts.length;
+}
+function enterLevel(s) {
+  level = s; closeReader(); closeNav();
+  hidden.clear(); DATA.flows.forEach(f => { if (f.id !== s.meta.opens) hidden.add(f.id); });
+  openFlow = null; rebuildMap(); fit();
+}
+function leaveLevel() {
+  const from = level.id;
+  level = null; hidden.clear(); hiddenAtStart.forEach(f => hidden.add(f));
+  rebuildMap(); fit();
+  nodeEl(from)?.classList.add('flash');
+}
+function filterTag(t) {
+  tagOn = tagOn === t ? null : t;
+  $('tagRule').textContent = tagOn ? `.node .piece:not([data-tags*=${JSON.stringify('|' + tagOn + '|')}]) { opacity:.18; }` : '';
+  syncCrumbs();
+}
+const plainRebuildMap = rebuildMap;
+rebuildMap = (...a) => { plainRebuildMap(...a); syncCrumbs(); };
 </script>
