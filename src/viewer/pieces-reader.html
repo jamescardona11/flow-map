@@ -11,7 +11,7 @@
   .node.arrive .piece { animation:arrive .6s ease-out; }
   @keyframes arrive { 0% { transform:scale(1); } 35% { transform:scale(1.06); box-shadow:0 0 0 10px rgba(224,166,58,.28); } 100% { transform:scale(1); } }
   @media (prefers-reduced-motion: reduce) { #svg .packet { display:none; } .node.arrive .piece { animation:none; } }
-  body.presenting > header, body.presenting #ask, body.presenting #hint { display:none !important; }
+  body.presenting > header, body.presenting #hint { display:none; }
   body.presenting #tour { width:min(1180px, calc(100vw - 48px)); bottom:28px; padding:22px 26px; gap:22px; }
   body.presenting #tour h2 { font-size:26px; }
   body.presenting #tour p { font-size:18px; line-height:1.5; }
@@ -27,13 +27,14 @@
 const isPiecePage = id => { const s = byId[id]; return s?.meta?.kind === 'piece' && s.meta.type !== 'screen' && s.meta.type !== 'diagram' && !!s.html; };
 function closeReader() { $('reader').hidden = true; $('reader').replaceChildren(); }
 function openReader(id) {
+  if (!$('reader').hidden && $('reader').dataset.piece === id) return;  // the same piece again: its page is not loaded twice
   const s = byId[id], close = el('button', '', 'Close'), frame = Object.assign(document.createElement('iframe'), { src: s.html, title: s.title });
   close.onclick = closeReader;
   // Every piece can ask for one more image, also a piece that already has some (its card offers it only when it has none).
   const ask = el('button', '', '+ Ask for a capture or a diagram');
   ask.onclick = () => { closeReader(); askFor(s); };
   $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ask, close), frame);
-  $('reader').hidden = false;
+  $('reader').hidden = false; $('reader').dataset.piece = id;
   closeNav();
   // The map stays where the reader left it. It moves only when the panel covers the piece, and only sideways, the least that shows it.
   const n = nodeEl(id);
@@ -56,15 +57,19 @@ function setPresenting(on) {
   document.body.classList.toggle('presenting', on);
   if (on) { closeReader(); document.documentElement.requestFullscreen?.().catch(() => {}); }
   else if (document.fullscreenElement) document.exitFullscreen();
-  if (tour) tourShow(tourAt);  // the card changed size: centre the piece again
+  if (!tour) return;
+  presentButton.textContent = presentLabel();
+  centerAbove(tourStep().piece, $('tour'));  // the card changed size: centre the piece again, without playing the step again
 }
-const plainTourShow = tourShow, plainTourEnd = tourEnd;
+const plainTourShow = tourShow, plainTourEnd = tourEnd, presentLabel = () => presenting() ? 'Stop presenting (P)' : 'Present (P)';
+const presentButton = el('button', '', presentLabel());
+presentButton.onclick = () => setPresenting(!presenting());
 let packetRun = 0;
 function sendPacket() {
-  const run = ++packetRun, st = tour.steps[tourAt], line = [...document.querySelectorAll('#svg > path.ton')].find(p => !p.classList.contains('hit'));
+  const run = ++packetRun, st = tourStep(), line = edgeEls.get(tourEdge(st))?.find(n => n.tagName === 'path' && !n.classList.contains('hit'));
   document.querySelectorAll('#svg .packet').forEach(n => n.remove());
   const land = () => { const n = nodeEl(st.piece); if (!n || run !== packetRun) return; document.querySelectorAll('.node.arrive').forEach(x => x.classList.remove('arrive')); void n.offsetWidth; n.classList.add('arrive'); };
-  if (!line || matchMedia('(prefers-reduced-motion: reduce)').matches) return land();
+  if (!line || reduceMotion) return land();
   const dot = svgEl('circle', { r: 7, class: 'packet' }), length = line.getTotalLength(), started = performance.now(), MS = 750;
   $('svg').appendChild(dot);
   const frame = now => {
@@ -79,9 +84,7 @@ function sendPacket() {
 tourShow = i => {
   plainTourShow(i);
   sendPacket();
-  const b = el('button', '', presenting() ? 'Stop presenting (P)' : 'Present (P)');
-  b.onclick = () => setPresenting(!presenting());
-  $('tour').querySelector('.tbtns .sp')?.after(b);
+  $('tour').querySelector('.tbtns .sp')?.after(presentButton);
 };
 tourEnd = () => { plainTourEnd(); if (presenting()) setPresenting(false); };
 // Esc in full screen belongs to the browser: it leaves full screen and the page gets no key. Without this the bars stay hidden.

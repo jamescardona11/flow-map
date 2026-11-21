@@ -21,8 +21,8 @@ h2{font-size:13px;letter-spacing:.07em;text-transform:uppercase;margin:28px 0 8p
 table{border-collapse:collapse;width:100%;font-size:14px}td{padding:6px 10px 6px 0;border-bottom:1px solid #1d242d;vertical-align:top}td:first-child{color:#8a95a3;white-space:nowrap;width:1%}
 pre{font:12.5px/1.5 ui-monospace,Menlo,monospace;background:#141a21;border-radius:8px;padding:12px;overflow:auto;color:#cfe3f5;margin:6px 0 4px}
 code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px;border-radius:5px}.path{color:#8a95a3;font-size:12.5px}
-.b{display:inline-block;font:600 11px system-ui;border-radius:999px;padding:1px 9px;margin-left:8px}.stale{background:#4a3410;color:#f0c060}.drift{background:#4a1d1d;color:#ff9c9c}.match{background:#143a26;color:#7fd8a4}
-.sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.sev-high{border-color:#b04a4a;background:none;color:inherit}.d.sev-medium{border-color:#a8791f;background:none;color:inherit}.d.sev-low{background:none;color:inherit}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d.drift{border-color:#b04a4a;background:none;color:inherit}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}
+.b{display:inline-block;font:600 11px system-ui;border-radius:999px;padding:1px 9px;margin-left:8px}.stale{background:#4a3410;color:#f0c060}
+.sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.r-high{border-color:#b04a4a}.d.r-medium{border-color:#a8791f}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}
 abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}"""
 
 def _read_json(path):
@@ -37,15 +37,11 @@ def _write_text(path, text):
     with open(path, "w", encoding="utf-8") as f: f.write(text)
 
 
-def _write_bytes(path, data):
-    with open(path, "wb") as f: f.write(data)
-
-
 def _blank_png(path):
     """A piece has no capture: its screen gets a small dark image, which the app never shows."""
     row = b"\x00" + b"\x0b\x0d\x10" * 16
     def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    _write_bytes(path, b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * 16)) + chunk(b"IEND", b""))
+    with open(path, "wb") as f: f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * 16)) + chunk(b"IEND", b""))
 
 
 def load(folder):
@@ -70,7 +66,7 @@ def scaffold(folder, title, repo):
 
 
 def problems(folder):
-    return check(load(folder), _read_json(os.path.join(folder, "map.json")))
+    return check(load(folder), flowmap._load(folder))
 
 
 def check(arch, mp):
@@ -78,6 +74,7 @@ def check(arch, mp):
     screens = {s["id"] for s in mp["screens"]}
     if len(nodes) != len(arch["nodes"]): bad.append("two nodes share an id")
     for n in arch["nodes"]:
+        if not flowmap.ID_PATTERN.match(n["id"]): bad.append(f"{n['id']}: an id is lowercase letters, digits and hyphens")
         if n.get("type") not in TYPES: bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
         if len(n.get("lines", [])) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
@@ -111,12 +108,19 @@ def check(arch, mp):
 
 def read_code(arch, lock, accept):
     """Finds each code anchor by its pattern, not by a line number, and says if the code under it changed since it was accepted."""
-    repo, seen, out = arch.get("repo", ""), lock.setdefault("code", {}), {}
+    repo, seen, out, files = arch.get("repo", ""), lock.setdefault("code", {}), {}, {}
+    def lines_of(path):
+        if path not in files:
+            try:
+                with open(os.path.join(repo, path), encoding="utf-8") as f: files[path] = f.read().split("\n")
+            except OSError: files[path] = None
+        return files[path]
     for n in arch["nodes"]:
-        for i, a in enumerate(n.get("code", [])):
+        for a in n.get("code", []):
             key, found = f"{n['id']}#{a['path']}#{a['pattern']}", {"path": a["path"], "note": a.get("note", "")}
             try:
-                with open(os.path.join(repo, a["path"]), encoding="utf-8") as f: lines = f.read().split("\n")
+                lines = lines_of(a["path"])
+                if lines is None: raise OSError(a["path"])
                 at = next(k for k, line in enumerate(lines) if re.search(a["pattern"], line))
                 text = "\n".join(lines[at:at + a.get("lines", 10)])
                 digest = hashlib.sha1(text.encode()).hexdigest()[:12]
@@ -127,13 +131,13 @@ def read_code(arch, lock, accept):
             out.setdefault(n["id"], []).append(found)
     return out
 
-def page(n, arch, code, edges):
-    esc, nodes = html.escape, {x["id"]: x for x in arch["nodes"]}
-    terms = sorted(arch.get("glossary", []), key=lambda g: -len(g["term"]))
+def glossary(arch):
+    """Marks up a text: the first use of a glossary term carries its definition. One pass, so a definition is never marked up."""
+    esc, terms = html.escape, sorted(arch.get("glossary", []), key=lambda g: -len(g["term"]))
+    if not terms: return esc
     by_term = {g["term"].lower(): g for g in terms}
-    words = re.compile(r"(?<!\w)(" + "|".join(re.escape(g["term"]) for g in terms) + r")(?!\w)", re.I) if terms else None
-    def gloss(text):  # the first use of a glossary term in a text carries its definition; one pass, so a definition is never marked up
-        if not words: return esc(text)
+    words = re.compile(r"(?<!\w)(" + "|".join(re.escape(g["term"]) for g in terms) + r")(?!\w)", re.I)
+    def gloss(text):
         seen, out, at = set(), [], 0
         for m in words.finditer(text):
             key = m.group(1).lower()
@@ -142,13 +146,18 @@ def page(n, arch, code, edges):
             out.append(esc(text[at:m.start()]) + f"<abbr title=\"{esc(by_term[key]['def'])}\">{esc(m.group(1))}</abbr>")
             at = m.end()
         return "".join(out) + esc(text[at:])
+    return gloss
+
+
+def page(n, arch, code, nodes, gloss):
+    esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
     rs = sorted((r for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=lambda r: SEVERITY.index(r["severity"]))
     if rs:
-        h.append("<h2>Puntos críticos</h2>" + "".join(f"<div class='d sev-{r['severity']}'><b>{esc(r['title'])}<span class='b sev-{r['severity']}'>gravedad {SEV_ES[r['severity']]}</span>{ev(r)}</b>{gloss(r['why'])}" + (f"<br><span>Qué lo contiene:</span> {gloss(r['mitigation'])}" if r.get("mitigation") else "") + "</div>" for r in rs))
+        h.append("<h2>Puntos críticos</h2>" + "".join(f"<div class='d r-{r['severity']}'><b>{esc(r['title'])}<span class='b sev-{r['severity']}'>gravedad {SEV_ES[r['severity']]}</span>{ev(r)}</b>{gloss(r['why'])}" + (f"<br><span>Qué lo contiene:</span> {gloss(r['mitigation'])}" if r.get("mitigation") else "") + "</div>" for r in rs))
     ds = [d for d in arch.get("decisions", []) if n["id"] in d["nodes"]]
     if ds:
         h.append("<h2>Decisiones</h2>" + "".join(f"<div class='d'><b>{esc(d['title'])}{ev(d)}</b><span>Por qué:</span> {gloss(d['why'])}" + (f"<br><span>Se descartó:</span> {gloss(d['rejected'])}" if d.get("rejected") else "") + (f"<br><span>A cambio de:</span> {gloss(d['cost'])}" if d.get("cost") else "") + (f"<br><span>De dónde sale:</span> {esc(d['source'])}" if d.get("source") else "") + (f"<br><span class='warn'>El documento dice otra cosa:</span> {gloss(d['doc'])}" if d.get("doc") else "") + "</div>" for d in ds))
@@ -163,54 +172,54 @@ def page(n, arch, code, edges):
     if qs: h.append("<h2>Preguntas que se responden aquí</h2><ul>" + "".join(f"<li class='q'>{esc(c['q'])}<br><i>{esc(c['a'])}</i></li>" for c in qs) + "</ul>")
     return "".join(h) + "</div>"
 
+LISTS = [("nodes", "pieza", "title"), ("cards", "tarjeta", "q"), ("decisions", "decisión", "title"), ("risks", "riesgo", "title"), ("glossary", "término", "term"), ("walkthroughs", "recorrido", "title")]
+
+
+def _diff(old, new, what, key, name, fields=False):
+    a, b = {key(x): x for x in old}, {key(x): x for x in new}
+    out = [{"op": "add", "what": what, "id": k, "text": name(b[k])} for k in b if k not in a]
+    out += [{"op": "remove", "what": what, "id": k, "text": name(a[k])} for k in a if k not in b]
+    for k in b:
+        if k not in a or a[k] == b[k]: continue
+        which = ": " + ", ".join(sorted(f for f in set(a[k]) | set(b[k]) if a[k].get(f) != b[k].get(f))) if fields else ""
+        out.append({"op": "change", "what": what, "id": k, "text": name(b[k]) + which})
+    return out
+
+
 def mutations(old, new):
     """What changed between two versions of pieces.json, as short lines a person can read."""
     out = []
-    def by(items, key): return {key(x): x for x in items}
-    for label, key, name in (("pieza", lambda x: x["id"], lambda x: x.get("title", x["id"])), ("tarjeta", lambda x: x["id"], lambda x: x.get("q", "")), ("decisión", lambda x: x["id"], lambda x: x.get("title", "")), ("riesgo", lambda x: x["id"], lambda x: x.get("title", "")), ("término", lambda x: x["id"], lambda x: x.get("term", "")), ("recorrido", lambda x: x["id"], lambda x: x.get("title", ""))):
-        field = {"pieza": "nodes", "tarjeta": "cards", "decisión": "decisions", "riesgo": "risks", "término": "glossary", "recorrido": "walkthroughs"}[label]
-        a, b = by(old.get(field, []), key), by(new.get(field, []), key)
-        out += [{"op": "add", "what": label, "id": k, "text": name(b[k])} for k in b if k not in a]
-        out += [{"op": "remove", "what": label, "id": k, "text": name(a[k])} for k in a if k not in b]
-        for k in b:
-            if k in a and a[k] != b[k]:
-                fields = sorted(f for f in set(a[k]) | set(b[k]) if a[k].get(f) != b[k].get(f))
-                out.append({"op": "change", "what": label, "id": k, "text": f"{name(b[k])}: {', '.join(fields)}"})
-    ek = lambda e: f"{e['from']}→{e['to']}"
-    a, b = by(old.get("edges", []), ek), by(new.get("edges", []), ek)
-    out += [{"op": "add", "what": "flecha", "id": k, "text": b[k].get("label", "")} for k in b if k not in a]
-    out += [{"op": "remove", "what": "flecha", "id": k, "text": a[k].get("label", "")} for k in a if k not in b]
-    out += [{"op": "change", "what": "flecha", "id": k, "text": b[k].get("label", "")} for k in b if k in a and a[k] != b[k]]
-    return out
+    for field, what, title in LISTS:
+        out += _diff(old.get(field, []), new.get(field, []), what, lambda x: x["id"], lambda x, t=title: x.get(t, ""), fields=True)
+    return out + _diff(old.get("edges", []), new.get("edges", []), "flecha", lambda e: f"{e['from']}→{e['to']}", lambda e: e.get("label", ""))
+
 
 def build(folder, accept):
-    arch, mpath, lpath = load(folder), os.path.join(folder, "map.json"), os.path.join(folder, "pieces.lock.json")
-    mp = _read_json(mpath)
+    arch, lpath = load(folder), os.path.join(folder, "pieces.lock.json")
+    mp = flowmap._load(folder)
     bad = check(arch, mp)
     if bad: raise flowmap.FlowMapError("pieces.json has problems; nothing was written:\n  " + "\n  ".join(bad))
     lock = _read_json(lpath) if os.path.exists(lpath) else {}
     code = read_code(arch, lock, accept)
     existing = {s["id"]: s for s in mp["screens"]}
-    tmp = tempfile.mkdtemp()
-    blank, draft = os.path.join(tmp, "piece.png"), os.path.join(tmp, "piece.html")
-    _blank_png(blank)
-    for n in arch["nodes"]:
-        src = os.path.join(folder, "screens-src", n["id"] + ".html")
-        text = page(n, arch, code, arch["edges"])
-        if n["id"] not in existing:
-            _write_text(draft, text)
-            flowmap.add(folder, n["id"], n["title"], n.get("view", "Sistema"), blank, description=n["summary"], html=draft)
-        else:
-            _write_text(src, text)
-    mp = _read_json(mpath)
-    ids = {n["id"] for n in arch["nodes"]}
+    nodes, gloss = {n["id"]: n for n in arch["nodes"]}, glossary(arch)
+    with tempfile.TemporaryDirectory() as tmp:
+        blank, draft = os.path.join(tmp, "piece.png"), os.path.join(tmp, "piece.html")
+        _blank_png(blank)
+        for n in arch["nodes"]:
+            text = page(n, arch, code, nodes, gloss)
+            if n["id"] in existing: _write_text(os.path.join(folder, "screens-src", n["id"] + ".html"), text)
+            else:
+                _write_text(draft, text)
+                flowmap.add(folder, n["id"], n["title"], n.get("view", "Sistema"), blank, description=n["summary"], html=draft)
+    mp, ids = flowmap._load(folder), set(nodes)
     for s in mp["screens"]:
-        n = next((x for x in arch["nodes"] if x["id"] == s["id"]), None)
+        n = nodes.get(s["id"])
         if not n: continue
         anchors = code.get(n["id"], [])
         rs = sorted((r["severity"] for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=SEVERITY.index)
         s["title"], s["description"] = n["title"], n["summary"]
-        s["meta"] = {"kind": "piece", "type": n["type"], "lines": n.get("lines", []), "graphic": False, "media": n.get("media", []), "tags": n.get("tags", []),
+        s["meta"] = {"kind": "piece", "type": n["type"], "lines": n.get("lines", []), "media": n.get("media", []), "tags": n.get("tags", []),
                      **({"highlight": True} if n.get("highlight") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}),
                      **({"risk": rs[0], "risks": len(rs)} if rs else {})}
     # a piece taken out of the source leaves the map, with its arrows; captures and diagrams are not pieces of the source and stay
@@ -223,9 +232,9 @@ def build(folder, accept):
     mp["edges"] = [e for e in mp["edges"] if not (e["from"] in ids and e["to"] in ids)] + [{"from": e["from"], "to": e["to"], "action": e.get("label", ""), "kind": e.get("kind", "call"), "highlight": bool(e.get("highlight"))} for e in arch["edges"]]
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     changed = [{**m, "at": now} for m in mutations(lock["arch"], arch)] if "arch" in lock else []
-    log = (changed + lock.get("changes", []))[:200]
-    mp.setdefault("meta", {}).update(walkthroughs=arch.get("walkthroughs", []), cards=arch.get("cards", []), glossary=arch.get("glossary", []), decisions=arch.get("decisions", []), risks=arch.get("risks", []), changes=log[:60])
-    _write_json(mpath, mp, 2)
+    log = (changed + lock.get("changes", []))[:60]
+    mp.setdefault("meta", {}).update(walkthroughs=arch.get("walkthroughs", []), cards=arch.get("cards", []), glossary=arch.get("glossary", []), decisions=arch.get("decisions", []), risks=arch.get("risks", []), changes=log)
+    flowmap._save(folder, mp)
     lock.update(arch=arch, changes=log)
     _write_json(lpath, lock, 1)
     stale = [f"{k} ({a['path']})" for k, v in code.items() for a in v if a["stale"]]

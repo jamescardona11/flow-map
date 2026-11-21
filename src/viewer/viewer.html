@@ -984,7 +984,7 @@ function path(d, { dashed = false, pending = false, to = null, look = null } = {
   if (dashed) attrs['stroke-dasharray'] = '5 4';
   if (look) {
     attrs.stroke = look.stroke; attrs['stroke-width'] = look.width; attrs['marker-end'] = `url(#${look.marker || 'ahm'})`;
-    if (look.dash) attrs['stroke-dasharray'] = look.dash; else if (!dashed) delete attrs['stroke-dasharray'];
+    if (look.dash) attrs['stroke-dasharray'] = look.dash;
   }
   const line = svgEl('path', pending ? { ...attrs, class: 'front' } : attrs);
   $('svg').appendChild(line);
@@ -1069,7 +1069,7 @@ const MEDIA_KINDS = { screen: 'Flow map', diagram: 'Diagram' };
 const mediaOpen = new Map();  // piece id -> { kind, i }: the image open in its card
 const mediaOf = s => {
   const own = (s.meta.media || []).filter(x => byId[x.ref] && MEDIA_KINDS[x.kind]);
-  return own.length || !MEDIA_KINDS[s.meta.type] || s.meta.graphic === false ? own : [{ kind: s.meta.type, ref: s.id }];
+  return own.length || !MEDIA_KINDS[s.meta.type] ? own : [{ kind: s.meta.type, ref: s.id }];
 };
 function askFor(s) {
   showPanel($('tabChange'), { focus: true });
@@ -1077,7 +1077,7 @@ function askFor(s) {
 }
 function pieceBody(s, img) {
   const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service', media = mediaOf(s);
-  const lines = m.lines || [m.subtitle, ...(m.points || [])].filter(Boolean).slice(0, 2);
+  const lines = (m.lines || []).slice(0, 2);
   const chips = el('span', 'chips'), viewer = el('span', 'viewer');
   const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, img,
     el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)),

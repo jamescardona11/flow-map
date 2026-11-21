@@ -1,5 +1,5 @@
-import { access } from "node:fs/promises";
 import { join } from "node:path";
+import { lstatOrUndefined } from "./fs-util.ts";
 import { FLOW_MAP_COMMAND, ONE_COMMAND_AT_A_TIME_RULE, shellQuote } from "./skill-command.ts";
 
 /**
@@ -8,14 +8,10 @@ import { FLOW_MAP_COMMAND, ONE_COMMAND_AT_A_TIME_RULE, shellQuote } from "./skil
  * message instead of a pointer to the skill's reference. Empty for a map of screens.
  */
 export async function piecesNote(folder: string): Promise<string> {
-  try {
-    await access(join(folder, "pieces.json"));
-  } catch {
-    return "";
-  }
+  if (!(await lstatOrUndefined(join(folder, "pieces.json")))) return "";
   return [
     "This map is a map of pieces. Its source is `pieces.json` in the map folder: edit that file, never `map.json`.",
-    `After each edit, build the map: \`${FLOW_MAP_COMMAND} pieces ${shellQuote(folder)}\`. It writes nothing and lists the problems when a reference does not resolve.`,
+    `After each edit, build the map: \`${FLOW_MAP_COMMAND} pieces ${shellQuote(folder)}\`. When a reference does not resolve it writes nothing and lists the problems.`,
     ONE_COMMAND_AT_A_TIME_RULE,
     "Read `pieces.json` with the Read tool. If what is asked for is already there, say so and change nothing.",
     "A selected screen is a piece: its id is the `id` of a node in `pieces.json`.",
