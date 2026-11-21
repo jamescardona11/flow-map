@@ -51,17 +51,21 @@
   #blocks.open { display:block; }
   .tools { margin-left:auto; min-width:0; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; align-items:center; }
 
-  /* ---- the Claude dock: one floating bar at the bottom of the window, centred in the area the drawer leaves free. The panel with the three requests and the session picker open above it. ---- */
+  /* ---- the Claude dock: ONE container at the bottom of the window, centred in the area the drawer leaves free. Closed it is the bar; open it grows upward: the panel with the three requests, or the session picker, is its top part and the bar stays as its bottom row. The container owns the border, shadow and radius. ---- */
   :root { --dock-right:0px; --ring:rgba(140,196,238,.35); }
   body:has(#nav:not([hidden])) { --dock-right:400px; }
   #ask, #runCard { position:fixed; bottom:20px; left:0; right:var(--dock-right); margin:0 auto; z-index:14; }
-  #ask { width:fit-content; display:flex; flex-direction:column; align-items:center; gap:10px; }
+  #ask { width:fit-content; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line2); border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55); overflow:hidden; }
+  #ask:has(#askPanel:not([hidden])) { width:min(640px, calc(100vw - var(--dock-right) - 32px)); }
+  #ask:has(#sessionPicker:not([hidden])) { width:min(460px, calc(100vw - var(--dock-right) - 32px)); }
   #runCard { width:min(760px, calc(100vw - var(--dock-right) - 32px)); background:var(--panel); border:1px solid var(--line2); border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
   #runCard:not([hidden]) + #ask { display:none; }
-  .dockFloat { background:var(--panel); border:1px solid var(--line2); border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  #askPanel, #sessionPicker { border-bottom:1px solid var(--line); }  /* the hairline between the open content and the bar row */
   svg.icon { position:static; width:18px; height:18px; overflow:visible; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
-  #dockBar { display:flex; align-items:center; gap:4px; padding:6px; border-radius:16px; background:var(--panel); border:1px solid var(--line2); box-shadow:0 12px 36px rgba(0,0,0,.5); }
+  #dockBar { display:flex; align-items:center; gap:4px; padding:6px; }
   .dockSep { width:1px; height:22px; background:var(--line2); margin:0 4px; }
+  .dockGrow { flex:1; min-width:0; align-self:stretch; }  /* when the dock is open, the tools stay left and the chip and Ask Claude go right */
+  #ask:has(#askPanel:not([hidden]), #sessionPicker:not([hidden])) .dockSep.afterTools { display:none; }
   .dockTool { width:36px; height:36px; padding:0; display:grid; place-items:center; border:0; background:transparent; color:var(--muted); border-radius:10px; }
   .dockTool:hover:not(:disabled) { background:var(--raise); color:var(--fg); border-color:transparent; }
   .dockTool[aria-pressed=true] { background:rgba(140,196,238,.16); color:var(--accent); box-shadow:inset 0 0 0 1px rgba(140,196,238,.35); }
@@ -79,7 +83,7 @@
   #askState.ok .dot { background:var(--ok); }
   #askState.warn { color:var(--warn); border-color:rgba(232,176,74,.5); }
   #askState.warn .dot { background:var(--warn); }
-  #askPanel { width:min(640px, calc(100vw - var(--dock-right) - 32px)); max-height:calc(100vh - var(--bar-h) - 100px); overflow:auto; }
+  #askPanel { max-height:calc(100vh - var(--bar-h) - 100px); overflow:auto; }
   #dockTop { display:flex; align-items:center; gap:8px; padding:8px 8px 0 10px; }
   #dockTabs { display:flex; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:2px; }
   #dockTabs button { white-space:nowrap; height:28px; border:0; background:transparent; color:var(--muted); border-radius:8px; padding:0 12px; }
@@ -88,7 +92,7 @@
   .spacer { flex:1; }
   #panelClose { width:36px; height:36px; padding:0; display:grid; place-items:center; }
   /* the session picker: a ranked list, then a confirmation or the honest "not reachable" */
-  #sessionPicker { width:min(460px, calc(100vw - var(--dock-right) - 32px)); max-height:calc(100vh - var(--bar-h) - 100px); overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  #sessionPicker { max-height:calc(100vh - var(--bar-h) - 100px); overflow:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
   #pickTitle { margin:0; font-size:14px; line-height:1.45; letter-spacing:0; text-transform:none; color:var(--fg); font-weight:650; display:block; }
   #sessionPicker .pickSub { margin:2px 0 0; color:var(--muted); font-size:12px; }
   .pickGroup { margin:4px 2px 0; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
@@ -427,8 +431,7 @@
     #nav { top:auto; left:8px; right:8px; bottom:8px; width:auto; height:62vh; border:1px solid var(--line2); border-radius:16px; }
     #ask, #runCard { left:8px; right:8px; bottom:8px; width:auto; margin:0; }
     #runCard { z-index:16; }
-    #askPanel, #sessionPicker, #dockBar { width:100%; }
-    #dockBar { justify-content:space-between; }
+    #ask:has(#askPanel:not([hidden])), #ask:has(#sessionPicker:not([hidden])) { width:auto; }
     #askOpen .lbl { display:none; }
     #askOpen .short { display:inline; }
     #empty { top:0; padding-top:8px; transform:translateX(-50%); }  /* the open panel covers the lower half of a phone: the footer row stays above it */
@@ -526,7 +529,7 @@
 </section>
 
 <section id="ask" hidden aria-label="Claude">
-  <section id="askPanel" class="dockFloat" aria-label="Ask Claude" hidden>
+  <section id="askPanel" aria-label="Ask Claude" hidden>
     <div id="dockTop">
       <div id="dockTabs" role="tablist" aria-label="What do you want Claude to do">
         <button type="button" role="tab" id="tabChange" tabindex="0" aria-selected="true" aria-controls="askForm">Change the map</button>
@@ -581,7 +584,7 @@
     </div>
   </section>
 
-  <section id="sessionPicker" class="dockFloat" role="dialog" aria-labelledby="pickTitle" hidden>
+  <section id="sessionPicker" role="dialog" aria-labelledby="pickTitle" hidden>
     <div>
       <h3 id="pickTitle">Which Claude answers this map?</h3>
       <p class="pickSub">Requests from the app go to the session you pick. Only open sessions are listed.</p>
@@ -614,7 +617,8 @@
     <span class="dockSep" aria-hidden="true"></span>
     <button id="dockNew" class="dockTool" type="button" aria-pressed="false" aria-label="New screen" title="New screen"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 9v6M9 12h6"/></svg></button>
     <button id="dockCapture" class="dockTool" type="button" aria-pressed="false" aria-label="Capture now" title="Capture now"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></button>
-    <span class="dockSep" aria-hidden="true"></span>
+    <span class="dockSep afterTools" aria-hidden="true"></span>
+    <span class="dockGrow" aria-hidden="true"></span>
     <button id="askState" type="button" aria-expanded="false" aria-controls="sessionPicker"><span class="dot"></span><span id="askStateText"></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
     <button id="askOpen" class="pri" type="button" aria-label="Ask Claude" aria-expanded="false" aria-controls="askPanel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="lbl">Ask Claude</span><span class="short" aria-hidden="true">Ask</span></button>
   </nav>

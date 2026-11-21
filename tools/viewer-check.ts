@@ -1174,6 +1174,65 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
+  // the dock is ONE container: closed it is the bar; open, the panel or the picker is its top part and the bar its bottom row, with no box of their own
+  async unifiedDock() {
+    const w = await pickerWorld();
+    try {
+      await w.page.setViewportSize({ width: 1440, height: 900 });
+      await w.page.goto(w.base + "/");
+      await until("chip", async () => ((await w.page.textContent("#askState")) ?? "").trim() === "Own Claude");
+      const geometry = () => w.page.evaluate(() => {
+        const box = (id: string) => { const b = document.getElementById(id)!.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width }; };
+        const own = (id: string) => {
+          const style = getComputedStyle(document.getElementById(id)!);
+          return { border: [style.borderTopWidth, style.borderRightWidth, style.borderLeftWidth], shadow: style.boxShadow, background: style.backgroundColor, radius: style.borderTopLeftRadius, bottomBorder: style.borderBottomWidth };
+        };
+        const ask = document.getElementById("ask")!;
+        return {
+          ask: box("ask"), bar: box("dockBar"), panel: box("askPanel"), picker: box("sessionPicker"), mark: box("dockMark"), askOpen: box("askOpen"),
+          container: { ...own("ask"), overflow: getComputedStyle(ask).overflowX },
+          inside: { panel: document.getElementById("askPanel")!.parentElement === ask, picker: document.getElementById("sessionPicker")!.parentElement === ask, bar: document.getElementById("dockBar")!.parentElement === ask },
+          own: { bar: own("dockBar"), panel: own("askPanel"), picker: own("sessionPicker") },
+          sepShown: document.querySelector(".dockSep.afterTools")!.checkVisibility(),
+        };
+      });
+      type Geometry = Awaited<ReturnType<typeof geometry>>;
+      const near = (a: number, b: number) => Math.abs(a - b) < 1;
+      const noBox = (name: string, own: Geometry["own"]["bar"], hairline: boolean) => {
+        if (own.border.some((width) => width !== "0px") || (!hairline && own.bottomBorder !== "0px") || own.shadow !== "none" || own.radius !== "0px" || own.background !== "rgba(0, 0, 0, 0)") throw new Error(`${name} keeps a box of its own: ${JSON.stringify(own)}`);
+      };
+      const checkOpen = (g: Geometry, part: "panel" | "picker", width: number) => {
+        const top = g[part];
+        if (!g.inside.panel || !g.inside.picker || !g.inside.bar) throw new Error(`the panel, the picker and the bar are not children of #ask: ${JSON.stringify(g.inside)}`);
+        if (!near(g.ask.width, width)) throw new Error(`with the ${part} open the dock is ${g.ask.width}px wide, expected ${width}`);
+        if (!near(top.left, g.bar.left) || !near(top.right, g.bar.right) || !near(top.left, g.ask.left + 1) || !near(top.right, g.ask.right - 1)) throw new Error(`the ${part} and the bar do not share left and right edges: ${JSON.stringify({ top, bar: g.bar, ask: g.ask })}`);
+        if (!near(top.bottom, g.bar.top)) throw new Error(`there is a ${g.bar.top - top.bottom}px gap between the ${part} and the bar`);
+        noBox(part, g.own[part], true);
+        noBox("the bar", g.own.bar, false);
+        if (g.sepShown) throw new Error("the separator between the tools and the chip is still shown with the dock open");
+        if (g.mark.left - g.ask.left > 12 || g.ask.right - g.askOpen.right > 12) throw new Error(`the tools are not at the left and Ask Claude at the right of the open dock: ${JSON.stringify({ ask: g.ask, mark: g.mark, askOpen: g.askOpen })}`);
+      };
+
+      const closed = await geometry();
+      if (!near(closed.ask.width, closed.bar.width + 2) || !near(closed.ask.left + 1, closed.bar.left)) throw new Error(`closed, the dock is not just the bar: ${JSON.stringify({ ask: closed.ask, bar: closed.bar })}`);
+      noBox("the bar", closed.own.bar, false);
+      if (closed.container.border.some((width) => width !== "1px") || closed.container.shadow === "none" || closed.container.radius !== "16px" || closed.container.overflow !== "hidden") throw new Error(`the container does not own the border, shadow, radius and clipping: ${JSON.stringify(closed.container)}`);
+
+      await openPanel(w.page);
+      checkOpen(await geometry(), "panel", 640);
+      await w.page.click("#askState");
+      await until("the list", async () => (await w.page.locator(".pickRow").count()) === 4);
+      checkOpen(await geometry(), "picker", 460);
+
+      await w.page.setViewportSize({ width: 390, height: 800 });
+      for (const part of ["picker", "panel"] as const) {
+        const g = await geometry();
+        if (g.ask.left < 0 || g.ask.right > 390 || g.ask.width < 374 - 1) throw new Error(`at 390 px with the ${part} open the dock spans ${g.ask.left}..${g.ask.right}, expected it inside the window with 8px at each side`);
+        if (part === "picker") await openPanel(w.page);
+      }
+      return "ok";
+    } finally { await w.close(); }
+  },
   // story claude#15: the chip opens a picker with the open sessions ranked in two groups; picking one asks for confirmation and links the map; one the app cannot reach shows the command to run inside it
   async sessionPicker() {
     const w = await pickerWorld();
