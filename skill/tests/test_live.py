@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,7 +19,7 @@ import live  # noqa: E402
 SESSION = {"session_id": "0a6b0073-fc98-4745-b9b4-d404fa92e012", "cwd": "/work/monobloco", "transcript_path": "/t.jsonl", "source": "startup"}
 
 
-class LiveTest(unittest.TestCase):
+class HookCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -37,6 +38,9 @@ class LiveTest(unittest.TestCase):
     def maps(self):
         return sorted(p.name for p in self.base.glob("*") if (p / "map.json").exists()) if self.base.exists() else []
 
+
+
+class LiveTest(HookCase):
     def test_a_new_session_gets_a_valid_map_and_a_resumed_one_gets_the_same_map(self):
         self.assertEqual(self.run_hook(SESSION), (0, ""))
         [name] = self.maps()
@@ -62,6 +66,118 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(self.run_hook({"cwd": "/x"}), (0, ""))
         self.assertIn("JSONDecodeError", (self.home / "live" / "hook.log").read_text())
 
+
+
+class DrainTest(HookCase):
+    def setUp(self):
+        super().setUp()
+        self.transcript = Path(self.tmp.name) / "session.jsonl"
+        self.session = {**SESSION, "transcript_path": str(self.transcript)}
+        self.run_hook(self.session)
+        [self.map] = [p for p in self.base.glob("*") if (p / "map.json").exists()]
+
+    def say(self, *lines):
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            for line in lines: f.write(json.dumps(line) + "\n")
+
+    def notice(self, final=False, spawn=None):
+        spawned = []
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(self.session))), contextlib.redirect_stdout(io.StringIO()):
+            live.hook_notify(str(self.base), final=final, spawn=spawn or spawned.append)
+        return spawned
+
+    def registry(self):
+        return json.loads((self.home / "live" / "index.json").read_text())[SESSION["session_id"]]
+
+    def source(self):
+        return json.loads((self.map / "pieces.json").read_text())
+
+    def edit(self, change):
+        def runner(prompt, folder):
+            runner.prompts.append(prompt)
+            source = self.source()
+            change(source)
+            (self.map / "pieces.json").write_text(json.dumps(source))
+            return True
+        runner.prompts = []
+        return runner
+
+    def test_a_notice_is_left_for_each_turn_and_the_drainer_starts_only_when_none_runs(self):
+        self.assertEqual(len(self.notice()), 1)
+        with open(self.home / "live" / "drain.lock", "a") as lock:  # a drainer is running
+            live.fcntl.flock(lock, live.fcntl.LOCK_EX)
+            self.assertEqual(self.notice(), [])
+        queue = json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())
+        self.assertEqual((queue["seq"], queue["final"], queue["transcript"]), (2, False, str(self.transcript)))
+        self.notice(final=True)
+        self.assertTrue(json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())["final"])
+
+    def test_condense_keeps_only_what_was_said_and_resumes_where_it_stopped(self):
+        self.say({"type": "user", "message": {"content": "Use Postgres <system-reminder>noise</system-reminder>"}},
+                 {"type": "user", "isMeta": True, "message": {"content": "meta"}},
+                 {"type": "user", "message": {"content": [{"type": "tool_result", "content": "PATIENT DATA"}]}},
+                 {"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "Done"}, {"type": "tool_use", "name": "Bash"}]}},
+                 {"type": "user", "isSidechain": True, "message": {"content": "subagent"}})
+        with open(self.transcript, "a") as f: f.write('{"type": "user", "message": {"con')  # still being written
+        text, offset = live.condense(str(self.transcript), 0)
+        self.assertEqual(text, "PERSON: Use Postgres\n\nASSISTANT: Done")
+        self.assertNotIn("PATIENT", text)
+        self.assertEqual(live.condense(str(self.transcript), offset), ("", offset))
+        with open(self.transcript, "a") as f: f.write('tent": "later"}}\n')  # the line is finished
+        self.say({"type": "assistant", "message": {"content": "More"}})
+        self.assertEqual(live.condense(str(self.transcript), offset)[0], "PERSON: later\n\nASSISTANT: More")
+
+    def test_an_update_edits_the_map_keeps_what_was_pinned_and_marks_the_session_done(self):
+        source = self.source()
+        source["decisions"] = [{"id": "keep", "title": "Mine", "why": "I said so", "nodes": ["session"], "evidence": "deduced", "pinned": True}]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        self.say({"type": "user", "message": {"content": "Let us use Postgres"}})
+        self.notice(final=True)
+
+        def change(src):
+            src["title"] = "Postgres choice"
+            src["decisions"] = [{"id": "keep", "title": "Changed", "why": "x", "nodes": ["session"], "evidence": "deduced"},
+                                {"id": "db", "title": "Use Postgres", "why": "Said so", "nodes": ["session"], "evidence": "deduced"}]
+        runner = self.edit(change)
+        self.assertEqual(live.drain_once(runner), (1, False))
+        decisions = {d["id"]: d for d in json.loads((self.map / "map.json").read_text())["meta"]["decisions"]}
+        self.assertEqual((decisions["keep"]["title"], decisions["db"]["title"]), ("Mine", "Use Postgres"))
+        entry = self.registry()
+        self.assertEqual((entry["done_seq"], entry["title"], entry["offset"] > 0), (1, "Postgres choice", True))
+        self.assertFalse((self.map / "live-delta.md").exists())
+        self.assertIn("pinned", runner.prompts[0])
+        self.assertEqual(live.drain_once(runner), (0, False), "nothing new: nothing to do")
+
+    def test_a_session_that_is_still_busy_waits_and_an_edit_the_builder_refuses_leaves_the_map_as_it_was(self):
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice()
+        runner = self.edit(lambda src: None)
+        self.assertEqual(live.drain_once(runner), (0, True))
+        self.assertEqual(runner.prompts, [])
+
+        before = (self.map / "pieces.json").read_text()
+        broken = self.edit(lambda src: src["edges"].append({"from": "session", "to": "nowhere"}))
+        self.assertEqual(live.drain_once(broken, now=time.time() + live.IDLE_SECONDS + 1), (1, False))
+        self.assertEqual(len(broken.prompts), 2)
+        self.assertIn("nowhere", broken.prompts[1], "the second run is told what was wrong")
+        self.assertEqual((self.map / "pieces.json").read_text(), before)
+        entry = self.registry()
+        self.assertEqual((entry["failures"], entry.get("done_seq", 0)), (1, 0))
+
+    def test_a_refused_edit_is_a_failure_even_when_claude_exits_with_zero(self):
+        refused = json.dumps({"result": "I could not", "permission_denials": [{"tool_name": "Edit", "tool_input": {"file_path": "/m/pieces.json"}}]})
+        self.assertEqual(live._refused(refused), "Edit /m/pieces.json")
+        self.assertEqual(live._refused(json.dumps({"result": "ok", "permission_denials": []})), "")
+        self.assertEqual(live._refused("not json"), "")
+
+    def test_a_run_that_fails_leaves_the_map_and_tries_again_later(self):
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice(final=True)
+        before = (self.map / "pieces.json").read_text()
+        self.assertEqual(live.drain_once(lambda prompt, folder: False), (1, False))
+        self.assertEqual((self.map / "pieces.json").read_text(), before)
+        self.assertEqual(self.registry()["failures"], 1)
+        self.assertEqual(live.drain_once(lambda prompt, folder: False), (0, True), "not before its retry time")
 
 if __name__ == "__main__":
     unittest.main()

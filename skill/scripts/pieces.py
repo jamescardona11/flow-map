@@ -145,8 +145,10 @@ def check(arch, mp):
         if r.get("severity") not in SEVERITY: bad.append(f"risk {r['id']}: severity must be one of {SEVERITY}")
         if not r.get("why"): bad.append(f"risk {r['id']}: say why it matters")
         if r.get("decision") and r["decision"] not in {d["id"] for d in arch.get("decisions", [])}: bad.append(f"risk {r['id']}: unknown decision {r['decision']}")
+    decided = {d["id"] for d in arch.get("decisions", [])}
     for d in arch.get("decisions", []):
         if not d.get("why"): bad.append(f"decision {d['id']}: say why it was decided")
+        if d.get("status") == "replaced" and d.get("replaced_by") not in decided - {d["id"]}: bad.append(f"decision {d['id']}: replaced_by must be another decision")
     return bad
 
 def read_code(arch, lock, accept):
@@ -198,12 +200,13 @@ def page(n, arch, code, nodes, gloss):
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
+    replaced = lambda d: f"<span class='b stale'>reemplazada por {esc(next(x['title'] for x in arch['decisions'] if x['id'] == d['replaced_by']))}</span>" if d.get("status") == "replaced" else ""
     rs = sorted((r for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=lambda r: SEVERITY.index(r["severity"]))
     if rs:
         h.append("<h2>Puntos críticos</h2>" + "".join(f"<div class='d r-{r['severity']}'><b>{esc(r['title'])}<span class='b sev-{r['severity']}'>gravedad {SEV_ES[r['severity']]}</span>{ev(r)}</b>{gloss(r['why'])}" + (f"<br><span>Qué lo contiene:</span> {gloss(r['mitigation'])}" if r.get("mitigation") else "") + "</div>" for r in rs))
     ds = [d for d in arch.get("decisions", []) if n["id"] in d["nodes"]]
     if ds:
-        h.append("<h2>Decisiones</h2>" + "".join(f"<div class='d'><b>{esc(d['title'])}{ev(d)}</b><span>Por qué:</span> {gloss(d['why'])}" + (f"<br><span>Se descartó:</span> {gloss(d['rejected'])}" if d.get("rejected") else "") + (f"<br><span>A cambio de:</span> {gloss(d['cost'])}" if d.get("cost") else "") + (f"<br><span>De dónde sale:</span> {esc(d['source'])}" if d.get("source") else "") + (f"<br><span class='warn'>El documento dice otra cosa:</span> {gloss(d['doc'])}" if d.get("doc") else "") + "</div>" for d in ds))
+        h.append("<h2>Decisiones</h2>" + "".join(f"<div class='d'><b>{esc(d['title'])}{ev(d)}{replaced(d)}</b><span>Por qué:</span> {gloss(d['why'])}" + (f"<br><span>Se descartó:</span> {gloss(d['rejected'])}" if d.get("rejected") else "") + (f"<br><span>A cambio de:</span> {gloss(d['cost'])}" if d.get("cost") else "") + (f"<br><span>De dónde sale:</span> {esc(d['source'])}" if d.get("source") else "") + (f"<br><span class='warn'>El documento dice otra cosa:</span> {gloss(d['doc'])}" if d.get("doc") else "") + "</div>" for d in ds))
     if code.get(n["id"]):
         h.append("<h2>Código</h2>")
         for a in code[n["id"]]:

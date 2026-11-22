@@ -38,6 +38,8 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | `media[].kind` | `screen` (opens as a flow map under the piece) or `diagram` (opens inside the card); `ref` is a screen of the map |
 | `risks[].severity` | `high`, `medium`, `low` |
 | `evidence` | `verified`, `read`, `deduced` |
+| `decisions[].status` | `replaced` with `replaced_by` (another decision): the decision stays on the map, marked as replaced |
+| `pinned` on any item | `true`: the live updater of a session map never changes or removes it |
 | `walkthroughs[].steps[].from` | needs an arrow `from` → `piece` |
 | `nodes[].opens` | another view of the map: the inside of this piece. The view is hidden until the piece is opened |
 | `nodes[].tags` | free words; a click on one in the app shows only the pieces that carry it |

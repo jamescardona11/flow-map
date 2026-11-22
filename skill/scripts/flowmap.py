@@ -562,7 +562,10 @@ def _parser():
     command("annotations")
     command("pieces", (["--accept"], dict(action="store_true", help="accept the code as it is now (clears \"code changed\")")), (["--check"], dict(action="store_true", help="check pieces.json and write nothing")),
             (["--new"], dict(metavar="TITLE", help="start a map of pieces in this folder, with a pieces.json to fill in")), (["--repo"], dict(help="with --new: the code the pieces point at")))
-    command("live", (["--start"], dict(action="store_true", help="the SessionStart hook of Claude Code: reads the session as JSON on stdin, finds or starts its map in this folder, prints nothing")))
+    command("live", (["--start"], dict(action="store_true", help="the SessionStart hook of Claude Code: reads the session as JSON on stdin, finds or starts its map in this folder, prints nothing")),
+            (["--notify"], dict(action="store_true", help="the Stop hook: leaves a notice that the session has something new for its map")),
+            (["--final"], dict(action="store_true", help="the SessionEnd and PreCompact hooks: like --notify, and the map is updated at once")),
+            (["--drain"], dict(action="store_true", help="the process the hooks start: updates the maps of the sessions that are due, one at a time")))
     for retired in RETIRED_COMMANDS:  # still registered to explain where the viewer went, not to run
         retired_parser = command(retired)
         if retired == "bundle":  # the old options are accepted so the notice still prints
@@ -581,7 +584,9 @@ def main(argv=None):
         print(f"error: the viewer now lives in the Flow Map app; open {args.root} with: flow-map open {args.root}", file=sys.stderr)
         return 1
     if args.command == "live":
-        return live.hook_start(args.root) if args.start else 1
+        if args.start: return live.hook_start(args.root)
+        if args.notify or args.final: return live.hook_notify(args.root, final=args.final)
+        return live.drain(args.root) if args.drain else 1
     try:
         if args.command == "init":
             init(args.root, args.title, args.platform)

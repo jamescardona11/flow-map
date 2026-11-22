@@ -1513,7 +1513,7 @@ const SHEETS = {
       el('h3', '', `Critical points · ${risks.length}`),
       ...risks.map(r => row(r.severity, `${r.title} — ${r.severity}`, r.why + (r.mitigation ? '  ·  What contains it: ' + r.mitigation : ''), r)),
       el('h3', '', `Decisions · ${decs.length}`),
-      ...decs.map(d => row(d.doc ? 'medium' : 'low', d.title, `Why: ${d.why}` + (d.rejected ? `  ·  Rejected: ${d.rejected}` : '') + (d.cost ? `  ·  Cost: ${d.cost}` : '') + (d.doc ? `  ·  The document says otherwise: ${d.doc}` : ''), d))]];
+      ...decs.map(d => row(d.doc ? 'medium' : 'low', d.title + (d.status === 'replaced' ? ' · replaced by ' + (decs.find(x => x.id === d.replaced_by)?.title || '') : ''), `Why: ${d.why}` + (d.rejected ? `  ·  Rejected: ${d.rejected}` : '') + (d.cost ? `  ·  Cost: ${d.cost}` : '') + (d.doc ? `  ·  The document says otherwise: ${d.doc}` : ''), d))]];
   },
   glossary: () => ['Glossary', 'One name for each thing. The detail page of a piece underlines these words.', '',
     (meta.glossary || []).slice().sort((a, b) => a.term.localeCompare(b.term)).map(g => item('', g.term, g.def))],

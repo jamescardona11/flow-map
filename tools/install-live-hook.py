@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Adds the SessionStart hook of the live session maps to the settings of Claude Code.
+"""Adds the hooks of the live session maps to the settings of Claude Code: SessionStart, Stop, SessionEnd and PreCompact.
 
 Usage: install-live-hook.py [--settings PATH] [--folder PATH] [--apply]
 
 Without --apply it only shows what it would change. With it, the settings file is copied to `<file>.bak-<time>` first, and the hook is
-added once: running it again changes nothing. If the hook is there with another folder, its command is replaced, so that moving the
-maps needs only this script. Other hooks and settings are kept; the file is written back with 2-space indentation.
+added once for each event: running it again changes nothing. If a hook is there with another command, it is replaced, so that moving the
+maps or a new version of the hooks needs only this script. Other hooks and settings are kept; the file is written back with 2-space indentation.
 """
 import argparse, json, os, shutil, sys, time
 
@@ -14,20 +14,26 @@ SCRIPT = "~/.claude/skills/flow-map/scripts/flowmap.py"
 MARK = "flowmap.py live"
 
 
-def entry(folder):
-    return {"hooks": [{"type": "command", "command": f"python3 {SCRIPT} live {folder} --start"}]}
+# what each event does: SessionStart finds or starts the map; Stop leaves a notice; SessionEnd and PreCompact leave one that is due at once
+EVENTS = {"SessionStart": "--start", "Stop": "--notify", "SessionEnd": "--final", "PreCompact": "--final"}
+
+
+def entry(folder, flag="--start"):
+    return {"hooks": [{"type": "command", "command": f"python3 {SCRIPT} live {folder} {flag}"}]}
 
 
 def add(settings, folder):
-    """Adds the hook to `settings`, or points the one that is there at `folder`; returns False when nothing changes."""
-    groups = settings.setdefault("hooks", {}).setdefault("SessionStart", [])
-    command = entry(folder)["hooks"][0]["command"]
-    ours = [h for g in groups for h in g.get("hooks", []) if MARK in h.get("command", "")]
-    if not ours:
-        groups.append(entry(folder))
-        return True
-    changed = any(h["command"] != command for h in ours)
-    for h in ours: h["command"] = command
+    """Adds the hooks to `settings`, or points the ones that are there at `folder`; returns False when nothing changes."""
+    changed = False
+    for event, flag in EVENTS.items():
+        groups = settings.setdefault("hooks", {}).setdefault(event, [])
+        command = entry(folder, flag)["hooks"][0]["command"]
+        ours = [h for g in groups for h in g.get("hooks", []) if MARK in h.get("command", "")]
+        if not ours:
+            groups.append(entry(folder, flag))
+            changed = True
+        for h in ours:
+            if h["command"] != command: h["command"], changed = command, True
     return changed
 
 
@@ -47,7 +53,7 @@ def main(argv=None):
     if not add(settings, args.folder):
         print("already installed: nothing to change")
         return 0
-    print("hook to add under hooks.SessionStart:\n" + json.dumps(entry(args.folder), indent=2))
+    print("hooks to add or update:\n" + "\n".join(f"  {event}: python3 {SCRIPT} live {args.folder} {flag}" for event, flag in EVENTS.items()))
     if not args.apply:
         print(f"\nnothing written. To add it to {path}, run again with --apply")
         return 0
