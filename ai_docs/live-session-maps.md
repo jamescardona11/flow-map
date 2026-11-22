@@ -27,7 +27,13 @@ session is not read: its offset moves to the end of the transcript, so following
 Every run reports its cost; `live/spend.json` keeps the day's total and the registry keeps `spent` and `runs` for each session. At the budget the
 drainer stops for the day and writes one line in `drain.log`. One run is also limited by `--max-budget-usd 1`.
 
-A map keeps 30 decisions, 20 risks, 20 terms and 30 steps in a walkthrough. The overflow goes to `pieces.archive.json` (replaced decisions
+The map is a state, not a log: it answers what is being built now (`title` and the summary of the node `session`), which parts of the system
+it touches, what is decided and what is open. The model prunes as well as adds: a fixed risk is removed, a stale node is renamed, and an
+update that is the last of the session (SessionEnd, PreCompact or "update now") asks for a consolidation of the whole map. Whatever the
+model removes goes to `pieces.archive.json`, so pruning loses nothing. The walkthrough "sesion" (a step per change) is not kept: the
+Changes view already holds that history. A subject is a tag on a node, and `cambiado` marks a node the session changed.
+
+A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (replaced decisions
 first, low risks first, pinned items stay), so that the file the model reads and is paid for stays small. A code anchor with no pattern is
 dropped by code. If `pieces.json` is not valid JSON it is put back from `pieces.lock.json`, and an error during an update restores the file.
 A session that began before its map starts from the last 150 KB of its transcript, and the transcript is read in chunks.

@@ -197,10 +197,11 @@ class DrainTest(HookCase):
         self.assertEqual(self.source()["title"], json.loads(good)["title"], "the file is back as it was")
 
     def test_the_lists_stay_small_the_overflow_goes_to_an_archive_and_pinned_items_stay(self):
-        decisions = [{"id": f"d{i}", "title": f"D{i}", "why": "w", "nodes": ["session"], "evidence": "deduced"} for i in range(34)]
+        total = live.LIMITS["decisions"] + 4
+        decisions = [{"id": f"d{i}", "title": f"D{i}", "why": "w", "nodes": ["session"], "evidence": "deduced"} for i in range(total)]
         decisions[0]["pinned"] = True
         decisions[3].update(status="replaced", replaced_by="d4")
-        decisions[4].update(status="replaced", replaced_by="d33")
+        decisions[4].update(status="replaced", replaced_by=f"d{total - 1}")
         source = {"decisions": decisions, "risks": [{"id": "r", "title": "t", "severity": "high", "why": "w", "nodes": ["session"], "evidence": "deduced", "decision": "d3"}],
                   "glossary": [], "cards": [], "walkthroughs": [{"id": "w", "title": "W", "steps": [{"piece": "session", "title": str(i), "note": ""} for i in range(40)]}]}
         moved = live.compact(source)
@@ -213,6 +214,41 @@ class DrainTest(HookCase):
         self.assertEqual({k: len(v) for k, v in moved.items()}, {"decisions": 4, "steps": 10})
         live._archive(str(self.map), moved)
         self.assertEqual(len(json.loads((self.map / "pieces.archive.json").read_text())["decisions"]), 4)
+
+    def test_the_session_walkthrough_is_not_kept_because_the_changes_view_holds_the_history(self):
+        steps = [{"piece": "session", "title": "one", "note": ""}, {"piece": "session", "title": "two", "note": ""}]
+        source = {"walkthroughs": [{"id": "sesion", "title": "Qué pasó", "steps": steps}, {"id": "other", "title": "O", "steps": steps}]}
+        moved = live.compact(source)
+        self.assertEqual([t["id"] for t in source["walkthroughs"]], ["other"])
+        self.assertEqual(moved["steps"], steps)
+
+    def test_what_the_model_removes_is_archived_and_a_pinned_item_is_put_back(self):
+        source = self.source()
+        source["decisions"] = [{"id": "old", "title": "Old", "why": "w", "nodes": ["session"], "evidence": "deduced"}]
+        source["risks"] = [{"id": "fixed", "title": "Fixed", "severity": "low", "why": "w", "nodes": ["session"], "evidence": "deduced"},
+                           {"id": "mine", "title": "Mine", "severity": "low", "why": "w", "nodes": ["session"], "evidence": "deduced", "pinned": True}]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        self.say({"type": "user", "message": {"content": "The risk is fixed"}})
+        self.notice(final=True)
+
+        def prune(src):
+            src["decisions"], src["risks"] = [], []
+        self.assertEqual(live.drain_once(self.edit(prune)), (1, False))
+        self.assertEqual([r["id"] for r in self.source()["risks"]], ["mine"])
+        archive = json.loads((self.map / "pieces.archive.json").read_text())
+        self.assertEqual(([d["id"] for d in archive["decisions"]], [r["id"] for r in archive["risks"]]), (["old"], ["fixed"]))
+
+    def test_the_last_update_of_a_session_asks_for_a_consolidation_and_a_normal_one_does_not(self):
+        self.say({"type": "user", "message": {"content": "One"}})
+        self.notice()
+        normal = self.edit(lambda src: None)
+        live.drain_once(normal, now=time.time() + live.IDLE_SECONDS + 1)
+        self.say({"type": "user", "message": {"content": "Two"}})
+        self.notice(final=True)
+        last = self.edit(lambda src: None)
+        live.drain_once(last)
+        self.assertNotIn("final update", normal.prompts[0])
+        self.assertIn("final update", last.prompts[0])
 
     def test_what_the_builder_would_refuse_is_dropped_by_code_and_not_sent_back_to_the_model(self):
         source = self.source()

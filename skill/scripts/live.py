@@ -101,7 +101,9 @@ RUN_TIMEOUT = 600
 RUN_BUDGET_USD = 1.0  # one headless run stops at this cost
 DEFAULT_BUDGET_USD = 10.0  # per day, all sessions together; the person changes it in the app
 # What a map keeps. The overflow is moved to pieces.archive.json, oldest first, so that the file the model reads (and is paid for) stays small.
-LIMITS = {"decisions": 30, "risks": 20, "glossary": 20, "cards": 20}
+LIMITS = {"decisions": 15, "risks": 12, "glossary": 10, "cards": 10}
+SESSION_WALKTHROUGH = "sesion"  # the history of a session lives in the Changes view of the app: this walkthrough is not kept
+REMOVABLE = ("decisions", "risks", "glossary")  # what the model may remove to keep the map a state; nothing it removes is lost
 MAX_STEPS = 30  # milestones of a walkthrough
 MAX_NODES = 40
 REFERENCES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references")
@@ -186,7 +188,12 @@ def compact(source):
     risks = source.get("risks", [])
     take("risks", sorted(range(len(risks)), key=lambda i: (-_severity(risks[i]), i)))
     for kind in ("glossary", "cards"): take(kind, list(range(len(source.get(kind, [])))))
+    kept = []
     for t in source.get("walkthroughs", []):
+        if t.get("id") == SESSION_WALKTHROUGH: moved.setdefault("steps", []).extend(t.get("steps", []))
+        else: kept.append(t)
+    if "walkthroughs" in source: source["walkthroughs"] = kept
+    for t in kept:
         if len(t.get("steps", [])) > MAX_STEPS:
             moved.setdefault("steps", []).extend(t["steps"][:-MAX_STEPS])
             t["steps"] = t["steps"][-MAX_STEPS:]
@@ -204,6 +211,16 @@ def sanitize(source):
         if "code" in n: n["code"] = [a for a in n["code"] if usable(a)]
         if "facts" in n: n["facts"] = [f for f in n["facts"] if isinstance(f, dict) and "k" in f and "v" in f]
     return source
+
+
+def _removed(before, after):
+    """What the model took out of the lists it may prune, by list. The archive keeps it: pruning is for the reader, not a loss."""
+    gone = {}
+    for kind in REMOVABLE:
+        kept = {x.get("id") for x in after.get(kind, []) if isinstance(x, dict)}
+        lost = [x for x in before.get(kind, []) if isinstance(x, dict) and x.get("id") not in kept and not x.get("pinned")]
+        if lost: gone[kind] = lost
+    return gone
 
 
 def _archive(folder, moved):
@@ -341,13 +358,18 @@ def _restore_pins(source, pins):
     return source
 
 
-def _prompt(folder, problems=""):
+FINAL_NOTE = ("This is the final update of the session, or the person asked for one now. Besides the new text, read the whole map as a stranger "
+              "would: remove what is fixed or no longer true, rename what has another name now, merge what repeats, and rewrite `title` and the "
+              "summary of the node `session` so they say what the session is doing at this moment.")
+
+
+def _prompt(folder, problems="", final=False):
     def ref(name):
         with open(os.path.join(REFERENCES, name), encoding="utf-8") as f: return f.read()
     return "\n\n".join([
         f"You keep the map of a Claude Code session, in the folder {folder}. Read live-delta.md (what was said since the last update) and "
         "pieces.json, then edit pieces.json as the rules below say. Edit nothing else and run no command.",
-        ref("live-session.md"), "The shapes of pieces.json:", ref("pieces.md"),
+        ref("live-session.md"), *([FINAL_NOTE] if final else []), "The shapes of pieces.json:", ref("pieces.md"),
         *([f"Your last edit of pieces.json was refused. Fix these problems:\n{problems}"] if problems else [])])
 
 
@@ -415,7 +437,7 @@ def _update(sid, entry, q, runner):
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
         for attempt in range(2):  # a refused edit gets one more run that is told why
-            ok, cost = _outcome(runner(_prompt(folder, problems), folder))
+            ok, cost = _outcome(runner(_prompt(folder, problems, bool(q.get("final"))), folder))
             _bump(sid, cost)
             if not ok: break
             try: source = _restore_pins(json.loads(_text(path)), pins)
@@ -423,11 +445,13 @@ def _update(sid, entry, q, runner):
                 problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
                 with open(path, "w", encoding="utf-8") as f: f.write(before)
                 continue
-            moved = compact(sanitize(source))
-            _archive(folder, moved)
+            moved = _removed(json.loads(before), source)
+            for kind, items in compact(sanitize(source)).items(): moved.setdefault(kind, []).extend(items)
             with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
             found = _size_problems(source) or _build_problems(folder)
-            if not found: return {**done, "title": source.get("title", entry.get("title"))}
+            if not found:
+                _archive(folder, moved)  # only when the update stands: a retry would archive the same items twice
+                return {**done, "title": source.get("title", entry.get("title"))}
             problems = "\n".join(found)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
         _log("drain.log", f"{sid[:8]}: update failed. {problems[:300]}")
