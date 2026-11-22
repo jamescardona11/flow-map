@@ -12,7 +12,7 @@ finds its map again instead of making another.
    It condenses what is new in the transcript to what the person and the assistant said (never what a tool returned) into
    `live-delta.md`, runs a headless `claude -p --model sonnet` that may only read and edit inside the map folder, puts back every item
    marked `"pinned": true`, checks the result with the builder and builds the map. The rules the model follows are in
-   `skill/references/live-session.md`. It leaves when no session is waiting.
+   `skill/references/live-session.md`. The run loads no MCP server (`--strict-mcp-config`), so no run pays for their tool schemas. It leaves when no session is waiting.
 
 The hooks never ask a model for anything: they must be fast and must not fail the session. The map is filled by another Claude run,
 one at a time for all sessions, and never by the session it follows. It does not need the app to be open.

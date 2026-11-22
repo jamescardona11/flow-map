@@ -177,6 +177,7 @@ class DrainTest(HookCase):
         argv = run.call_args.args[0]
         self.assertIn("--tools", argv)
         self.assertEqual(argv[argv.index("--tools") + 1], "Read,Edit")
+        self.assertIn("--strict-mcp-config", argv)
         allowed = argv[argv.index("--allowedTools") + 1:][:2]
         self.assertEqual(allowed, [f"Read(/{self.map}/**)", f"Edit(/{self.map}/**)"])
 
