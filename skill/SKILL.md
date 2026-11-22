@@ -197,7 +197,8 @@ registry (`live/index.json` of the Flow Map data folder) or starts one in `<fold
 map back; the app lists them under "Claude sessions". Never run it by hand and never edit `settings.json` for the person: give them the
 script to run (`tools/install-live-hook.py`, see `ai_docs/live-session-maps.md`). Three more hooks (`--notify`, `--final`) and a detached
 drainer (`--drain`) fill the map from the transcript with a headless Claude run; the rules that run follows are in `references/live-session.md`.
-A decision that changed is marked `status: replaced`, and an item with `"pinned": true` is never changed by that run.
+A decision that changed is marked `status: replaced`, and an item with `"pinned": true` is never changed by that run. The person
+chooses which sessions are followed, pauses everything and sets the budget of the day in the **Sessions** menu of the app.
 
 ## What this skill does not do
 

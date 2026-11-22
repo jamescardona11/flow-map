@@ -34,6 +34,35 @@
 <aside id="reader" hidden aria-label="Piece"></aside>
 <div id="crumbs" hidden></div>
 <style id="tagRule"></style>
+<style>
+  /* a map of a session: many arrows cross it, so a label goes under the boxes instead of over their text, and nobody asks for a graphic */
+  body.live .node { z-index:1; }
+  body.live .lab { z-index:0; }
+  body.live .node .chip.ask { display:none; }
+  /* a box that lets the arrows and labels behind it show through is read as if they crossed its text: here every box is opaque */
+  body.live .node .piece.t-note { background:linear-gradient(rgba(232,176,74,.07), rgba(232,176,74,.07)), var(--panel); }
+  body.live .node .piece.t-external { background:var(--panel); }
+  body.live .node .piece .name { white-space:normal; overflow-wrap:anywhere; }
+  /* the Sessions menu of the top bar: which Claude sessions have a live map, and what they cost */
+  #live { position:relative; }
+  #live > summary { list-style:none; cursor:pointer; height:32px; padding:0 12px; display:flex; gap:8px; align-items:center; border:1px solid var(--line2); border-radius:8px; background:var(--raise); }
+  #live > summary::-webkit-details-marker { display:none; }
+  #live .dot { width:8px; height:8px; border-radius:50%; background:#7fd8a4; }
+  #live.paused .dot, #live.spent .dot { background:#e0a63a; }
+  #live .menu { position:absolute; right:0; top:40px; z-index:40; width:min(400px, calc(100vw - 24px)); max-height:70vh; overflow:auto; padding:12px; background:var(--panel); border:1px solid var(--line2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.55); display:flex; flex-direction:column; gap:10px; }
+  #live .top, #live .budget { display:flex; align-items:center; gap:8px; }
+  #live .top b { flex:1; }
+  #live .budget { color:var(--muted); font-size:13px; }
+  #live .budget input { width:64px; height:28px; padding:0 6px; }
+  #live .warn { color:#f0c060; font-size:12px; }
+  #live .row { display:grid; grid-template-columns:auto 1fr auto; gap:2px 10px; align-items:center; padding:8px 4px; border-top:1px solid var(--line); }
+  #live .row .name { font-weight:600; background:none; border:0; padding:0; height:auto; text-align:left; color:var(--fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+  #live .row .name:hover { color:var(--accent); }
+  #live .row .sub { grid-column:2; color:var(--muted); font-size:12px; }
+  #live .row.off .name, #live .row.off .sub { opacity:.5; }
+  #live .row button.upd { grid-column:3; grid-row:1 / span 2; height:28px; padding:0 10px; font-size:12px; }
+  #live .note { color:var(--muted); font-size:12px; line-height:1.4; }
+</style>
 <script>
 // ---------- the reading panel of a piece ----------
 // A piece has a page (summary, facts, critical points, decisions, code, questions), not a capture: it opens at reading size in its
@@ -157,4 +186,62 @@ tourStart = (t = TOURS[0]) => { if (!t) return; if (tour) tourEnd(); studyEnd();
 tourEnd = () => { endTour(); release(); };
 studyStart = () => { if (!CARDS.length) return; if (tour) tourEnd(); held = new Set(hidden); plainStudyStart(); };
 studyEnd = () => { const was = study; plainStudyEnd(); if (was) release(); };
+
+// ---------- the Sessions menu ----------
+// The live maps of Claude Code sessions are filled by a process that costs money. This menu is where the person decides which sessions it
+// follows, pauses it, sets the budget of the day and asks for one update now. The state lives in the app (`live/control.json`); the menu
+// only shows it and sends the changes.
+document.body.classList.toggle('live', !!meta.live);
+(() => {
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'X-Flowmap': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  const root = el('details'), summary = el('summary'), menu = el('div', 'menu'), error = el('div', 'warn');
+  root.id = 'live'; root.hidden = true; root.append(summary, menu);
+  $('more').before(root);
+  let state = null, timer = null;
+  const money = n => 'US$' + n.toFixed(2);
+  const ago = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+  const spent = () => state.budgetUsd > 0 && state.spentToday >= state.budgetUsd;
+  async function change(url, body) {
+    const reply = await post(url, body);
+    if (reply.ok) { state = await reply.json(); error.textContent = ''; } else error.textContent = (await reply.json().catch(() => ({}))).error || 'The change was not saved.';
+    paint();
+  }
+  const open = path => post('/__flowmap-app/open', { path }).then(r => r.ok && location.assign('/'));
+  function paint() {
+    root.hidden = !state.sessions.length;
+    root.classList.toggle('paused', state.paused);
+    root.classList.toggle('spent', spent());
+    summary.replaceChildren(el('i', 'dot'), el('span', '', 'Sessions' + (state.paused ? ' · paused' : spent() ? ' · budget spent' : '')));
+    if (!root.open) return;  // the menu is built when it is open: nobody sees it before
+    const pause = el('button', '', state.paused ? 'Resume' : 'Pause all'); pause.onclick = () => change('/__flowmap-app/live/control', { paused: !state.paused });
+    const budget = Object.assign(el('input'), { type: 'number', min: 0, step: 1, value: state.budgetUsd, title: 'Budget of the day, in US dollars' });
+    budget.onchange = () => change('/__flowmap-app/live/control', { budgetUsd: Number(budget.value) });
+    const rows = state.sessions.map(x => {
+      const follow = Object.assign(el('input'), { type: 'checkbox', checked: x.follow, title: 'Follow this session: its map is updated as it goes' });
+      follow.onchange = () => change('/__flowmap-app/live/control', { follow: { id: x.id, value: follow.checked } });
+      const name = el('button', 'name', x.title); name.onclick = () => open(x.folder); name.title = 'Open its map';
+      const upd = el('button', 'upd', 'Update now'); upd.disabled = !x.follow || state.paused; upd.onclick = () => change('/__flowmap-app/live/update', { id: x.id });
+      const status = !x.follow ? 'not followed' : x.pending ? 'something new to read' : 'up to date';
+      return el('div', 'row' + (x.follow ? '' : ' off'), null, follow, name, upd, el('span', 'sub', `${money(x.spent)} · ${x.runs} ${x.runs === 1 ? 'update' : 'updates'} · ${status} · seen ${ago(x.lastSeen)}`));
+    });
+    menu.replaceChildren(
+      el('div', 'top', null, el('b', '', 'Claude sessions'), pause),
+      el('div', 'budget', null, el('span', '', `Today ${money(state.spentToday)} of US$`), budget),
+      ...(spent() ? [el('div', 'warn', 'The budget of the day is spent: no map is updated until tomorrow or until you raise it.')] : []),
+      error, ...rows,
+      el('div', 'note', 'A map is updated when its session has been quiet for 90 seconds, after 8 turns, or when the session ends. A session that is not followed, or everything while paused, is not read: what happens meanwhile does not reach the map.'));
+  }
+  async function load() {
+    try { state = await (await fetch('/__flowmap-app/live')).json(); } catch (e) { return; }
+    paint();
+  }
+  root.addEventListener('toggle', () => {
+    clearInterval(timer);
+    if (!root.open) return;
+    load();
+    timer = setInterval(load, 5000);
+  });
+  addEventListener('click', e => { if (root.open && !e.target.closest('#live')) root.open = false; });
+  load();
+})();
 </script>

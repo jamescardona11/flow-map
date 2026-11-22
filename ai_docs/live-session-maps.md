@@ -19,11 +19,24 @@ one at a time for all sessions, and never by the session it follows. It does not
 
 A decision that changes is not deleted: it gets `status: replaced` and `replaced_by`, and the viewer and the page of the piece say so.
 
+## Control, cost and size
+
+The **Sessions** menu of the top bar (any map) is where the person decides. It writes `live/control.json`, which the drainer reads before each
+round: `paused`, `budget_usd` (default 10 per day, all sessions) and `follow` (a session set to `false` is not followed). A paused or unfollowed
+session is not read: its offset moves to the end of the transcript, so following it again starts from there and not from a backlog.
+Every run reports its cost; `live/spend.json` keeps the day's total and the registry keeps `spent` and `runs` for each session. At the budget the
+drainer stops for the day and writes one line in `drain.log`. One run is also limited by `--max-budget-usd 1`.
+
+A map keeps 30 decisions, 20 risks, 20 terms and 30 steps in a walkthrough. The overflow goes to `pieces.archive.json` (replaced decisions
+first, low risks first, pinned items stay), so that the file the model reads and is paid for stays small. A code anchor with no pattern is
+dropped by code. If `pieces.json` is not valid JSON it is put back from `pieces.lock.json`, and an error during an update restores the file.
+A session that began before its map starts from the last 150 KB of its transcript, and the transcript is read in chunks.
+
 ## What was measured
 
-A real run on a made-up conversation of 6 messages (not in a protected folder) took 30 s, cost about US$0.14 with Sonnet, and wrote the
-replaced decision, the open risk, three steps and the title. Updates are the cost of the feature: the quiet time and the turn limit
-exist to keep them few.
+A real run on a made-up conversation of 6 messages took 30 s and cost about US$0.14. In use it was different: in the first morning
+68 runs cost US$26 (US$0.38 each), because the model read the whole `pieces.json` each time and one map had grown to 406 KB (162 decisions) and
+broke. The limits, the archive, the start from the tail and the budget exist because of that. Measure with real sessions, not with a short one.
 
 ## The registry
 

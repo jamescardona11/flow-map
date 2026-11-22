@@ -16,6 +16,7 @@ import { imagesBlock, parseImages, saveImages } from "./attachments.ts";
 import { captureRealPath } from "./capture-path.ts";
 import { buildCapturePrompt } from "./capture-new.ts";
 import { buildChoosePage } from "./choose-page.ts";
+import { applyControl, type ControlPatch, controlProblem, readLiveState, requestUpdate } from "./live-control.ts";
 import { listLiveSessions } from "./live-sessions.ts";
 import { MAX_DESIGN_LENGTH, readDesign, writeDesign } from "./design-contract.ts";
 import { RequestError } from "./errors.ts";
@@ -464,6 +465,46 @@ export async function createServer(options: {
     replyJson(response, 200, { runId });
   }
 
+  /** What the live-maps drainer is doing and what the person chose, for the Sessions menu of the bar. */
+  async function answerLive(response: http.ServerResponse) {
+    if (!options.dataDir) return replyJson(response, 200, { paused: false, budgetUsd: 0, spentToday: 0, sessions: [] });
+    replyJson(response, 200, await readLiveState(options.dataDir));
+  }
+
+  /** Pauses everything, changes the budget of the day, or follows or stops following one session. */
+  async function changeLiveControl(request: http.IncomingMessage, response: http.ServerResponse) {
+    const refuse = jsonRefuser(response);
+    if (!isFromAppPage(request)) return refuse(403, "request not allowed");
+    if (!options.dataDir) return refuse(409, "This app has nowhere to keep the choice.");
+    const body = await readBodyOrRefuse<ControlPatch>(request, refuse);
+    if (!body) return;
+    const problem = controlProblem(body);
+    if (problem) return refuse(400, problem);
+    const state = await readLiveState(options.dataDir);
+    if (body.follow && !state.sessions.some((session) => session.id === body.follow!.id)) return refuse(404, "unknown session");
+    await applyControl(options.dataDir, body);
+    replyJson(response, 200, await readLiveState(options.dataDir));
+  }
+
+  /** Asks for the map of one session to be updated now, instead of when the session is quiet. */
+  async function updateLiveSession(request: http.IncomingMessage, response: http.ServerResponse) {
+    const refuse = jsonRefuser(response);
+    if (!isFromAppPage(request)) return refuse(403, "request not allowed");
+    if (!options.dataDir) return refuse(409, "This app has nowhere to keep the choice.");
+    const body = await readBodyOrRefuse<{ id: string }>(request, refuse);
+    if (!body) return;
+    const { sessions } = await readLiveState(options.dataDir);
+    const session = sessions.find((candidate) => candidate.id === body.id);
+    if (!session) return refuse(404, "unknown session");
+    if (!session.follow) return refuse(409, "This session is not followed.");
+    try {
+      await requestUpdate(options.dataDir, options.skillScript ?? DEFAULT_SKILL_SCRIPT, session.id);
+    } catch (error) {
+      return refuse(409, error instanceof Error ? error.message : "The update could not be requested.");
+    }
+    replyJson(response, 200, await readLiveState(options.dataDir));
+  }
+
   /** Hands a prompt to the own worker (`via: "worker"`) or to the linked session, with the guard already passed and the input validated. */
   async function deliver(
     response: http.ServerResponse,
@@ -837,6 +878,8 @@ export async function createServer(options: {
       if (rawPath === "/__flowmap-app/recapture") return sendRecapture(request, response);
       if (rawPath === "/__flowmap-app/capture") return sendCapture(request, response);
       if (rawPath === "/__flowmap-app/export-route") return exportRoute(request, response);
+      if (rawPath === "/__flowmap-app/live/control") return changeLiveControl(request, response);
+      if (rawPath === "/__flowmap-app/live/update") return updateLiveSession(request, response);
       if (rawPath.startsWith(RUNS_PREFIX) && rawPath.endsWith(DECISION_SUFFIX)) return answerDecision(request, response, rawPath);
       if (rawPath.startsWith(RUNS_PREFIX) && rawPath.endsWith(CANCEL_SUFFIX)) return answerCancel(request, response, rawPath);
       if (rawPath === "/__flowmap-app/choose-folder") {
@@ -849,6 +892,7 @@ export async function createServer(options: {
     if (rawPath === "/__flowmap-app/history") return answerVersions(response, url);
     if (rawPath === "/__flowmap-app/changes") return answerChanges(response);
     if (rawPath === "/__flowmap-app/session") return answerSession(response);
+    if (rawPath === "/__flowmap-app/live") return answerLive(response);
     if (rawPath === "/__flowmap-app/linkable-sessions") return answerLinkableSessions(response);
     if (rawPath === "/__flowmap-app/session-help") return answerSessionHelp(response);
     if (rawPath === `${RUNS_PREFIX}current`) return answerCurrentRun(response);
