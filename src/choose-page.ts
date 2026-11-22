@@ -20,18 +20,21 @@ function renderCard({ path, title }: Recent, label = ""): string {
   );
 }
 
-function renderMaps(recents: Recent[], workingMap: Recent | null): string {
+function renderList(heading: string, id: string, maps: Recent[]): string {
+  if (maps.length === 0) return "";
+  return `<h2>${heading}</h2><ul id="${id}">${maps.map((map) => `<li>${renderCard(map)}</li>`).join("")}</ul>`;
+}
+
+function renderMaps(recents: Recent[], workingMap: Recent | null, sessions: Recent[]): string {
   const working = workingMap ? `<ul id="working"><li>${renderCard(workingMap, "Working map")}</li></ul>` : "";
-  if (recents.length === 0) return working;
-  const items = recents.map((recent) => `<li>${renderCard(recent)}</li>`);
-  return `${working}<h2>Recent maps</h2><ul id="recents">${items.join("")}</ul>`;
+  return working + renderList("Claude sessions", "sessions", sessions) + renderList("Recent maps", "recents", recents);
 }
 
 /**
  * The choose-a-folder page with the working map (the scratch map, when it exists) and the recent maps listed in it
- * and, when given, a one-line notice above them.
+ * and, when given, a one-line notice above them. The live maps of Claude Code sessions come first: they are what is being worked on.
  */
-export async function buildChoosePage(recents: Recent[], notice = "", workingMap: Recent | null = null): Promise<string> {
+export async function buildChoosePage(recents: Recent[], notice = "", workingMap: Recent | null = null, sessions: Recent[] = []): Promise<string> {
   const page = await readFile(CHOOSER_PATH, "utf8");
-  return page.replace(PLACEHOLDER, () => renderMaps(recents, workingMap)).replace(NOTICE_PLACEHOLDER, () => escapeHtml(notice));
+  return page.replace(PLACEHOLDER, () => renderMaps(recents, workingMap, sessions)).replace(NOTICE_PLACEHOLDER, () => escapeHtml(notice));
 }

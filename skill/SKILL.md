@@ -190,6 +190,13 @@ Real screens and diagrams come after: capture them as screens of the same map an
 
 Full schema: `references/pieces.md`.
 
+## A live map of each Claude Code session
+
+`flowmap.py live <folder> --start` is a `SessionStart` hook: it reads the session as JSON on stdin, finds the map of that session in the
+registry (`live/index.json` of the Flow Map data folder) or starts one in `<folder>`, and prints nothing. A resumed session gets its own
+map back; the app lists them under "Claude sessions". Never run it by hand and never edit `settings.json` for the person: give them the
+entry to add (see `ai_docs/live-session-maps.md`). Filling the map as the session goes is a later step.
+
 ## What this skill does not do
 
 - It does not show or serve the map: that is the Flow Map app.

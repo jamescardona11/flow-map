@@ -16,6 +16,7 @@ import { imagesBlock, parseImages, saveImages } from "./attachments.ts";
 import { captureRealPath } from "./capture-path.ts";
 import { buildCapturePrompt } from "./capture-new.ts";
 import { buildChoosePage } from "./choose-page.ts";
+import { listLiveSessions } from "./live-sessions.ts";
 import { MAX_DESIGN_LENGTH, readDesign, writeDesign } from "./design-contract.ts";
 import { RequestError } from "./errors.ts";
 import { chooseFolderWithDialog } from "./folder-dialog.ts";
@@ -861,7 +862,7 @@ export async function createServer(options: {
       const page =
         rawPath === "/" && mapFolder
           ? await buildMapPage(mapFolder)
-          : await buildChoosePage(recents.list(), notice ?? "", await readWorkingMap());
+          : await buildChoosePage(recents.list(), notice ?? "", await readWorkingMap(), options.dataDir ? await listLiveSessions(options.dataDir) : []);
       return reply(response, 200, page, "text/html; charset=utf-8");
     }
     if (mapFolder) return serveMapFile(response, rawPath);
