@@ -170,6 +170,16 @@ class DrainTest(HookCase):
         self.assertEqual(live._refused(json.dumps({"result": "ok", "permission_denials": []})), "")
         self.assertEqual(live._refused("not json"), "")
 
+    def test_the_headless_run_is_offered_only_the_tools_read_and_edit_and_may_use_them_only_in_the_map_folder(self):
+        done = mock.Mock(returncode=0, stdout=json.dumps({"result": "ok", "total_cost_usd": 0.1}), stderr="")
+        with mock.patch("subprocess.run", return_value=done) as run:
+            live.run_claude("update the map", str(self.map))
+        argv = run.call_args.args[0]
+        self.assertIn("--tools", argv)
+        self.assertEqual(argv[argv.index("--tools") + 1], "Read,Edit")
+        allowed = argv[argv.index("--allowedTools") + 1:][:2]
+        self.assertEqual(allowed, [f"Read(/{self.map}/**)", f"Edit(/{self.map}/**)"])
+
     def test_a_run_that_fails_leaves_the_map_and_tries_again_later(self):
         self.say({"type": "user", "message": {"content": "Hello"}})
         self.notice(final=True)
