@@ -77,7 +77,10 @@ function openReader(id) {
   // Every piece can ask for one more image, also a piece that already has some (its card offers it only when it has none).
   const ask = el('button', '', '+ Ask for a capture or a diagram');
   ask.onclick = () => { closeReader(); askFor(s); };
-  $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ask, close), frame);
+  // A piece with an inside offers the same entry as its card on the board, so the reader is not a dead end.
+  const inside = s.meta.opens ? screens.filter(x => x.flow === s.meta.opens).length : 0;
+  const enter = s.meta.opens ? Object.assign(el('button', 'enter', `Open · ${inside} ${inside === 1 ? 'piece' : 'pieces'} inside`), { onclick: () => enterLevel(s) }) : null;
+  $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ...(enter ? [enter] : []), ask, close), frame);
   $('reader').hidden = false; $('reader').dataset.piece = id;
   closeNav();
   // The map stays where the reader left it. It moves only when the panel covers the piece, and only sideways, the least that shows it.

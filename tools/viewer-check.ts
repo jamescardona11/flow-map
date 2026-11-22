@@ -1879,6 +1879,46 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
+  // The reading panel of a piece with an inside offers the entry the card has: a button that closes the panel and shows only that inside
+  async readerOpensInside() {
+    const root = await mkdtemp(join(tmpdir(), "fe-reader-"));
+    const folder = join(root, "map");
+    const skill = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
+    const build = (args: string[]) => new Promise<void>((done, fail) => {
+      const p = spawn("python3", [skill, "pieces", folder, ...args], { stdio: "ignore" });
+      p.on("exit", (code) => (code === 0 ? done() : fail(new Error(`flowmap.py pieces ${args.join(" ")} exited ${code}`))));
+    });
+    await build(["--new", "Reader"]);
+    const piece = (id: string, view: string, extra: object = {}) => ({ id, view, type: "service", title: id, lines: ["x"], summary: `Summary of ${id}.`, ...extra });
+    await writeFile(join(folder, "pieces.json"), JSON.stringify({
+      title: "Reader", nodes: [piece("top", "Top", { opens: "Inside" }), piece("leaf", "Top"), piece("a", "Inside"), piece("b", "Inside"), piece("plain", "Top")],
+      edges: [{ from: "top", to: "leaf", label: "x", kind: "call" }, { from: "a", to: "b", label: "y", kind: "call" }], walkthroughs: [], cards: [], risks: [], decisions: [], glossary: [] }));
+    await build([]);
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length >= 5));
+      const readerButtons = () => page.evaluate(() => Array.from(document.querySelectorAll("#reader header button")).map((b) => b.textContent));
+      await page.evaluate(() => openNav("top"));
+      await until("reader open", async () => page.evaluate(() => !document.getElementById("reader")!.hidden));
+      const withInside = await readerButtons();
+      if (!withInside.includes("Open · 2 pieces inside")) throw new Error(`the reader of a piece with an inside has no entry: ${JSON.stringify(withInside)}`);
+      await page.evaluate(() => openNav("plain"));
+      await until("reader of the other piece", async () => page.evaluate(() => document.getElementById("reader")!.dataset.piece === "plain"));
+      const without = await readerButtons();
+      if (without.some((t) => (t ?? "").startsWith("Open"))) throw new Error(`a piece with no inside offers one: ${JSON.stringify(without)}`);
+      await page.evaluate(() => openNav("top"));
+      await until("reader back on top", async () => page.evaluate(() => document.getElementById("reader")!.dataset.piece === "top"));
+      await page.evaluate(() => (Array.from(document.querySelectorAll("#reader header button")).find((b) => b.textContent?.startsWith("Open")) as HTMLElement).click());
+      await until("the inside is shown and the reader closed", async () => page.evaluate(() => document.getElementById("reader")!.hidden && /inside/.test(document.getElementById("crumbs")!.textContent ?? "")));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
 };
 
 const wanted = process.argv.slice(2);
