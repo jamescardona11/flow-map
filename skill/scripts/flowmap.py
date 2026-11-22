@@ -588,7 +588,7 @@ def main(argv=None):
         if args.start: return live.hook_start(args.root)
         if args.notify or args.final: return live.hook_notify(args.root, final=args.final)
         if args.update:
-            try: live.request_update(os.path.abspath(args.root), args.update)
+            try: live.request_update(str(Path(args.root).absolute()), args.update)
             except ValueError as error:
                 print(f"error: {error}", file=sys.stderr)
                 return 1

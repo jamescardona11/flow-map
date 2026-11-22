@@ -315,5 +315,11 @@ class DrainTest(HookCase):
         self.assertEqual((queue["seq"], queue["final"], len(started)), (2, True, 1))
         with self.assertRaises(ValueError): live.request_update(str(self.base), "unknown", spawn=started.append)
 
+    def test_the_command_line_that_the_app_runs_for_an_update_reports_an_unknown_session_and_does_not_crash(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(flowmap.main(["live", str(self.base), "--update", "unknown"]), 1)
+        self.assertIn("unknown", err.getvalue())
+
 if __name__ == "__main__":
     unittest.main()
