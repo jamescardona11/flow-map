@@ -389,7 +389,7 @@ def _prompt(folder, problems="", final=False):
 
 
 def run_claude(prompt, folder):
-    """One headless Claude run that may only read and edit inside the map folder. Returns (ended well, cost in US dollars)."""
+    """One headless Claude run that may only read and edit inside the map folder. Returns (ended well, cost in US dollars, why a new run would end the same way: "" when it could end otherwise)."""
     if UNSAFE_FOR_RULES & set(folder): raise ValueError(f"{folder} holds a character that a permission rule cannot hold")
     claude = os.environ.get("FLOW_MAP_LIVE_CLAUDE") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     pattern = f"/{folder}/**"
@@ -400,8 +400,8 @@ def run_claude(prompt, folder):
                           cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=RUN_TIMEOUT)
     if done.returncode: _log("drain.log", f"claude exited {done.returncode}: {done.stderr.strip()[:300]}")
     refused = _refused(done.stdout)
-    if refused: _log("drain.log", f"claude was refused: {refused}")
-    return done.returncode == 0 and not refused, _cost(done.stdout)
+    why = f"claude was refused: {refused}" if refused else f"claude stopped at its budget of US${RUN_BUDGET_USD:g} (error_max_budget_usd)" if _stopped_at_budget(done.stdout) else ""
+    return done.returncode == 0 and not why, _cost(done.stdout), why
 
 
 def _cost(output):
@@ -410,8 +410,8 @@ def _cost(output):
 
 
 def _outcome(result):
-    """A runner answers (ended well, cost); one that answers only a bool is free."""
-    return result if isinstance(result, tuple) else (bool(result), 0.0)
+    """A runner answers (ended well, cost, why it would fail again); the last one is optional, and one that answers only a bool is free."""
+    return (*result, "")[:3] if isinstance(result, tuple) else (bool(result), 0.0, "")
 
 
 def _refused(output):
@@ -419,6 +419,11 @@ def _refused(output):
     try: denials = json.loads(output).get("permission_denials") or []
     except ValueError: return ""
     return ", ".join(sorted({f"{d.get('tool_name')} {(d.get('tool_input') or {}).get('file_path', '')}" for d in denials}))
+
+
+def _stopped_at_budget(output):
+    try: return json.loads(output).get("subtype") == "error_max_budget_usd"
+    except (ValueError, AttributeError): return False
 
 
 def _build_problems(folder):
@@ -448,13 +453,14 @@ def _update(sid, entry, q, runner):
     _archive(folder, moved)
     _write_json_atomic(path, source)
     before = _text(path)
-    pins, problems = _items(source), ""
+    pins, problems, why = _items(source), "", ""
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
         for attempt in range(2):  # a refused edit gets one more run that is told why
-            ok, cost = _outcome(runner(_prompt(folder, problems, _final_pending(entry, q)), folder))
+            if attempt and spend_today()["usd"] >= read_control()["budget_usd"]: break  # the first attempt may have spent the day's budget
+            ok, cost, why = _outcome(runner(_prompt(folder, problems, _final_pending(entry, q)), folder))
             _bump(sid, cost)
-            if not ok: break
+            if why or not ok: break
             try: source = _restore_pins(json.loads(_text(path)), pins)
             except ValueError as error:
                 problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
@@ -469,12 +475,13 @@ def _update(sid, entry, q, runner):
                 return {**done, "title": source.get("title", entry.get("title"))}
             problems = "\n".join(found)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
-        _log("drain.log", f"{sid[:8]}: update failed. {problems[:300]}")
+        _log("drain.log", f"{sid[:8]}: update failed. {(why or problems)[:300]}")
     except BaseException:
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # whatever went wrong, the file is never left broken
         raise
     finally:
         with contextlib.suppress(OSError): os.remove(delta_path)
+    if why: return done  # a refusal or a run budget would come again: that part of the transcript is given up now
     failures = entry.get("failures", 0) + 1
     if failures >= MAX_FAILURES: return done  # that part of the transcript is given up
     return {"failures": failures, "retry_at": time.time() + max(IDLE_SECONDS, 30)}

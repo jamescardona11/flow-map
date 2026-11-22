@@ -189,6 +189,31 @@ class DrainTest(HookCase):
         self.assertEqual(self.registry()["failures"], 1)
         self.assertEqual(live.drain_once(lambda prompt, folder: False), (0, True), "not before its retry time")
 
+    def test_a_run_that_was_refused_or_stopped_at_its_own_budget_is_given_up_at_once_and_is_not_tried_again(self):
+        refusal = mock.Mock(returncode=0, stderr="", stdout=json.dumps({"result": "I could not", "total_cost_usd": 0.2,
+                                                                         "permission_denials": [{"tool_name": "Bash", "tool_input": {}}]}))
+        over_budget = mock.Mock(returncode=1, stderr="", stdout=json.dumps({"subtype": "error_max_budget_usd", "is_error": True, "total_cost_usd": 1.0}))
+        for done, why in ((refusal, "refused"), (over_budget, "error_max_budget_usd")):
+            with self.subTest(why=why):
+                self.say({"type": "user", "message": {"content": f"Hello {why}"}})
+                self.notice(final=True)
+                with mock.patch("subprocess.run", return_value=done) as run:
+                    for later in range(1, 5): live.drain_once(live.run_claude, now=time.time() + 1000 * later)
+                self.assertEqual(run.call_count, 1, "the same cause would stop the next run too: no second attempt, no retry")
+                seq = json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())["seq"]
+                entry = self.registry()
+                self.assertEqual((entry["done_seq"], entry.get("failures", 0), entry.get("retry_at", 0)), (seq, 0, 0))
+                self.assertIn(why, (self.home / "live" / "drain.log").read_text())
+
+    def test_the_second_attempt_of_an_update_does_not_start_when_the_first_one_spent_the_budget_of_the_day(self):
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice(final=True)
+        (self.home / "live" / "control.json").write_text(json.dumps({"budget_usd": 1}))
+        broken = self.edit(lambda src: src["edges"].append({"from": "session", "to": "nowhere"}))
+        costly = lambda prompt, folder: (broken(prompt, folder), 1.0)  # the builder refuses the edit; the run cost all of the day's budget
+        live.drain_once(costly)
+        self.assertEqual(len(broken.prompts), 1, "the budget of the day is reached: the run that is told what was wrong does not start")
+
     def test_a_map_that_is_not_valid_json_is_put_back_from_its_last_build_and_an_error_never_leaves_it_broken(self):
         good = (self.map / "pieces.json").read_text()
         (self.map / "pieces.json").write_text(good[:-3])  # broken, as the model left one
