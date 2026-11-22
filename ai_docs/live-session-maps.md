@@ -31,4 +31,4 @@ than one day), so `source: resume` needs no special case.
 
 Claude Code reads hooks from `settings.json`; this tool does not edit it. Add one entry under `hooks.SessionStart`:
 
-    {"hooks": [{"type": "command", "command": "python3 ~/.claude/skills/flow-map/scripts/flowmap.py live ~/j11/flow-maps/sessions --start"}]}
+    {"hooks": [{"type": "command", "command": "python3 ~/.claude/skills/flow-map/scripts/flowmap.py live ~/.flow-map/maps/sessions --start"}]}

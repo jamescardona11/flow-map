@@ -36,6 +36,15 @@ class InstallLiveHookTest(unittest.TestCase):
             self.assertEqual((settings["model"], settings["hooks"]["Stop"]), ("x", [{"hooks": [other]}]))
             self.assertEqual(len(list(Path(tmp).glob("settings.json.bak-*"))), 1, "one copy: the second run changed nothing")
 
+    def test_a_hook_that_points_at_another_folder_is_pointed_at_the_new_one_not_added_twice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            self.run_script("--settings", str(path), "--folder", "/old/sessions", "--apply")
+            self.run_script("--settings", str(path), "--folder", "/new/sessions", "--apply")
+            commands = [h["command"] for g in json.loads(path.read_text())["hooks"]["SessionStart"] for h in g["hooks"]]
+            self.assertEqual(len(commands), 1)
+            self.assertIn("live /new/sessions --start", commands[0])
+
     def test_a_settings_file_that_is_not_json_is_left_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"

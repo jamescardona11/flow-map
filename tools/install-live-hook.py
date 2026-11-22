@@ -3,12 +3,13 @@
 
 Usage: install-live-hook.py [--settings PATH] [--folder PATH] [--apply]
 
-Without --apply it only shows what it would add. With it, the settings file is copied to `<file>.bak-<time>` first, and the hook is
-added once: running it again changes nothing. Other hooks and settings are kept; the file is written back with 2-space indentation.
+Without --apply it only shows what it would change. With it, the settings file is copied to `<file>.bak-<time>` first, and the hook is
+added once: running it again changes nothing. If the hook is there with another folder, its command is replaced, so that moving the
+maps needs only this script. Other hooks and settings are kept; the file is written back with 2-space indentation.
 """
 import argparse, json, os, shutil, sys, time
 
-DEFAULT_FOLDER = "~/j11/flow-maps/sessions"
+DEFAULT_FOLDER = "~/.flow-map/maps/sessions"
 SCRIPT = "~/.claude/skills/flow-map/scripts/flowmap.py"
 MARK = "flowmap.py live"
 
@@ -18,11 +19,16 @@ def entry(folder):
 
 
 def add(settings, folder):
-    """Adds the hook to `settings`; returns False when it was already there."""
+    """Adds the hook to `settings`, or points the one that is there at `folder`; returns False when nothing changes."""
     groups = settings.setdefault("hooks", {}).setdefault("SessionStart", [])
-    if any(MARK in h.get("command", "") for g in groups for h in g.get("hooks", [])): return False
-    groups.append(entry(folder))
-    return True
+    command = entry(folder)["hooks"][0]["command"]
+    ours = [h for g in groups for h in g.get("hooks", []) if MARK in h.get("command", "")]
+    if not ours:
+        groups.append(entry(folder))
+        return True
+    changed = any(h["command"] != command for h in ours)
+    for h in ours: h["command"] = command
+    return changed
 
 
 def main(argv=None):
