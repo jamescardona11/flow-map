@@ -119,6 +119,13 @@ def check(arch, mp):
         if n.get("type") not in TYPES: bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
         if len(n.get("lines", [])) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
+        for a in n.get("code", []):
+            if not (isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("pattern"), str)): bad.append(f"{n['id']}: a code anchor needs a path and a pattern (text)")
+            else:
+                try: re.compile(a["pattern"])
+                except re.error: bad.append(f"{n['id']}: the pattern {a['pattern']!r} of a code anchor is not a valid regular expression")
+        for f in n.get("facts", []):
+            if not (isinstance(f, dict) and "k" in f and "v" in f): bad.append(f"{n['id']}: a fact needs k and v")
         if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
         if any("|" in t for t in n.get("tags", [])): bad.append(f"{n['id']}: a tag cannot hold the character |")
         for m in n.get("media", []):
@@ -286,7 +293,7 @@ def build(folder, accept):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     changed = [{**m, "at": now} for m in mutations(lock["arch"], arch)] if "arch" in lock else []
     log = (changed + lock.get("changes", []))[:60]
-    mp.setdefault("meta", {}).update(walkthroughs=full["walkthroughs"], cards=arch.get("cards", []), glossary=arch.get("glossary", []), decisions=arch.get("decisions", []), risks=arch.get("risks", []), changes=log)
+    mp.setdefault("meta", {}).update(walkthroughs=full["walkthroughs"], cards=arch.get("cards", []), glossary=arch.get("glossary", []), decisions=arch.get("decisions", []), risks=arch.get("risks", []), changes=log, **({"live": True} if arch.get("session") else {}))
     flowmap._save(folder, mp)
     lock.update(arch=arch, changes=log)
     _write_json(lpath, lock, 1)

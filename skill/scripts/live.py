@@ -95,9 +95,129 @@ TURNS_BEFORE_RUN = 8  # or this many turns without an update, however busy
 POLL_SECONDS = 10
 MAX_FAILURES = 3  # after this many failed updates of the same part of the transcript, that part is skipped
 MAX_DELTA_CHARS = 40000
+CHUNK_BYTES = 4_000_000  # a transcript is read in pieces: one of them can weigh hundreds of megabytes
+TAIL_BYTES = 150_000  # a session that was running before its map existed starts from this much of the end of its transcript
 RUN_TIMEOUT = 600
+RUN_BUDGET_USD = 1.0  # one headless run stops at this cost
+DEFAULT_BUDGET_USD = 10.0  # per day, all sessions together; the person changes it in the app
+# What a map keeps. The overflow is moved to pieces.archive.json, oldest first, so that the file the model reads (and is paid for) stays small.
+LIMITS = {"decisions": 30, "risks": 20, "glossary": 20, "cards": 20}
+MAX_STEPS = 30  # milestones of a walkthrough
+MAX_NODES = 40
 REFERENCES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references")
 UNSAFE_FOR_RULES = set("*?[]()\\")  # a folder with these would need escaping in a permission rule: the run is not made
+
+
+def control_path(): return os.path.join(data_dir(), "live", "control.json")
+def spend_path(): return os.path.join(data_dir(), "live", "spend.json")
+
+
+def read_control():
+    """What the person chose in the app: everything paused, the daily budget, and the sessions that are not followed."""
+    c = _read(control_path(), {})
+    try: budget = float(c.get("budget_usd", DEFAULT_BUDGET_USD))
+    except (TypeError, ValueError): budget = DEFAULT_BUDGET_USD
+    follow = c.get("follow") if isinstance(c.get("follow"), dict) else {}
+    return {"paused": bool(c.get("paused")), "budget_usd": budget, "follow": follow}
+
+
+def spend_today():
+    s, today = _read(spend_path(), {}), datetime.date.today().isoformat()
+    return s if s.get("day") == today else {"day": today, "usd": 0.0}
+
+
+def _bump(sid, cost):
+    """What a run cost, for the day and for its session. One lock, because the lock of the registry is not re-entrant."""
+    if not cost: return
+    with _locked():
+        s = spend_today()
+        s["usd"] = round(s["usd"] + cost, 4)
+        _write_json_atomic(spend_path(), s)
+        registry = _read(registry_path(), {})
+        if sid in registry:
+            registry[sid]["spent"] = round(registry[sid].get("spent", 0) + cost, 4)
+            registry[sid]["runs"] = registry[sid].get("runs", 0) + 1
+            _write_json_atomic(registry_path(), registry)
+
+
+def _size(path):
+    try: return os.path.getsize(path)
+    except OSError: return 0
+
+
+def _recover(folder):
+    """A `pieces.json` that is not valid JSON is put back from the last build, which `pieces.lock.json` keeps."""
+    path = os.path.join(folder, "pieces.json")
+    try:
+        json.loads(_text(path))
+        return
+    except ValueError: pass
+    arch = _read(os.path.join(folder, "pieces.lock.json"), {}).get("arch")
+    if not arch: raise ValueError("pieces.json is not valid JSON and there is no earlier build to recover it from")
+    with open(path, "w", encoding="utf-8") as f: json.dump(arch, f, ensure_ascii=False, indent=1)
+    _log("drain.log", f"{os.path.basename(folder)}: pieces.json was not valid JSON; put back from the last build")
+
+
+def _severity(item): return {"high": 0, "medium": 1, "low": 2}.get(item.get("severity"), 3)
+
+
+def compact(source):
+    """Keeps each list within LIMITS. What goes is returned, to be archived: replaced decisions first, then the oldest; low risks first.
+    Pinned items stay. Returns the dict of what was moved, by list."""
+    moved = {}
+
+    def take(kind, order):
+        items, limit = source.get(kind, []), LIMITS.get(kind)
+        if limit is None or len(items) <= limit: return set()
+        gone = [i for i in order if not items[i].get("pinned")][:len(items) - limit]
+        moved[kind] = [items[i] for i in sorted(gone)]
+        source[kind] = [x for i, x in enumerate(items) if i not in set(gone)]
+        return {items[i].get("id") for i in gone}
+
+    decisions = source.get("decisions", [])
+    gone = take("decisions", sorted(range(len(decisions)), key=lambda i: (decisions[i].get("status") != "replaced", i)))
+    again = [d for d in source.get("decisions", []) if d.get("replaced_by") in gone]  # a decision that was replaced by one that left goes with it
+    if again:
+        moved.setdefault("decisions", []).extend(again)
+        source["decisions"] = [d for d in source["decisions"] if d not in again]
+        gone |= {d.get("id") for d in again}
+    for r in source.get("risks", []):
+        if r.get("decision") in gone: del r["decision"]
+    risks = source.get("risks", [])
+    take("risks", sorted(range(len(risks)), key=lambda i: (-_severity(risks[i]), i)))
+    for kind in ("glossary", "cards"): take(kind, list(range(len(source.get(kind, [])))))
+    for t in source.get("walkthroughs", []):
+        if len(t.get("steps", [])) > MAX_STEPS:
+            moved.setdefault("steps", []).extend(t["steps"][:-MAX_STEPS])
+            t["steps"] = t["steps"][-MAX_STEPS:]
+    return moved
+
+
+def sanitize(source):
+    """Drops what the builder would refuse and a retry of the model would only pay to fix: a code anchor with no usable pattern, a fact with no key."""
+    for n in source.get("nodes", []):
+        def usable(a):
+            if not (isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("pattern"), str)): return False
+            try: re.compile(a["pattern"])
+            except re.error: return False
+            return True
+        if "code" in n: n["code"] = [a for a in n["code"] if usable(a)]
+        if "facts" in n: n["facts"] = [f for f in n["facts"] if isinstance(f, dict) and "k" in f and "v" in f]
+    return source
+
+
+def _archive(folder, moved):
+    if not moved: return
+    path = os.path.join(folder, "pieces.archive.json")
+    archive = _read(path, {})
+    for kind, items in moved.items(): archive.setdefault(kind, []).extend(items)
+    _write_json_atomic(path, archive)
+
+
+def _size_problems(source):
+    if len(source.get("nodes", [])) > MAX_NODES:
+        return [f"nodes: {len(source['nodes'])} is too many (the limit is {MAX_NODES}). Merge related nodes into one and remove what no longer matters."]
+    return []
 
 
 def queue_path(sid):
@@ -158,25 +278,42 @@ def hook_notify(base, final=False, spawn=_spawn_drainer):
     return 0
 
 
-def condense(transcript, offset):
-    """What a person and the assistant said since `offset`: only their text, nothing a tool returned. Returns (text, new offset)."""
+def start_offset(transcript):
+    """Where the first update of a session reads from: its beginning, or for a long transcript the last TAIL_BYTES, from a whole line."""
+    size = _size(transcript)
+    if size <= TAIL_BYTES: return 0
     try:
         with open(transcript, "rb") as f:
-            f.seek(offset)
-            raw = f.read()
-    except OSError: return "", offset
-    out, size, used = [], 0, 0
-    for line in raw.splitlines(keepends=True):
-        if not line.endswith(b"\n"): break  # the last line is still being written
-        try: d = json.loads(line)
-        except ValueError:
-            used += len(line)
-            continue
-        text = _said(d)
-        if text and size + len(text) > MAX_DELTA_CHARS and out: break  # the rest is for the next update
-        used += len(line)
-        if text: out.append(text); size += len(text)
-    return "\n\n".join(out), offset + used
+            f.seek(size - TAIL_BYTES)
+            return size - TAIL_BYTES + len(f.readline())
+    except OSError: return 0
+
+
+def condense(transcript, offset):
+    """What a person and the assistant said since `offset`: only their text, nothing a tool returned.
+    Returns (text, new offset, whether more of the file is left). Reads in chunks until it finds something to say."""
+    out, size = [], 0
+    try:
+        with open(transcript, "rb") as f:
+            end = os.fstat(f.fileno()).st_size
+            while offset < end:
+                f.seek(offset)
+                raw = f.read(CHUNK_BYTES)
+                used, full = 0, False
+                for line in raw.splitlines(keepends=True):
+                    if not line.endswith(b"\n"): break  # the last line is still being written
+                    try: text = _said(json.loads(line))
+                    except ValueError: text = ""
+                    if text and size + len(text) > MAX_DELTA_CHARS and out:  # the rest is for the next update
+                        full = True
+                        break
+                    used += len(line)
+                    if text: out.append(text); size += len(text)
+                if used == 0 and len(raw) == CHUNK_BYTES and b"\n" not in raw: used = len(raw)  # one line longer than a chunk: skip it
+                offset += used
+                if full or out or used == 0: break
+    except OSError: return "", offset, False
+    return "\n\n".join(out), offset, offset < end
 
 
 def _said(d):
@@ -215,18 +352,29 @@ def _prompt(folder, problems=""):
 
 
 def run_claude(prompt, folder):
-    """One headless Claude run that may only read and edit inside the map folder. Returns True when it ended well."""
+    """One headless Claude run that may only read and edit inside the map folder. Returns (ended well, cost in US dollars)."""
     if UNSAFE_FOR_RULES & set(folder): raise ValueError(f"{folder} holds a character that a permission rule cannot hold")
     claude = os.environ.get("FLOW_MAP_LIVE_CLAUDE") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     pattern = f"/{folder}/**"
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_MESSAGING_SOCKET")}
     env[GUARD] = "1"  # the hooks of this run do nothing, or each run would start more runs
-    done = subprocess.run([claude, "-p", prompt, "--model", "sonnet", "--output-format", "json", "--allowedTools", f"Read({pattern})", f"Edit({pattern})"],
+    done = subprocess.run([claude, "-p", prompt, "--model", "sonnet", "--output-format", "json", "--max-budget-usd", str(RUN_BUDGET_USD),
+                           "--allowedTools", f"Read({pattern})", f"Edit({pattern})"],
                           cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=RUN_TIMEOUT)
     if done.returncode: _log("drain.log", f"claude exited {done.returncode}: {done.stderr.strip()[:300]}")
     refused = _refused(done.stdout)
     if refused: _log("drain.log", f"claude was refused: {refused}")
-    return done.returncode == 0 and not refused
+    return done.returncode == 0 and not refused, _cost(done.stdout)
+
+
+def _cost(output):
+    try: return float(json.loads(output).get("total_cost_usd") or 0)
+    except (ValueError, TypeError, AttributeError): return 0.0
+
+
+def _outcome(result):
+    """A runner answers (ended well, cost); one that answers only a bool is free."""
+    return result if isinstance(result, tuple) else (bool(result), 0.0)
 
 
 def _refused(output):
@@ -236,28 +384,56 @@ def _refused(output):
     return ", ".join(sorted({f"{d.get('tool_name')} {(d.get('tool_input') or {}).get('file_path', '')}" for d in denials}))
 
 
+def _build_problems(folder):
+    """Checks and builds the map. Anything the builder cannot take is a problem to tell the model, not a crash."""
+    try:
+        found = pieces.problems(folder)
+        if not found:
+            with _silent(): pieces.build(folder, accept=False)
+        return found
+    except (KeyError, TypeError, ValueError, AttributeError, flowmap.FlowMapError) as error:
+        return [f"{type(error).__name__}: {error}"]
+
+
 def _update(sid, entry, q, runner):
     """One update of the map of a session. Returns a dict of the fields of the registry entry that changed."""
     folder = entry["folder"]
-    delta, offset = condense(q.get("transcript") or entry.get("transcript", ""), entry.get("offset", 0))
-    done = {"done_seq": q["seq"], "offset": offset, "failures": 0, "retry_at": 0}
+    transcript = q.get("transcript") or entry.get("transcript", "")
+    start = entry.get("offset")
+    delta, offset, more = condense(transcript, start if start is not None else start_offset(transcript))
+    unfinished = bool(delta) and more  # a long stretch of conversation takes several updates
+    done = {"done_seq": q["seq"] - 1 if unfinished else q["seq"], "offset": offset, "failures": 0, "retry_at": 0}
     if not delta: return done
     path, delta_path = os.path.join(folder, "pieces.json"), os.path.join(folder, "live-delta.md")
+    _recover(folder)
+    source = json.loads(_text(path))
+    moved = compact(sanitize(source))
+    _archive(folder, moved)
+    _write_json_atomic(path, source)
     before = _text(path)
-    pins, problems = _items(json.loads(before)), ""
+    pins, problems = _items(source), ""
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
         for attempt in range(2):  # a refused edit gets one more run that is told why
-            if not runner(_prompt(folder, problems), folder): break
-            source = _restore_pins(json.loads(_text(path)), pins)
+            ok, cost = _outcome(runner(_prompt(folder, problems), folder))
+            _bump(sid, cost)
+            if not ok: break
+            try: source = _restore_pins(json.loads(_text(path)), pins)
+            except ValueError as error:
+                problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
+                with open(path, "w", encoding="utf-8") as f: f.write(before)
+                continue
+            moved = compact(sanitize(source))
+            _archive(folder, moved)
             with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
-            found = pieces.problems(folder)
-            if not found:
-                with _silent(): pieces.build(folder, accept=False)
-                return {**done, "title": source.get("title", entry.get("title"))}
+            found = _size_problems(source) or _build_problems(folder)
+            if not found: return {**done, "title": source.get("title", entry.get("title"))}
             problems = "\n".join(found)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
         _log("drain.log", f"{sid[:8]}: update failed. {problems[:300]}")
+    except BaseException:
+        with open(path, "w", encoding="utf-8") as f: f.write(before)  # whatever went wrong, the file is never left broken
+        raise
     finally:
         with contextlib.suppress(OSError): os.remove(delta_path)
     failures = entry.get("failures", 0) + 1
@@ -270,12 +446,29 @@ def _due(entry, q, now):
     return q.get("final") or now - q.get("last", now) >= IDLE_SECONDS or q["seq"] - entry.get("done_seq", 0) >= TURNS_BEFORE_RUN
 
 
+def _save_entry(sid, change):
+    with _locked():
+        registry = _read(registry_path(), {})
+        if sid in registry:
+            registry[sid].update(change)
+            _write_json_atomic(registry_path(), registry)
+
+
 def drain_once(runner=run_claude, now=None):
-    """Updates every session that is due. Returns (updated how many, whether some session is still waiting for its time)."""
-    now, updated, waiting = now or time.time(), 0, False
+    """Updates every session that is due. Returns (updated how many, whether some session is still waiting for its time).
+    A session that is not followed, or any session while everything is paused, is not read: what happens meanwhile is left out."""
+    now, updated, waiting, control = now or time.time(), 0, False, read_control()
     for sid, entry in list(_read(registry_path(), {}).items()):
         q = _read(queue_path(sid), {})
         if q.get("seq", 0) <= entry.get("done_seq", 0): continue
+        if control["paused"] or control["follow"].get(sid) is False:
+            _save_entry(sid, {"done_seq": q["seq"], "offset": _size(q.get("transcript") or entry.get("transcript", ""))})
+            continue
+        if spend_today()["usd"] >= control["budget_usd"]:
+            if not _read(spend_path(), {}).get("hit"):
+                _log("drain.log", f"the budget of the day (US${control['budget_usd']:g}) is spent: no map is updated until tomorrow or a higher budget")
+                with _locked(): _write_json_atomic(spend_path(), {**spend_today(), "hit": True})
+            return updated, False
         if not _due(entry, q, now):
             waiting = True  # its time will come: by being quiet, by a retry, or by the end of the session
             continue
@@ -284,13 +477,20 @@ def drain_once(runner=run_claude, now=None):
             _log("drain.log", f"{sid[:8]}: {type(error).__name__}: {error}")
             change = {"failures": entry.get("failures", 0) + 1, "retry_at": now + max(IDLE_SECONDS, 30)}
             if change["failures"] >= MAX_FAILURES: change = {"done_seq": q["seq"], "failures": 0, "retry_at": 0}
-        with _locked():
-            registry = _read(registry_path(), {})
-            if sid in registry:
-                registry[sid].update(change)
-                _write_json_atomic(registry_path(), registry)
+        _save_entry(sid, change)
         updated += 1
+        waiting = waiting or change.get("done_seq", entry.get("done_seq", 0)) < q["seq"]  # a retry or a long stretch still to read
     return updated, waiting
+
+
+def request_update(base, sid, spawn=_spawn_drainer):
+    """The person asked, in the app, for the map of this session to be updated now."""
+    q = _read(queue_path(sid), {})
+    if not q: raise ValueError(f"no session {sid} is known")
+    with _locked():
+        q.update(seq=q.get("seq", 0) + 1, last=time.time(), final=True)
+        _write_json_atomic(queue_path(sid), q)
+    if not _drainer_running(): spawn(base)
 
 
 def drain(base=None, runner=run_claude, sleep=time.sleep):

@@ -109,5 +109,13 @@ class PiecesTest(unittest.TestCase):
             with self.assertRaises(flowmap.FlowMapError):
                 pieces.build(str(self.root), accept=False)
 
+    def test_a_code_anchor_without_a_pattern_or_with_a_bad_one_is_a_problem_not_a_crash(self):
+        for anchors in ([{"path": "a.py"}], [{"path": "a.py", "pattern": "("}], ["a.py"]):
+            nodes = [{**n, **({"code": anchors} if n["id"] == "api" else {})} for n in SOURCE["nodes"]]
+            self.write({**SOURCE, "nodes": nodes})
+            with self.assertRaises(flowmap.FlowMapError) as caught:
+                pieces.build(str(self.root), accept=False)
+            self.assertIn("code anchor", str(caught.exception))
+
 if __name__ == "__main__":
     unittest.main()

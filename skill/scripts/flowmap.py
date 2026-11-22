@@ -565,7 +565,8 @@ def _parser():
     command("live", (["--start"], dict(action="store_true", help="the SessionStart hook of Claude Code: reads the session as JSON on stdin, finds or starts its map in this folder, prints nothing")),
             (["--notify"], dict(action="store_true", help="the Stop hook: leaves a notice that the session has something new for its map")),
             (["--final"], dict(action="store_true", help="the SessionEnd and PreCompact hooks: like --notify, and the map is updated at once")),
-            (["--drain"], dict(action="store_true", help="the process the hooks start: updates the maps of the sessions that are due, one at a time")))
+            (["--drain"], dict(action="store_true", help="the process the hooks start: updates the maps of the sessions that are due, one at a time")),
+            (["--update"], dict(metavar="SESSION_ID", help="update the map of this session now (the app calls it)")))
     for retired in RETIRED_COMMANDS:  # still registered to explain where the viewer went, not to run
         retired_parser = command(retired)
         if retired == "bundle":  # the old options are accepted so the notice still prints
@@ -586,6 +587,12 @@ def main(argv=None):
     if args.command == "live":
         if args.start: return live.hook_start(args.root)
         if args.notify or args.final: return live.hook_notify(args.root, final=args.final)
+        if args.update:
+            try: live.request_update(os.path.abspath(args.root), args.update)
+            except ValueError as error:
+                print(f"error: {error}", file=sys.stderr)
+                return 1
+            return 0
         return live.drain(args.root) if args.drain else 1
     try:
         if args.command == "init":

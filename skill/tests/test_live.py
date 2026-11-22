@@ -119,10 +119,10 @@ class DrainTest(HookCase):
                  {"type": "assistant", "message": {"content": [{"type": "thinking", "thinking": "hmm"}, {"type": "text", "text": "Done"}, {"type": "tool_use", "name": "Bash"}]}},
                  {"type": "user", "isSidechain": True, "message": {"content": "subagent"}})
         with open(self.transcript, "a") as f: f.write('{"type": "user", "message": {"con')  # still being written
-        text, offset = live.condense(str(self.transcript), 0)
+        text, offset, _ = live.condense(str(self.transcript), 0)
         self.assertEqual(text, "PERSON: Use Postgres\n\nASSISTANT: Done")
         self.assertNotIn("PATIENT", text)
-        self.assertEqual(live.condense(str(self.transcript), offset), ("", offset))
+        self.assertEqual(live.condense(str(self.transcript), offset)[:2], ("", offset))
         with open(self.transcript, "a") as f: f.write('tent": "later"}}\n')  # the line is finished
         self.say({"type": "assistant", "message": {"content": "More"}})
         self.assertEqual(live.condense(str(self.transcript), offset)[0], "PERSON: later\n\nASSISTANT: More")
@@ -157,7 +157,7 @@ class DrainTest(HookCase):
 
         before = (self.map / "pieces.json").read_text()
         broken = self.edit(lambda src: src["edges"].append({"from": "session", "to": "nowhere"}))
-        self.assertEqual(live.drain_once(broken, now=time.time() + live.IDLE_SECONDS + 1), (1, False))
+        self.assertEqual(live.drain_once(broken, now=time.time() + live.IDLE_SECONDS + 1), (1, True), "a retry is waiting: the drainer stays")
         self.assertEqual(len(broken.prompts), 2)
         self.assertIn("nowhere", broken.prompts[1], "the second run is told what was wrong")
         self.assertEqual((self.map / "pieces.json").read_text(), before)
@@ -174,10 +174,110 @@ class DrainTest(HookCase):
         self.say({"type": "user", "message": {"content": "Hello"}})
         self.notice(final=True)
         before = (self.map / "pieces.json").read_text()
-        self.assertEqual(live.drain_once(lambda prompt, folder: False), (1, False))
+        self.assertEqual(live.drain_once(lambda prompt, folder: False), (1, True))
         self.assertEqual((self.map / "pieces.json").read_text(), before)
         self.assertEqual(self.registry()["failures"], 1)
         self.assertEqual(live.drain_once(lambda prompt, folder: False), (0, True), "not before its retry time")
+
+    def test_a_map_that_is_not_valid_json_is_put_back_from_its_last_build_and_an_error_never_leaves_it_broken(self):
+        good = (self.map / "pieces.json").read_text()
+        (self.map / "pieces.json").write_text(good[:-3])  # broken, as the model left one
+        live._recover(str(self.map))
+        self.assertEqual(self.source()["title"], json.loads(good)["title"])
+
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice(final=True)
+
+        def corrupt(prompt, folder):
+            (self.map / "pieces.json").write_text("{ broken")
+            raise RuntimeError("the runner fell over")
+        entry = self.registry()
+        q = json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())
+        with self.assertRaises(RuntimeError): live._update(SESSION["session_id"], entry, q, corrupt)
+        self.assertEqual(self.source()["title"], json.loads(good)["title"], "the file is back as it was")
+
+    def test_the_lists_stay_small_the_overflow_goes_to_an_archive_and_pinned_items_stay(self):
+        decisions = [{"id": f"d{i}", "title": f"D{i}", "why": "w", "nodes": ["session"], "evidence": "deduced"} for i in range(34)]
+        decisions[0]["pinned"] = True
+        decisions[3].update(status="replaced", replaced_by="d4")
+        decisions[4].update(status="replaced", replaced_by="d33")
+        source = {"decisions": decisions, "risks": [{"id": "r", "title": "t", "severity": "high", "why": "w", "nodes": ["session"], "evidence": "deduced", "decision": "d3"}],
+                  "glossary": [], "cards": [], "walkthroughs": [{"id": "w", "title": "W", "steps": [{"piece": "session", "title": str(i), "note": ""} for i in range(40)]}]}
+        moved = live.compact(source)
+        kept = [d["id"] for d in source["decisions"]]
+        self.assertEqual(len(kept), live.LIMITS["decisions"])
+        self.assertIn("d0", kept, "pinned stays however old")
+        self.assertNotIn("d3", kept)  # replaced ones go first
+        self.assertNotIn("decision", source["risks"][0], "a reference to a decision that left is cleared")
+        self.assertEqual(len(source["walkthroughs"][0]["steps"]), live.MAX_STEPS)
+        self.assertEqual({k: len(v) for k, v in moved.items()}, {"decisions": 4, "steps": 10})
+        live._archive(str(self.map), moved)
+        self.assertEqual(len(json.loads((self.map / "pieces.archive.json").read_text())["decisions"]), 4)
+
+    def test_what_the_builder_would_refuse_is_dropped_by_code_and_not_sent_back_to_the_model(self):
+        source = self.source()
+        source["nodes"][0]["code"] = [{"path": "a.py"}, {"path": "b.py", "pattern": "("}, {"path": "c.py", "pattern": "^def "}]
+        source["nodes"][0]["facts"] = [{"k": "only key"}, {"k": "a", "v": "b"}]
+        live.sanitize(source)
+        self.assertEqual(source["nodes"][0]["code"], [{"path": "c.py", "pattern": "^def "}])
+        self.assertEqual(source["nodes"][0]["facts"], [{"k": "a", "v": "b"}])
+
+    def test_a_long_transcript_of_a_session_that_began_before_its_map_starts_from_its_end(self):
+        with open(self.transcript, "w") as f:
+            for i in range(4000): f.write(json.dumps({"type": "user", "message": {"content": f"line {i} " + "x" * 200}}) + "\n")
+        start = live.start_offset(str(self.transcript))
+        self.assertGreater(start, 0)
+        text = live.condense(str(self.transcript), start)[0]
+        self.assertTrue(text.startswith("PERSON: line "), "it starts at a whole line")
+        self.assertNotIn("line 0 ", text)
+        self.assertGreater(int(text.split()[2]), 3000)
+
+    def test_a_pause_and_an_unfollowed_session_are_not_read_and_the_budget_of_the_day_stops_the_runs(self):
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice(final=True)
+        runner = self.edit(lambda src: src.update(title="Changed"))
+        sid = SESSION["session_id"]
+        (self.home / "live" / "control.json").write_text(json.dumps({"follow": {sid: False}}))
+        self.assertEqual(live.drain_once(runner), (0, False))
+        self.assertEqual((runner.prompts, self.registry()["done_seq"] > 0, self.registry()["offset"] > 0), ([], True, True))
+
+        self.say({"type": "user", "message": {"content": "More"}})
+        self.notice(final=True)
+        (self.home / "live" / "control.json").write_text(json.dumps({"paused": True}))
+        self.assertEqual(live.drain_once(runner), (0, False))
+        self.assertEqual(runner.prompts, [])
+
+        (self.home / "live" / "control.json").write_text(json.dumps({"budget_usd": 1}))
+        self.say({"type": "user", "message": {"content": "Again"}})
+        self.notice(final=True)
+        costly = lambda prompt, folder: (runner(prompt, folder), 0.6)
+        self.assertEqual(live.drain_once(costly), (1, False))
+        self.say({"type": "user", "message": {"content": "And again"}})
+        self.notice(final=True)
+        self.assertEqual(live.drain_once(costly), (1, False))
+        self.say({"type": "user", "message": {"content": "Once more"}})
+        self.notice(final=True)
+        self.assertEqual(live.drain_once(costly), (0, False), "US$1.2 spent of US$1: no more runs today")
+        entry = self.registry()
+        self.assertEqual((live.spend_today()["usd"], entry["spent"], entry["runs"]), (1.2, 1.2, 2))
+
+    def test_a_long_stretch_of_conversation_takes_more_than_one_update_and_ends_when_it_is_read(self):
+        self.say(*[{"type": "user", "message": {"content": "y" * 2400}} for _ in range(30)])  # 72,000 characters: over the limit of one update
+        self.notice(final=True)
+        runner = self.edit(lambda src: None)
+        self.assertEqual(live.drain_once(runner), (1, True), "the first update leaves something unread, so the session still waits")
+        self.assertEqual(live.drain_once(runner)[0], 1)
+        self.assertEqual(live.drain_once(runner), (0, False), "all of it was read")
+        self.assertEqual(len(runner.prompts), 2)
+
+    def test_the_app_can_ask_for_an_update_now(self):
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice()
+        started = []
+        live.request_update(str(self.base), SESSION["session_id"], spawn=started.append)
+        queue = json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())
+        self.assertEqual((queue["seq"], queue["final"], len(started)), (2, True, 1))
+        with self.assertRaises(ValueError): live.request_update(str(self.base), "unknown", spawn=started.append)
 
 if __name__ == "__main__":
     unittest.main()

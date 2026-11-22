@@ -19,6 +19,13 @@ edit `pieces.json`, which `flowmap.py pieces` turns into the map. Edit that one 
 - `title` of `pieces.json`: while it still reads like `<folder> · <date>`, replace it with a short name for what the session is about
   (at most 60 characters). After that, leave it.
 
+## How to edit
+
+Make small edits with the Edit tool, one for each thing that changed. Never rewrite the whole file, and never reorder or reformat what you
+did not change: a broken file is put back as it was and your work is lost. Keep each text short (a sentence, at most 200 characters).
+Do not use `code`, `media` or `traces` on a node: a session map has no stable code to point at. The map keeps at most 30 decisions, 20 risks,
+20 terms and 30 steps in a walkthrough: older ones are moved to an archive by the program, so do not remove them yourself to make room.
+
 ## Rules
 
 1. Every `evidence` is `"deduced"`. A conversation does not prove a fact about the code.
