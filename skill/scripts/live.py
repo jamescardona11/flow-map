@@ -552,12 +552,12 @@ def drain(base=None, runner=run_claude, sleep=time.sleep):
         try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError: return 0
         while True:
-            try: _, waiting = drain_once(runner)
+            try: updated, waiting = drain_once(runner)
             except Exception as error:
                 _log("drain.log", f"{type(error).__name__}: {error}")
                 return 0
-            if not waiting: return 0
-            sleep(POLL_SECONDS)
+            if not (updated or waiting): return 0  # a notice that came during a run is seen by the scan that follows it
+            if waiting: sleep(POLL_SECONDS)
 
 
 def hook_start(base):

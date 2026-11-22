@@ -370,6 +370,24 @@ class DrainTest(HookCase):
         self.assertEqual(live.drain_once(runner), (0, False), "all of it was read")
         self.assertEqual(len(runner.prompts), 2)
 
+    def test_a_notice_that_arrives_while_the_drainer_updates_another_session_is_processed_before_it_leaves(self):
+        later = {**SESSION, "session_id": "1b7c0184-0d09-4856-85c5-e5c5fb93f123", "transcript_path": str(Path(self.tmp.name) / "later.jsonl")}
+        live.ensure(str(self.base), later)  # registered after the session of setUp, so a pass in order has already gone by it
+        self.say({"type": "user", "message": {"content": "Hello from the first session"}})
+        Path(later["transcript_path"]).write_text(json.dumps({"type": "user", "message": {"content": "Hello from the later one"}}) + "\n")
+        live.notify(str(self.base), later, final=True, spawn=lambda base: None)
+        runs = []
+
+        def runner(prompt, folder):
+            runs.append(folder)
+            if len(runs) == 1:  # the session of setUp has no notice yet: the drainer runs the later one first
+                live.notify(str(self.base), self.session, final=True, spawn=lambda base: None)
+            return True
+
+        live.drain(runner=runner, sleep=lambda seconds: None)
+        queue = json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())
+        self.assertEqual((self.registry().get("done_seq", 0), len(runs)), (queue["seq"], 2))
+
     def test_the_app_can_ask_for_an_update_now(self):
         self.say({"type": "user", "message": {"content": "Hello"}})
         self.notice()
