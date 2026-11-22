@@ -55,6 +55,21 @@ interface Browser {
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE ?? "playwright-core") as { chromium: { launch(): Promise<Browser> } };
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64");
+
+// A map of pieces for a scenario: `flowmap.py pieces` writes the folder and builds it, as the skill does for a person.
+const piece = (id: string, view: string, extra: object = {}) => ({ id, view, type: "service", title: id, lines: ["x"], summary: `Summary of ${id}.`, ...extra });
+async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; walkthroughs?: object[] }): Promise<string> {
+  const folder = join(root, "map");
+  const skill = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
+  const build = (args: string[]) => new Promise<void>((done, fail) => {
+    const p = spawn("python3", [skill, "pieces", folder, ...args], { stdio: "ignore" });
+    p.on("exit", (code) => (code === 0 ? done() : fail(new Error(`flowmap.py pieces ${args.join(" ")} exited ${code}`))));
+  });
+  await build(["--new", "Scenario"]);
+  await writeFile(join(folder, "pieces.json"), JSON.stringify({ title: "Scenario", walkthroughs: [], cards: [], risks: [], decisions: [], glossary: [], ...pieces }));
+  await build([]);
+  return folder;
+}
 const SESSION_ID = "11111111-2222-3333-4444-555555555555";
 const init = { type: "system", subtype: "init", session_id: SESSION_ID };
 const result = (text: string, denials: object[] = []) => ({ type: "result", subtype: "success", is_error: false, result: text, session_id: SESSION_ID, permission_denials: denials });
@@ -1882,18 +1897,9 @@ const scenarios: Record<string, () => Promise<string>> = {
   // The reading panel of a piece with an inside offers the entry the card has: a button that closes the panel and shows only that inside
   async readerOpensInside() {
     const root = await mkdtemp(join(tmpdir(), "fe-reader-"));
-    const folder = join(root, "map");
-    const skill = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
-    const build = (args: string[]) => new Promise<void>((done, fail) => {
-      const p = spawn("python3", [skill, "pieces", folder, ...args], { stdio: "ignore" });
-      p.on("exit", (code) => (code === 0 ? done() : fail(new Error(`flowmap.py pieces ${args.join(" ")} exited ${code}`))));
-    });
-    await build(["--new", "Reader"]);
-    const piece = (id: string, view: string, extra: object = {}) => ({ id, view, type: "service", title: id, lines: ["x"], summary: `Summary of ${id}.`, ...extra });
-    await writeFile(join(folder, "pieces.json"), JSON.stringify({
-      title: "Reader", nodes: [piece("top", "Top", { opens: "Inside" }), piece("leaf", "Top"), piece("a", "Inside"), piece("b", "Inside"), piece("plain", "Top")],
-      edges: [{ from: "top", to: "leaf", label: "x", kind: "call" }, { from: "a", to: "b", label: "y", kind: "call" }], walkthroughs: [], cards: [], risks: [], decisions: [], glossary: [] }));
-    await build([]);
+    const folder = await buildPiecesMap(root, {
+      nodes: [piece("top", "Top", { opens: "Inside" }), piece("leaf", "Top"), piece("a", "Inside"), piece("b", "Inside"), piece("plain", "Top")],
+      edges: [{ from: "top", to: "leaf", label: "x", kind: "call" }, { from: "a", to: "b", label: "y", kind: "call" }] });
     const server = await createServer({ port: 0, dataDir: join(root, "data") });
     const base = `http://127.0.0.1:${server.port}`;
     await fetch(base + "/");
@@ -1916,6 +1922,37 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("reader back on top", async () => page.evaluate(() => document.getElementById("reader")!.dataset.piece === "top"));
       await page.evaluate(() => (Array.from(document.querySelectorAll("#reader header button")).find((b) => b.textContent?.startsWith("Open")) as HTMLElement).click());
       await until("the inside is shown and the reader closed", async () => page.evaluate(() => document.getElementById("reader")!.hidden && /inside/.test(document.getElementById("crumbs")!.textContent ?? "")));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // Finishing a tour that went into another view puts the flows back and shows them again: the board is not left looking at empty space
+  async tourFinishShowsTheMap() {
+    const root = await mkdtemp(join(tmpdir(), "fe-tour-"));
+    const chain = Array.from({ length: 12 }, (_, i) => `n${i}`);
+    const folder = await buildPiecesMap(root, {
+      nodes: [piece("top", "Top", { opens: "Inside" }), piece("leaf", "Top"), ...chain.map((id) => piece(id, "Inside"))],
+      edges: [{ from: "top", to: "leaf", label: "x", kind: "call" }, ...chain.slice(1).map((id, i) => ({ from: chain[i], to: id, label: "y", kind: "call" }))],
+      walkthroughs: [{ id: "t", title: "T", steps: chain.slice(1).map((id, i) => ({ piece: id, from: chain[i], title: id, note: "n" })) }] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length >= 14));
+      await page.evaluate(() => tourStart());
+      for (let i = 0; i < 11; i++) {
+        await page.evaluate(() => (Array.from(document.querySelectorAll("#tour .tbtns button")).find((b) => /Next|Finish/.test(b.textContent ?? "")) as HTMLElement).click());
+      }
+      await until("tour closed", async () => page.evaluate(() => document.getElementById("tour")!.hidden));
+      await new Promise((r) => setTimeout(r, 700));  // the camera animates
+      const shown = await page.evaluate(() => {
+        const view = document.getElementById("view")!.getBoundingClientRect();
+        return ["top", "leaf"].map((id) => { const r = nodeEl(id)?.getBoundingClientRect(); return !!r && r.right > view.left && r.left < view.right && r.bottom > view.top && r.top < view.bottom; });
+      });
+      if (shown.includes(false)) throw new Error(`after the tour the pieces of the top view are outside the window: ${JSON.stringify(shown)}`);
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },

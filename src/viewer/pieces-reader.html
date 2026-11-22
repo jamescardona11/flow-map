@@ -184,7 +184,7 @@ const plainRebuildMap = rebuildMap, plainReveal = revealFlowOf, plainTourStart =
 rebuildMap = (...a) => { plainRebuildMap(...a); syncCrumbs(); };
 // going to a piece that lives inside another opens that level, so the board never shows an inside next to its outside
 revealFlowOf = id => { const flow = byId[id]?.flow, owner = !held && flow && hidden.has(flow) && ownerOf(flow); owner ? enterLevel(owner) : plainReveal(id); };
-const release = () => { if (!held) return; const back = held; held = null; if (back.size !== hidden.size || [...back].some(f => !hidden.has(f))) showOnly(back); else syncCrumbs(); };
+const release = () => { if (!held) return; const back = held; held = null; if (back.size !== hidden.size || [...back].some(f => !hidden.has(f))) { showOnly(back); fit(); } else syncCrumbs(); };  // fit: the camera is left over the piece the tour ended on
 tourStart = (t = TOURS[0]) => { if (!t) return; if (tour) tourEnd(); studyEnd(); held = new Set(hidden); plainTourStart(t); };
 tourEnd = () => { endTour(); release(); };
 studyStart = () => { if (!CARDS.length) return; if (tour) tourEnd(); held = new Set(hidden); plainStudyStart(); };
