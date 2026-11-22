@@ -293,7 +293,8 @@ def notify(base, payload, final=False, spawn=_spawn_drainer):
     ensure(base, payload)  # a session that began before the hook was installed gets its map now
     with _locked():
         q = _read(queue_path(sid), {})
-        q.update(seq=q.get("seq", 0) + 1, last=time.time(), final=bool(q.get("final")) or final, transcript=payload.get("transcript_path", ""), base=base)
+        seq = q.get("seq", 0) + 1
+        q.update(seq=seq, last=time.time(), final=final, final_seq=seq if final else q.get("final_seq", 0), transcript=payload.get("transcript_path", ""), base=base)
         _write_json_atomic(queue_path(sid), q)
     if not _drainer_running(): spawn(base)
 
@@ -451,7 +452,7 @@ def _update(sid, entry, q, runner):
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
         for attempt in range(2):  # a refused edit gets one more run that is told why
-            ok, cost = _outcome(runner(_prompt(folder, problems, bool(q.get("final"))), folder))
+            ok, cost = _outcome(runner(_prompt(folder, problems, _final_pending(entry, q)), folder))
             _bump(sid, cost)
             if not ok: break
             try: source = _restore_pins(json.loads(_text(path)), pins)
@@ -479,9 +480,14 @@ def _update(sid, entry, q, runner):
     return {"failures": failures, "retry_at": time.time() + max(IDLE_SECONDS, 30)}
 
 
+def _final_pending(entry, q):
+    """`final_seq` is the seq of the last final notice: it asks for one update, and ends once that seq is done."""
+    return q.get("final_seq", 0) > entry.get("done_seq", 0)
+
+
 def _due(entry, q, now):
     if q.get("seq", 0) <= entry.get("done_seq", 0) or now < entry.get("retry_at", 0): return False
-    return q.get("final") or now - q.get("last", now) >= IDLE_SECONDS or q["seq"] - entry.get("done_seq", 0) >= TURNS_BEFORE_RUN
+    return _final_pending(entry, q) or now - q.get("last", now) >= IDLE_SECONDS or q["seq"] - entry.get("done_seq", 0) >= TURNS_BEFORE_RUN
 
 
 def _save_entry(sid, change):
@@ -526,7 +532,8 @@ def request_update(base, sid, spawn=_spawn_drainer):
     q = _read(queue_path(sid), {})
     if not q: raise ValueError(f"no session {sid} is known")
     with _locked():
-        q.update(seq=q.get("seq", 0) + 1, last=time.time(), final=True)
+        seq = q.get("seq", 0) + 1
+        q.update(seq=seq, last=time.time(), final=True, final_seq=seq)
         _write_json_atomic(queue_path(sid), q)
     if not _drainer_running(): spawn(base)
 

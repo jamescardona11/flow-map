@@ -268,6 +268,17 @@ class DrainTest(HookCase):
         self.assertNotIn("final update", normal.prompts[0])
         self.assertIn("final update", last.prompts[0])
 
+    def test_a_final_notice_applies_to_one_update_only(self):
+        self.say({"type": "user", "message": {"content": "One"}})
+        self.notice(final=True)
+        live.drain_once(self.edit(lambda src: None))
+        self.say({"type": "user", "message": {"content": "Two"}})
+        self.notice()
+        later = self.edit(lambda src: None)
+        self.assertEqual(live.drain_once(later), (0, True), "an ordinary notice waits for the quiet time")
+        live.drain_once(later, now=time.time() + live.IDLE_SECONDS + 1)
+        self.assertNotIn("final update", later.prompts[0])
+
     def test_what_the_builder_would_refuse_is_dropped_by_code_and_not_sent_back_to_the_model(self):
         source = self.source()
         source["nodes"][0]["code"] = [{"path": "a.py"}, {"path": "b.py", "pattern": "("}, {"path": "c.py", "pattern": "^def "}]
