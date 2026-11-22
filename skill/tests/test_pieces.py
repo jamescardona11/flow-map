@@ -64,6 +64,22 @@ class PiecesTest(unittest.TestCase):
             pieces.build(str(self.root), accept=False)
         self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
 
+    def test_a_decision_and_a_risk_keep_their_tags_and_a_tag_with_a_bar_is_refused_naming_the_item(self):
+        decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced", "tags": ["shop", "PHI"]}
+        risk = {**SOURCE["risks"][0], "tags": ["shop"]}
+        self.write({**SOURCE, "decisions": [decision], "risks": [risk]})
+        pieces.build(str(self.root), accept=False)
+        meta = json.loads((self.root / "map.json").read_text())["meta"]
+        self.assertEqual(meta["decisions"][0]["tags"], ["shop", "PHI"])
+        self.assertEqual(meta["risks"][0]["tags"], ["shop"])
+
+        for kind, item in (("decisions", decision), ("risks", risk)):
+            with self.subTest(kind=kind):
+                self.write({**SOURCE, "decisions": [decision], "risks": [risk], kind: [{**item, "tags": ["a|b"]}]})
+                with self.assertRaises(flowmap.FlowMapError) as caught:
+                    pieces.build(str(self.root), accept=False)
+                self.assertIn(f"{item['id']}: a tag cannot hold the character |", str(caught.exception))
+
     def test_starts_a_map_of_pieces_that_already_builds(self):
         fresh = Path(self.tmp.name) / "fresh"
         pieces.scaffold(str(fresh), "Shop", repo=None)

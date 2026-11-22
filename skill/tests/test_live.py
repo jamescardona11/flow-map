@@ -215,6 +215,24 @@ class DrainTest(HookCase):
         live._archive(str(self.map), moved)
         self.assertEqual(len(json.loads((self.map / "pieces.archive.json").read_text())["decisions"]), 4)
 
+    def test_an_overflow_is_taken_from_the_subject_with_most_items_so_no_subject_is_emptied(self):
+        def item(id, *tags, **more): return {"id": id, "title": id, "why": "w", "nodes": ["session"], "evidence": "deduced", **({"tags": list(tags)} if tags else {}), **more}
+        # the first tag is the subject; "pr" is the older subject, "ci" the one with most items, "u" has no tag
+        decisions = [item("pr0", "pr", status="replaced", replaced_by="ci13"), item("pr1", "pr"), item("pr2", "pr"),
+                     item("ci0", "ci", pinned=True), *[item(f"ci{i}", "ci") for i in range(1, 14)], item("u")]
+        self.assertEqual(len(decisions), live.LIMITS["decisions"] + 3)
+        risks = [item("rp0", "pr", severity="high"), item("rp1", "pr", severity="low"),
+                 *[item(f"rc{i}", "ci", severity="low" if i == 5 else "medium") for i in range(11)]]
+        self.assertEqual(len(risks), live.LIMITS["risks"] + 1)
+        source = {"decisions": decisions, "risks": risks}
+
+        moved = live.compact(source)
+
+        self.assertEqual([d["id"] for d in moved["decisions"]], ["pr0", "ci1", "ci2"], "the replaced one first, then the oldest of the biggest subject; the pinned one stays")
+        self.assertEqual([d["id"] for d in source["decisions"]][:2], ["pr1", "pr2"], "the older subject keeps what it had")
+        self.assertIn("u", [d["id"] for d in source["decisions"]], "what has no tag stays")
+        self.assertEqual([r["id"] for r in moved["risks"]], ["rc5"], "inside the biggest subject the low risk goes first")
+
     def test_the_session_walkthrough_is_not_kept_because_the_changes_view_holds_the_history(self):
         steps = [{"piece": "session", "title": "one", "note": ""}, {"piece": "session", "title": "two", "note": ""}]
         source = {"walkthroughs": [{"id": "sesion", "title": "Qué pasó", "steps": steps}, {"id": "other", "title": "O", "steps": steps}]}

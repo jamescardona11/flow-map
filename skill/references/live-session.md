@@ -18,11 +18,13 @@ into the map. Edit that one file and nothing else. Do not run commands.
   with the same `id`.
 - `decisions`: at most 10 that still hold. A decision is a choice that had a rejected alternative or a cost, or that is hard to
   undo, with its `why` and `rejected` or `cost`. A name, a layout, a threshold or a detail of the code is not a decision: leave it out.
-  `nodes` names the pieces it concerns. `source` is `"sesión"`. One decision per choice, not per message.
+  `nodes` names the pieces it concerns. `source` is `"sesión"`. One decision per choice, not per message. When the session works on
+  more than one subject, put the subject as the first of its `tags`, the same word as on the nodes: the program trims the lists by subject.
 - A decision that changes: never delete the old one. Set `"status": "replaced"` and `"replaced_by": "<id of the new decision>"` on it,
   and add the new one.
 - `risks`: at most 8 that are still open, wrong or delicate (`severity` high, medium or low, and `why`). When the text says a risk
-  was fixed, remove its entry: the program keeps what you remove in an archive.
+  was fixed, remove its entry: the program keeps what you remove in an archive. When the session works on more than one subject,
+  put the subject as the first of its `tags`, as on a decision.
 - `glossary`: a term only when the session coined it or used it in a way that needs defining. At most 8.
 - Do not add `walkthroughs`: the app already shows what changed, and a step for every change makes the map a log.
 

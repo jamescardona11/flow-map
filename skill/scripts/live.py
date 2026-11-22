@@ -12,6 +12,7 @@ new in the transcript, asks a headless `claude -p` to edit `pieces.json`, restor
 builds the map. One run at a time, for every session.
 """
 import contextlib, datetime, fcntl, glob, json, os, re, shutil, subprocess, sys, time
+from collections import Counter
 
 import flowmap
 import pieces
@@ -164,20 +165,33 @@ def _severity(item): return {"high": 0, "medium": 1, "low": 2}.get(item.get("sev
 
 
 def compact(source):
-    """Keeps each list within LIMITS. What goes is returned, to be archived: replaced decisions first, then the oldest; low risks first.
-    Pinned items stay. Returns the dict of what was moved, by list."""
+    """Keeps each list within LIMITS. What goes is returned, to be archived. Replaced decisions go first. Then each item comes from the
+    subject (the first tag; no tag is one subject) that has most items, so a subject is not emptied while another keeps all: the oldest
+    of that subject, its low risks first. A tie goes to the subject with the oldest item. Pinned items stay.
+    Glossary and cards go oldest first. Returns the dict of what was moved, by list."""
     moved = {}
 
-    def take(kind, order):
+    def subject(item): return (item.get("tags") or [""])[0]
+
+    def take(kind, order, by_subject=False, first=lambda item: False):
         items, limit = source.get(kind, []), LIMITS.get(kind)
         if limit is None or len(items) <= limit: return set()
-        gone = [i for i in order if not items[i].get("pinned")][:len(items) - limit]
+        excess = len(items) - limit
+        candidates = [i for i in order if not items[i].get("pinned")]
+        gone = [i for i in candidates if first(items[i])][:excess]
+        left = [i for i in candidates if i not in gone]
+        while len(gone) < excess and left:
+            size = Counter(subject(x) for i, x in enumerate(items) if i not in gone)
+            oldest = lambda i: min(j for j in left if subject(items[j]) == subject(items[i]))
+            pick = max(left, key=lambda i: (size[subject(items[i])], -oldest(i))) if by_subject else left[0]
+            gone.append(pick)
+            left.remove(pick)
         moved[kind] = [items[i] for i in sorted(gone)]
         source[kind] = [x for i, x in enumerate(items) if i not in set(gone)]
         return {items[i].get("id") for i in gone}
 
     decisions = source.get("decisions", [])
-    gone = take("decisions", sorted(range(len(decisions)), key=lambda i: (decisions[i].get("status") != "replaced", i)))
+    gone = take("decisions", range(len(decisions)), by_subject=True, first=lambda d: d.get("status") == "replaced")
     again = [d for d in source.get("decisions", []) if d.get("replaced_by") in gone]  # a decision that was replaced by one that left goes with it
     if again:
         moved.setdefault("decisions", []).extend(again)
@@ -186,7 +200,7 @@ def compact(source):
     for r in source.get("risks", []):
         if r.get("decision") in gone: del r["decision"]
     risks = source.get("risks", [])
-    take("risks", sorted(range(len(risks)), key=lambda i: (-_severity(risks[i]), i)))
+    take("risks", sorted(range(len(risks)), key=lambda i: (-_severity(risks[i]), i)), by_subject=True)
     for kind in ("glossary", "cards"): take(kind, list(range(len(source.get(kind, [])))))
     kept = []
     for t in source.get("walkthroughs", []):

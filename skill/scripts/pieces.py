@@ -146,6 +146,7 @@ def check(arch, mp):
         for d in arch.get(kind, []):
             if d.get("evidence") not in EVIDENCE: bad.append(f"{kind} {d['id']}: evidence must be one of {sorted(EVIDENCE)}")
             if not d.get("nodes"): bad.append(f"{kind} {d['id']}: name at least one piece")
+            if any("|" in t for t in d.get("tags", [])): bad.append(f"{kind} {d['id']}: a tag cannot hold the character |")
             for n in d.get("nodes", []):
                 if n not in nodes: bad.append(f"{kind} {d['id']}: unknown piece {n}")
     for r in arch.get("risks", []):
