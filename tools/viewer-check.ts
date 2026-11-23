@@ -58,7 +58,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 
 // A map of pieces for a scenario: `flowmap.py pieces` writes the folder and builds it, as the skill does for a person.
 const piece = (id: string, view: string, extra: object = {}) => ({ id, view, type: "service", title: id, lines: ["x"], summary: `Summary of ${id}.`, ...extra });
-async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; walkthroughs?: object[] }): Promise<string> {
+async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; walkthroughs?: object[]; glossary?: object[] }): Promise<string> {
   const folder = join(root, "map");
   const skill = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
   const build = (args: string[]) => new Promise<void>((done, fail) => {
@@ -1921,7 +1921,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await page.evaluate(() => openNav("top"));
       await until("reader back on top", async () => page.evaluate(() => document.getElementById("reader")!.dataset.piece === "top"));
       await page.evaluate(() => (Array.from(document.querySelectorAll("#reader header button")).find((b) => b.textContent?.startsWith("Open")) as HTMLElement).click());
-      await until("the inside is shown and the reader closed", async () => page.evaluate(() => document.getElementById("reader")!.hidden && /inside/.test(document.getElementById("crumbs")!.textContent ?? "")));
+      await until("the inside is shown and the reader closed", async () => page.evaluate(() => document.getElementById("reader")!.hidden && /inside/i.test(document.getElementById("crumbs")!.textContent ?? "")));
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },
@@ -1953,6 +1953,61 @@ const scenarios: Record<string, () => Promise<string>> = {
         return ["top", "leaf"].map((id) => { const r = nodeEl(id)?.getBoundingClientRect(); return !!r && r.right > view.left && r.left < view.right && r.bottom > view.top && r.top < view.bottom; });
       });
       if (shown.includes(false)) throw new Error(`after the tour the pieces of the top view are outside the window: ${JSON.stringify(shown)}`);
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // The reading panel does not cover what the page shows: a sheet (Glossary, Cards, Critical) and the free width of the board stop at its edge
+  async readerLeavesRoomForTheView() {
+    const root = await mkdtemp(join(tmpdir(), "fe-room-"));
+    const folder = await buildPiecesMap(root, {
+      nodes: [piece("top", "Top", { opens: "Inside" }), piece("a", "Inside"), piece("b", "Inside")], edges: [{ from: "a", to: "b", label: "y", kind: "call" }],
+      glossary: [{ id: "g", term: "term", def: "A word." }, { id: "h", term: "other", def: "Another word." }] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length >= 3));
+      await page.evaluate(() => openNav("top"));
+      await until("reader open", async () => page.evaluate(() => !document.getElementById("reader")!.hidden));
+      await page.evaluate(() => setView("glossary"));
+      const m = await page.evaluate(() => ({ sheet: document.getElementById("sheet")!.getBoundingClientRect().right, reader: document.getElementById("reader")!.getBoundingClientRect().left, open: !document.getElementById("reader")!.hidden, free: visibleW(), view: document.getElementById("view")!.clientWidth, readerW: document.getElementById("reader")!.offsetWidth }));
+      if (!m.open) throw new Error("the reader closed when the view changed");
+      if (m.sheet > m.reader + 1) throw new Error(`the sheet reaches x=${m.sheet} and the reader starts at x=${m.reader}: the reader covers it`);
+      if (m.free > m.view - m.readerW) throw new Error(`the board counts ${m.free}px free with the reader open, but only ${m.view - m.readerW}px are`);
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // Going inside a piece keeps the thread: the path from the top, each step a way back, and what the piece is
+  async insideKeepsTheThread() {
+    const root = await mkdtemp(join(tmpdir(), "fe-thread-"));
+    const folder = await buildPiecesMap(root, {
+      nodes: [piece("top", "Top", { opens: "Mid" }), piece("mid", "Mid", { opens: "Deep" }), piece("mid2", "Mid"), piece("d1", "Deep"), piece("d2", "Deep")],
+      edges: [{ from: "mid", to: "mid2", label: "x", kind: "call" }, { from: "d1", to: "d2", label: "y", kind: "call" }] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length >= 5));
+      await page.evaluate(() => { enterLevel(byId["top"]); });
+      await page.evaluate(() => { enterLevel(byId["mid"]); });
+      const crumbs = () => page.evaluate(() => ({ buttons: Array.from(document.querySelectorAll("#crumbs .ctrail button")).map((b) => b.textContent), current: document.querySelector("#crumbs .ctrail b")?.textContent ?? null, note: document.querySelector("#crumbs .cnote")?.textContent ?? "", flows: visibleFlows().map((f: { title: string }) => f.title) }));
+      const deep = await crumbs();
+      if (JSON.stringify(deep.buttons) !== JSON.stringify(["Top", "Mid"]) || deep.current !== "Deep") throw new Error(`the path inside two levels is ${JSON.stringify(deep)}, expected Top › Mid › Deep`);
+      if (!deep.note.includes("Summary of mid.")) throw new Error(`the bar does not say what the piece is: ${JSON.stringify(deep.note)}`);
+      await page.evaluate(() => (Array.from(document.querySelectorAll("#crumbs .ctrail button")).find((b) => b.textContent === "Mid") as HTMLElement).click());
+      const mid = await crumbs();
+      if (JSON.stringify(mid.flows) !== JSON.stringify(["Mid"]) || mid.current !== "Mid") throw new Error(`jumping to Mid shows ${JSON.stringify(mid)}`);
+      await page.evaluate(() => (Array.from(document.querySelectorAll("#crumbs .ctrail button")).find((b) => b.textContent === "Top") as HTMLElement).click());
+      const top = await crumbs();
+      if (JSON.stringify(top.flows) !== JSON.stringify(["Top"]) || top.buttons.length) throw new Error(`jumping to Top shows ${JSON.stringify(top)}`);
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },

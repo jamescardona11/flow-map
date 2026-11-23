@@ -1185,7 +1185,10 @@ function applyView() {
   clearTimeout(resTimer); resTimer = setTimeout(syncResolution, 150);  // when the gesture ends, not on every frame
 }
 // the space the detail dialog leaves free: the map is centred on what is visible, not on what the dialog covers
-const visibleW = () => viewEl.clientWidth - ($('nav').hidden ? 0 : $('nav').offsetWidth + 24);
+const visibleW = () => {  // the reading panel of a piece (pieces-reader) takes the same room
+  const reader = document.getElementById('reader'), panel = !$('nav').hidden ? $('nav') : reader && !reader.hidden ? reader : null;
+  return viewEl.clientWidth - (panel ? panel.offsetWidth + 24 : 0);
+};
 function cancelAnim() { cancelAnimationFrame(animId); }
 function animateTo(nz, ntx, nty, ms = 320) {
   cancelAnim();

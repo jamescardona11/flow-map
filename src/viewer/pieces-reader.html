@@ -13,8 +13,15 @@
   @media (prefers-reduced-motion: reduce) { #svg .packet { display:none; } .node.arrive .piece, .node.flash .piece { animation:none; } }
   /* where the reader is: inside a piece, or looking at one tag. One bar, under the top bar; each part has its own way out */
   #crumbs { position:fixed; top:calc(var(--bar-h) + 10px); left:50%; transform:translateX(-50%); z-index:20; display:flex; gap:8px; align-items:center; padding:6px 8px 6px 14px; border-radius:999px; background:var(--panel); border:1px solid var(--line2); box-shadow:0 8px 24px rgba(0,0,0,.4); font:13px system-ui; color:var(--muted); }
+  #crumbs { flex-direction:column; align-items:flex-start; gap:4px; border-radius:14px; max-width:min(720px, calc(100vw - 48px)); padding:8px 12px 8px 14px; }
+  #crumbs .ctrail { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  #crumbs .sep { opacity:.5; }
+  #crumbs .cnote { max-width:640px; font-size:12px; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   #crumbs b { color:var(--fg); font-weight:600; }
   #crumbs button { border-radius:999px; padding:3px 10px; font-size:12px; }
+  /* the panel takes the room it covers: a sheet and the centred bars stop at its edge */
+  body.reading #sheet { right:min(780px, 64vw); }
+  body.reading #crumbs { left:calc((100vw - min(780px, 64vw)) / 2); }
   .node .badge.tag { cursor:pointer; }
   .node .badge.tag:hover { color:var(--fg); border-color:var(--accent); }
   .node .chip.in { border-color:var(--accent); color:var(--accent); }
@@ -69,7 +76,7 @@
 // own panel. Everything else (a real screen, a diagram, a screen of an app map) keeps the detail drawer.
 const replay = (n, cls) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); };  // plays an animation again
 const isPiecePage = id => { const s = byId[id]; return s?.meta?.kind === 'piece' && s.meta.type !== 'screen' && s.meta.type !== 'diagram' && !!s.html; };
-function closeReader() { $('reader').hidden = true; $('reader').replaceChildren(); }
+function closeReader() { $('reader').hidden = true; $('reader').replaceChildren(); document.body.classList.remove('reading'); }
 function openReader(id) {
   if (!$('reader').hidden && $('reader').dataset.piece === id) return;  // the same piece again: its page is not loaded twice
   const s = byId[id], close = el('button', '', 'Close'), frame = Object.assign(document.createElement('iframe'), { src: s.html, title: s.title });
@@ -81,7 +88,7 @@ function openReader(id) {
   const inside = s.meta.opens ? screens.filter(x => x.flow === s.meta.opens).length : 0;
   const enter = s.meta.opens ? Object.assign(el('button', 'enter', `Open · ${inside} ${inside === 1 ? 'piece' : 'pieces'} inside`), { onclick: () => enterLevel(s) }) : null;
   $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ...(enter ? [enter] : []), ask, close), frame);
-  $('reader').hidden = false; $('reader').dataset.piece = id;
+  $('reader').hidden = false; $('reader').dataset.piece = id; document.body.classList.add('reading');
   closeNav();
   // The map stays where the reader left it. It moves only when the panel covers the piece, and only sideways, the least that shows it.
   const n = nodeEl(id);
@@ -159,11 +166,19 @@ function syncCrumbs() {
   const top = levels.at(-1);
   if (top && !held && (hidden.has(top.piece.meta.opens) || visibleFlows().length !== 1)) levels = [];
   const out = (text, run) => Object.assign(el('button', '', text), { onclick: run }), at = levels.at(-1)?.piece;
-  const parts = [];
-  if (at) parts.push(out('← ' + (DATA.flows.find(f => f.id === at.flow)?.title || 'Back'), leaveLevel), el('span', '', 'inside'), el('b', '', at.title));
-  if (tagOn) parts.push(el('span', '', (at ? '· ' : '') + 'only'), el('b', '', tagOn), out('Show all', () => filterTag(tagOn)));
-  $('crumbs').replaceChildren(...parts);
-  $('crumbs').hidden = !parts.length || !!held;
+  const flowTitle = id => DATA.flows.find(f => f.id === id)?.title || 'Back';
+  const trail = [];
+  if (at) {  // the way from the top: each step before the last one is a way back to that level
+    trail.push(out(flowTitle(levels[0].piece.flow), () => jumpTo(0)));
+    levels.forEach((l, i) => {
+      trail.push(el('span', 'sep', '›'));
+      trail.push(i < levels.length - 1 ? out(flowTitle(l.piece.meta.opens), () => jumpTo(i + 1)) : el('b', '', flowTitle(l.piece.meta.opens)));
+    });
+  }
+  if (tagOn) trail.push(el('span', '', (at ? '· ' : '') + 'only'), el('b', '', tagOn), out('Show all', () => filterTag(tagOn)));
+  const note = at ? [el('div', 'cnote', `Inside «${at.title}»: ${at.description || ''}`)] : [];
+  $('crumbs').replaceChildren(el('div', 'ctrail', null, ...trail), ...note);
+  $('crumbs').hidden = !trail.length || !!held;
 }
 function enterLevel(s) {
   closeReader(); closeNav();
@@ -172,6 +187,13 @@ function enterLevel(s) {
 }
 function leaveLevel() {
   const { piece, before } = levels.pop();
+  showOnly(before); fit();
+  if (nodeEl(piece.id)) replay(nodeEl(piece.id), 'flash');
+}
+// back to a level of the path: what was shown before that level was opened
+function jumpTo(i) {
+  const { before } = levels[i], { piece } = levels[i];
+  levels.length = i;
   showOnly(before); fit();
   if (nodeEl(piece.id)) replay(nodeEl(piece.id), 'flash');
 }
