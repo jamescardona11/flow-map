@@ -58,6 +58,25 @@ class PiecesTest(unittest.TestCase):
         changes = json.loads((self.root / "map.json").read_text())["meta"]["changes"]
         self.assertEqual([(c["op"], c["what"], c["id"]) for c in changes][:1], [("remove", "tarjeta", "c1")])  # newest first
 
+    def test_a_piece_page_shows_its_uml_diagrams_and_a_missing_or_unsafe_file_is_a_problem(self):
+        (self.root / "uml").mkdir()
+        (self.root / "uml" / "flow.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>")
+        uml = {"title": "Order flow", "kind": "secuencia", "file": "uml/flow.svg", "caption": "Who calls whom."}
+        self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "uml": [uml]}, SOURCE["nodes"][1]]})
+        pieces.build(str(self.root), accept=False)
+        page = (self.root / "screens-src" / "api.html").read_text()
+        self.assertIn("Diagramas UML", page)
+        self.assertIn("Order flow", page)
+        self.assertIn("<svg", page)
+        self.assertNotIn("Diagramas UML", (self.root / "screens-src" / "db.html").read_text())
+
+        for bad, expected in [({**uml, "file": "uml/nope.svg"}, "uml/nope.svg"), ({**uml, "file": "../outside.svg"}, "../outside.svg"), ({**uml, "file": "uml/flow.png"}, "uml/flow.png")]:
+            self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "uml": [bad]}, SOURCE["nodes"][1]]})
+            with self.assertRaises(flowmap.FlowMapError) as why:
+                pieces.build(str(self.root), accept=False)
+            self.assertIn(expected, str(why.exception))
+            self.assertIn("api", str(why.exception))
+
     def test_refuses_a_source_that_names_a_piece_that_does_not_exist(self):
         self.write({**SOURCE, "edges": [{"from": "api", "to": "nowhere"}]})
         with self.assertRaises(flowmap.FlowMapError):

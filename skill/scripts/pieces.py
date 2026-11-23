@@ -23,6 +23,7 @@ pre{font:12.5px/1.5 ui-monospace,Menlo,monospace;background:#141a21;border-radiu
 code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px;border-radius:5px}.path{color:#8a95a3;font-size:12.5px}
 .b{display:inline-block;font:600 11px system-ui;border-radius:999px;padding:1px 9px;margin-left:8px}.stale{background:#4a3410;color:#f0c060}
 .sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.r-high{border-color:#b04a4a}.d.r-medium{border-color:#a8791f}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}
+.uml{margin:0 0 20px}.uml .t{font-weight:600;margin:0 0 2px}.uml .k{font:600 11px system-ui;letter-spacing:.06em;text-transform:uppercase;color:#8cc4ee;margin-left:8px}.uml .cap{color:#8a95a3;font-size:13px;margin:0 0 6px}.uml .box{overflow:auto;background:#10161c;border:1px solid #1d242d;border-radius:8px;padding:12px}.uml svg{max-width:100%;height:auto}
 abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}"""
 
 def _read_json(path):
@@ -184,6 +185,22 @@ def read_code(arch, lock, accept):
             out.setdefault(n["id"], []).append(found)
     return out
 
+def read_uml(folder, arch):
+    """The SVG of each UML diagram a piece names (`uml: [{title, kind, file, caption}]`), read from the map folder. Returns (svgs, problems)."""
+    svgs, bad, root = {}, [], os.path.realpath(folder)
+    for n in arch["nodes"]:
+        for d in n.get("uml", []):
+            f = d.get("file", "") if isinstance(d, dict) else ""
+            if not (isinstance(d, dict) and d.get("title") and isinstance(f, str) and f): bad.append(f"{n['id']}: a uml diagram needs a title and a file"); continue
+            path = os.path.realpath(os.path.join(folder, f))
+            if not f.endswith(".svg") or os.path.commonpath([root, path]) != root: bad.append(f"{n['id']}: uml file {f} must be an .svg inside the map folder"); continue
+            try:
+                with open(path, encoding="utf-8") as fh: text = fh.read()
+            except OSError: bad.append(f"{n['id']}: uml file {f} does not exist"); continue
+            if "<script" in text.lower(): bad.append(f"{n['id']}: uml file {f} holds a script"); continue
+            svgs[(n["id"], f)] = text
+    return svgs, bad
+
 def glossary(arch):
     """Marks up a text: the first use of a glossary term carries its definition. One pass, so a definition is never marked up."""
     esc, terms = html.escape, sorted(arch.get("glossary", []), key=lambda g: -len(g["term"]))
@@ -202,11 +219,13 @@ def glossary(arch):
     return gloss
 
 
-def page(n, arch, code, nodes, gloss):
+def page(n, arch, code, nodes, gloss, svgs=None):
     esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
+    if n.get("uml"):
+        h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
     replaced = lambda d: f"<span class='b stale'>reemplazada por {esc(next(x['title'] for x in arch['decisions'] if x['id'] == d['replaced_by']))}</span>" if d.get("status") == "replaced" else ""
     rs = sorted((r for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=lambda r: SEVERITY.index(r["severity"]))
@@ -252,6 +271,8 @@ def build(folder, accept):
     arch, lpath = load(folder), os.path.join(folder, "pieces.lock.json")
     mp, full = flowmap._load(folder), with_traces(folder, arch)
     bad = check(full, mp)
+    svgs, bad_uml = read_uml(folder, full)
+    bad += bad_uml
     if bad: raise flowmap.FlowMapError("pieces.json has problems; nothing was written:\n  " + "\n  ".join(bad))
     lock = _read_json(lpath) if os.path.exists(lpath) else {}
     code = read_code(arch, lock, accept)
@@ -261,7 +282,7 @@ def build(folder, accept):
         blank, draft = os.path.join(tmp, "piece.png"), os.path.join(tmp, "piece.html")
         _blank_png(blank)
         for n in arch["nodes"]:
-            text = page(n, arch, code, nodes, gloss)
+            text = page(n, arch, code, nodes, gloss, svgs)
             if n["id"] in existing: _write_text(os.path.join(folder, "screens-src", n["id"] + ".html"), text)
             else:
                 _write_text(draft, text)

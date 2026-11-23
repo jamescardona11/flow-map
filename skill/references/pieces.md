@@ -13,7 +13,8 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
     "facts": [{"k": "Tools", "v": "11, with a cap per turn"}],
     "code": [{"path": "src/run/gate.py", "pattern": "^CALLS_PER_RUN", "note": "the caps", "lines": 14}],
     "media": [{"kind": "screen", "ref": "r4-steps"}, {"kind": "diagram", "ref": "u1-sequence"}],
-    "tags": ["security"], "highlight": true, "opens": "Inside the gate"
+    "tags": ["security"], "highlight": true, "opens": "Inside the gate",
+    "uml": [{"title": "One call through the gate", "kind": "sequence", "file": "uml/gate-call.svg", "caption": "Who asks whom, in order."}]
   }],
   "edges": [{"from": "t5-agent", "to": "t6-gate", "label": "asks for a tool", "kind": "call", "highlight": true}],
   "walkthroughs": [{"id": "turn", "title": "One turn", "steps": [
@@ -42,6 +43,7 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | `pinned` on any item | `true`: the live updater of a session map never changes or removes it |
 | `walkthroughs[].steps[].from` | needs an arrow `from` → `piece` |
 | `nodes[].opens` | another view of the map: the inside of this piece. The view is hidden until the piece is opened |
+| `nodes[].uml` | UML diagrams of the piece, shown inline on its page under «Diagramas UML». Each is `{title, kind, file, caption?}`; `file` is an `.svg` inside the map folder with no script. Write the diagram as Mermaid and render it with `tools/render-uml.ts` of the Flow Map app (`MERMAID_JS=<mermaid.min.js> node tools/render-uml.ts <dir of .mmd> <map>/uml`). The build refuses a missing, unsafe or non-svg file |
 | `nodes[].tags` | free words; a click on one in the app shows only the pieces that carry it |
 | `traces[].file` | in the map folder: a list of `{"at": ms, "name", "data"}`, one per captured event, from real or seeded traffic (never patient data) |
 | `traces[].rules` | `match` is a regular expression on the event `name`. The first rule that matches makes a step (`piece`, `from`, `title`, `note`); an event with no rule is left out |
