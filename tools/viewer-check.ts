@@ -58,7 +58,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 
 // A map of pieces for a scenario: `flowmap.py pieces` writes the folder and builds it, as the skill does for a person.
 const piece = (id: string, view: string, extra: object = {}) => ({ id, view, type: "service", title: id, lines: ["x"], summary: `Summary of ${id}.`, ...extra });
-async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; walkthroughs?: object[]; glossary?: object[] }): Promise<string> {
+async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; walkthroughs?: object[]; glossary?: object[]; risks?: object[]; decisions?: object[] }): Promise<string> {
   const folder = join(root, "map");
   const skill = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
   const build = (args: string[]) => new Promise<void>((done, fail) => {
@@ -1978,6 +1978,54 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (!m.open) throw new Error("the reader closed when the view changed");
       if (m.sheet > m.reader + 1) throw new Error(`the sheet reaches x=${m.sheet} and the reader starts at x=${m.reader}: the reader covers it`);
       if (m.free > m.view - m.readerW) throw new Error(`the board counts ${m.free}px free with the reader open, but only ${m.view - m.readerW}px are`);
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // With the reading panel open the sheets use the room the sheet has: wide Critical cards with labelled chips, and the Glossary as a definition list
+  async sheetsFitBesideTheReader() {
+    const root = await mkdtemp(join(tmpdir(), "fe-sheets-"));
+    const folder = await buildPiecesMap(root, {
+      nodes: [piece("top", "Top", { opens: "Inside" }), piece("a", "Inside"), piece("b", "Inside")], edges: [{ from: "a", to: "b", label: "y", kind: "call" }],
+      risks: [{ id: "r", title: "Risk title", severity: "high", why: "It breaks.", evidence: "verified", nodes: ["a"] }],
+      decisions: [{ id: "d", title: "Decision title", why: "It was cheaper.", evidence: "deduced", nodes: ["a"] }],
+      glossary: [{ id: "g", term: "term", def: "A word." }, { id: "h", term: "other", def: "Another word." }] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1750, height: 1000 } });
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length >= 3));
+      await page.evaluate(() => openNav("top"));
+      await until("reader open", async () => page.evaluate(() => !document.getElementById("reader")!.hidden));
+      const problems: string[] = [];
+
+      await page.evaluate(() => setView("critical"));
+      const critical = await page.evaluate(() => {
+        const text = (sel: string) => document.querySelector(sel)?.textContent ?? null;
+        return { width: document.querySelector("#sheet .it.high")?.getBoundingClientRect().width ?? 0,
+          title: text("#sheet .it.high b"), severity: text("#sheet .it.high .chip.sev"), evidence: text("#sheet .it.high .chip.ev"), decisionEvidence: text("#sheet .it.low .chip.ev") };
+      });
+      if (critical.width < 300) problems.push(`A1: a Critical card is ${Math.round(critical.width)}px wide with the reader open, expected at least 300px`);
+      const chips = { title: "Risk title", severity: "high", evidence: "checked against the code", decisionEvidence: "deduced, not checked" };
+      for (const [key, expected] of Object.entries(chips) as [keyof typeof chips, string][]) {
+        if (critical[key] !== expected) problems.push(`A2: ${key} is ${JSON.stringify(critical[key])}, expected ${JSON.stringify(expected)} (the severity and the evidence are chips of their own, the title is only the title)`);
+      }
+
+      await page.evaluate(() => setView("glossary"));
+      const glossary = await page.evaluate(() => {
+        const dt = document.querySelector("#sheet dl dt")?.getBoundingClientRect(), dd = document.querySelector("#sheet dl dd")?.getBoundingClientRect();
+        return { cards: document.querySelectorAll("#sheet .it").length, terms: document.querySelectorAll("#sheet dl dt").length, defs: document.querySelectorAll("#sheet dl dd").length,
+          twoColumns: !!dt && !!dd && dt.right <= dd.left + 1 && Math.abs(dt.top - dd.top) < 8, sheet: document.getElementById("sheet")!.getBoundingClientRect().right, reader: document.getElementById("reader")!.getBoundingClientRect().left };
+      });
+      if (glossary.cards) problems.push(`A3: the Glossary still holds ${glossary.cards} cards (.it)`);
+      if (glossary.terms !== 2 || glossary.defs !== 2) problems.push(`A3: the Glossary has ${glossary.terms} dt and ${glossary.defs} dd in a dl, expected 2 and 2`);
+      else if (!glossary.twoColumns) problems.push("A3: the term and its definition are not side by side");
+      if (glossary.sheet > glossary.reader + 1) problems.push(`A3: the Glossary sheet reaches x=${glossary.sheet} and the reader starts at x=${glossary.reader}`);
+
+      if (problems.length) throw new Error(problems.join(" | "));
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },
