@@ -201,6 +201,17 @@ def read_uml(folder, arch):
             svgs[(n["id"], f)] = text
     return svgs, bad
 
+def read_sections(arch):
+    """The problems of the `sections` a piece carries (`sections: [{title, items: [text, ...]}]`)."""
+    bad = []
+    for n in arch["nodes"]:
+        if "sections" not in n: continue
+        ok = isinstance(n["sections"], list) and all(
+            isinstance(s, dict) and isinstance(s.get("title"), str) and s["title"]
+            and isinstance(s.get("items"), list) and all(isinstance(i, str) for i in s["items"]) for s in n["sections"])
+        if not ok: bad.append(f"{n['id']}: sections must be a list of {{title, items}} with a title and a list of texts")
+    return bad
+
 def glossary(arch):
     """Marks up a text: the first use of a glossary term carries its definition. One pass, so a definition is never marked up."""
     esc, terms = html.escape, sorted(arch.get("glossary", []), key=lambda g: -len(g["term"]))
@@ -226,6 +237,8 @@ def page(n, arch, code, nodes, gloss, svgs=None):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
     if n.get("uml"):
         h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
+    for s in n.get("sections", []):
+        h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
     replaced = lambda d: f"<span class='b stale'>reemplazada por {esc(next(x['title'] for x in arch['decisions'] if x['id'] == d['replaced_by']))}</span>" if d.get("status") == "replaced" else ""
     rs = sorted((r for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=lambda r: SEVERITY.index(r["severity"]))
@@ -272,7 +285,7 @@ def build(folder, accept):
     mp, full = flowmap._load(folder), with_traces(folder, arch)
     bad = check(full, mp)
     svgs, bad_uml = read_uml(folder, full)
-    bad += bad_uml
+    bad += bad_uml + read_sections(full)
     if bad: raise flowmap.FlowMapError("pieces.json has problems; nothing was written:\n  " + "\n  ".join(bad))
     lock = _read_json(lpath) if os.path.exists(lpath) else {}
     code = read_code(arch, lock, accept)

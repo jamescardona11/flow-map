@@ -9,6 +9,7 @@ into the map. Edit that one file and nothing else. Do not run commands.
 
 - What is being built now: `title` (at most 60 characters) and the `summary` of the node `session` ("Esta sesión"), one sentence each.
   Rewrite both whenever the goal of the session changes, so they never describe how the session began.
+- The node `session` also keeps four `sections`, in this order: asked, done, decided, open (the titles in the language of the session), each a list of at most 5 items, each item one short sentence, and `summary` stays one sentence. They are the summary of the session that a person reads on its page.
 - `nodes`: the parts of the system the session works on: an area of the code, a service, a store, an external system, a ticket or a
   pull request. Not the steps of your own method and not internals of tools that are not the subject. Keep `session` and draw the
   others from it with `edges`. Reuse a node before adding one and stay under 25. Type `note` is for a ticket, a pull request or an

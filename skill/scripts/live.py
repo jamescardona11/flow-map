@@ -423,7 +423,7 @@ def _restore_pins(source, pins):
 
 FINAL_NOTE = ("This is the final update of the session, or the person asked for one now. Besides the new text, read the whole map as a stranger "
               "would: remove what is fixed or no longer true, rename what has another name now, merge what repeats, and rewrite `title` and the "
-              "summary of the node `session` so they say what the session is doing at this moment.")
+              "summary of the node `session` so they say what the session is doing at this moment, and bring its four `sections` up to date the same way.")
 
 
 def _prompt(folder, problems="", final=False):

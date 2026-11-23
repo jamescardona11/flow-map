@@ -77,6 +77,25 @@ class PiecesTest(unittest.TestCase):
             self.assertIn(expected, str(why.exception))
             self.assertIn("api", str(why.exception))
 
+    def test_a_piece_page_shows_its_sections_in_order_above_the_connections_and_a_malformed_one_is_a_problem(self):
+        sections = [{"title": "Asked", "items": ["a1", "a2"]}, {"title": "Done", "items": ["d1"]}]
+        self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "sections": sections}, SOURCE["nodes"][1]]})
+        pieces.build(str(self.root), accept=False)
+        page = (self.root / "screens-src" / "api.html").read_text()
+        shown = ("Asked", "a1", "a2", "Done", "d1", "Conexiones")
+        body = page[page.index("<div class='c'>"):]  # the style block before it holds short strings like "a1"
+        for text in shown: self.assertIn(text, body)
+        order = [body.index(text) for text in shown]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("Asked", (self.root / "screens-src" / "db.html").read_text())
+
+        for bad in ["Asked", [{"items": ["a1"]}], [{"title": "Asked", "items": "a1"}], [{"title": "Asked", "items": [1]}]]:
+            self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "sections": bad}, SOURCE["nodes"][1]]})
+            with self.assertRaises(flowmap.FlowMapError) as why:
+                pieces.build(str(self.root), accept=False)
+            self.assertIn("api", str(why.exception))
+            self.assertIn("sections", str(why.exception))
+
     def test_refuses_a_source_that_names_a_piece_that_does_not_exist(self):
         self.write({**SOURCE, "edges": [{"from": "api", "to": "nowhere"}]})
         with self.assertRaises(flowmap.FlowMapError):

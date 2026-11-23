@@ -68,6 +68,17 @@ class LiveTest(HookCase):
 
 
 
+class PromptTest(unittest.TestCase):
+    def test_the_update_prompt_asks_for_four_sections_on_the_session_node_in_order(self):
+        prompt = live._prompt("/tmp/map")
+        rule = next((line for line in prompt.splitlines() if "sections" in line), "")
+        self.assertTrue(rule, "no line of the prompt speaks of sections")
+        positions = [rule.lower().index(word) for word in ("asked", "done", "decided", "open")]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("`session`", rule)
+        self.assertIn("one sentence", rule)
+
+
 class DrainTest(HookCase):
     def setUp(self):
         super().setUp()

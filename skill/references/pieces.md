@@ -44,6 +44,7 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | `walkthroughs[].steps[].from` | needs an arrow `from` → `piece` |
 | `nodes[].opens` | another view of the map: the inside of this piece. The view is hidden until the piece is opened |
 | `nodes[].uml` | UML diagrams of the piece, shown inline on its page under «Diagramas UML». Each is `{title, kind, file, caption?}`; `file` is an `.svg` inside the map folder with no script. Write the diagram as Mermaid and render it with `tools/render-uml.ts` of the Flow Map app (`MERMAID_JS=<mermaid.min.js> node tools/render-uml.ts <dir of .mmd> <map>/uml`). The build refuses a missing, unsafe or non-svg file |
+| `nodes[].sections` | headed lists of text on the page of the piece, above its connections, in the given order. Each is `{title, items: [text, ...]}`. A session map keeps four on the node `session`. The build refuses a section without a title or with items that are not texts |
 | `nodes[].tags` | free words; a click on one in the app shows only the pieces that carry it |
 | `traces[].file` | in the map folder: a list of `{"at": ms, "name", "data"}`, one per captured event, from real or seeded traffic (never patient data) |
 | `traces[].rules` | `match` is a regular expression on the event `name`. The first rule that matches makes a step (`piece`, `from`, `title`, `note`); an event with no rule is left out |
