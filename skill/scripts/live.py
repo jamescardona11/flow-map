@@ -287,10 +287,58 @@ def _spawn_drainer(base):
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
 
 
+TITLE_TAIL_BYTES = 1_000_000  # Claude Code repeats `ai-title` all along a transcript: its end holds the current one
+
+
+def transcript_title(transcript, name=""):
+    """What Claude Code itself calls the session: the name the person gave it (`custom-title`) and its topic (`ai-title`).
+    It costs no run, so it works when the budget of the day is spent. `name` is the last one seen: the end of a long transcript may not hold it."""
+    topic = ""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(max(0, _size(transcript) - TITLE_TAIL_BYTES))
+            for line in f.read().decode("utf-8", "ignore").splitlines():
+                if '"custom-title"' not in line and '"ai-title"' not in line: continue
+                try: entry = json.loads(line)
+                except ValueError: continue
+                if entry.get("type") == "custom-title": name = str(entry.get("customTitle") or name).strip()
+                elif entry.get("type") == "ai-title": topic = str(entry.get("aiTitle") or topic).strip()
+    except OSError: return name, ""
+    return name, topic
+
+
+def _compose(name, topic):
+    """`name · topic`, with no part twice."""
+    topic = re.sub(r"\s*⑂.*$", "", topic).strip()  # a forked session's `ai-title` carries the start of its first prompt after ⑂
+    if topic.lower() == name.lower(): topic = ""
+    return " · ".join(part for part in (name, topic) if part)
+
+
+def _refresh_title(sid, transcript):
+    """Puts the title of the session in the registry and on its map, when it changed. The topic is the one the run wrote for the map
+    (`generated`) when there is one, because it follows the work; before that, the `ai-title` of the transcript."""
+    with _locked():
+        entry = _read(registry_path(), {}).get(sid)
+    if not entry: return
+    name, topic = transcript_title(transcript, entry.get("name", ""))
+    title = _compose(name, entry.get("generated") or topic)
+    if not title or (title == entry.get("title") and name == entry.get("name")): return
+    folder = entry["folder"]
+    path = os.path.join(folder, "pieces.json")
+    source = _read(path, None)
+    if source is not None and source.get("title") != title:
+        _write_json_atomic(path, {**source, "title": title})
+        with _silent(): pieces.build(folder, accept=False)
+    mp = flowmap._load(folder)  # the builder keeps the title the map was made with
+    if mp.get("title") != title: flowmap._save(folder, {**mp, "title": title})
+    _save_entry(sid, {"title": title, "name": name})
+
+
 def notify(base, payload, final=False, spawn=_spawn_drainer):
     """Leaves a notice that the session has something new, and starts the drainer if it is not running."""
     sid = payload["session_id"]
     ensure(base, payload)  # a session that began before the hook was installed gets its map now
+    _refresh_title(sid, payload.get("transcript_path", ""))
     with _locked():
         q = _read(queue_path(sid), {})
         seq = q.get("seq", 0) + 1
@@ -472,7 +520,8 @@ def _update(sid, entry, q, runner):
             found = _size_problems(source) or _build_problems(folder)
             if not found:
                 _archive(folder, moved)  # only when the update stands: a retry would archive the same items twice
-                return {**done, "title": source.get("title", entry.get("title"))}
+                generated = source.get("title", entry.get("generated", ""))
+                return {**done, "generated": generated, "title": _compose(entry.get("name", ""), generated) or entry.get("title")}
             problems = "\n".join(found)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
         _log("drain.log", f"{sid[:8]}: update failed. {(why or problems)[:300]}")

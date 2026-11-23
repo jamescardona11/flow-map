@@ -102,6 +102,31 @@ class DrainTest(HookCase):
         runner.prompts = []
         return runner
 
+    def test_the_title_of_the_map_is_the_name_the_person_gave_the_session_and_its_topic_and_needs_no_run(self):
+        self.say({"type": "custom-title", "customTitle": "sagrado"}, {"type": "ai-title", "aiTitle": "Sagrado Corazón ER patients integration"})
+        self.notice()
+        title = "sagrado · Sagrado Corazón ER patients integration"
+        self.assertEqual(self.registry()["title"], title)
+        self.assertEqual(self.source()["title"], title)
+        self.assertEqual(json.loads((self.map / "map.json").read_text())["title"], title)
+        self.say({"type": "ai-title", "aiTitle": "Sagrado: urgencias en el censo"})  # the topic moves on, the name stays
+        self.notice()
+        self.assertEqual(self.registry()["title"], "sagrado · Sagrado: urgencias en el censo")
+        self.assertEqual(flowmap.check(self.map), [])
+
+    def test_the_topic_the_run_wrote_wins_over_the_ai_title_and_a_fork_marker_is_cut(self):
+        self.say({"type": "custom-title", "customTitle": "QUERY"}, {"type": "ai-title", "aiTitle": "QUERY ⑂ Necesito hacer un documento interactivo"})
+        self.notice()
+        self.assertEqual(self.registry()["title"], "QUERY", "the name already says it: the cut ai-title repeats it")
+        runner = self.edit(lambda source: source.update(title="Asistente de Cerebro: dinero por estancia"))
+        self.say({"role": "user", "type": "user", "message": {"content": "una pregunta"}})
+        self.notice(final=True)
+        live.drain_once(runner)
+        self.assertEqual(self.registry()["title"], "QUERY · Asistente de Cerebro: dinero por estancia")
+        self.say({"type": "ai-title", "aiTitle": "Otro tema"})
+        self.notice()
+        self.assertEqual(self.registry()["title"], "QUERY · Asistente de Cerebro: dinero por estancia")
+
     def test_a_notice_is_left_for_each_turn_and_the_drainer_starts_only_when_none_runs(self):
         self.assertEqual(len(self.notice()), 1)
         with open(self.home / "live" / "drain.lock", "a") as lock:  # a drainer is running
