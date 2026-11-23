@@ -4,6 +4,8 @@
   #reader { position:fixed; top:var(--bar-h); right:0; bottom:0; z-index:25; width:min(780px, 64vw); display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line2); box-shadow:-18px 0 48px rgba(0,0,0,.45); }
   #reader header { min-height:0; padding:10px 14px; gap:10px; flex-wrap:nowrap; border-bottom:1px solid var(--line); background:var(--panel); }
   #reader .rtype { font:600 11px system-ui; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
+  #reader .sessionUpdate { display:flex; gap:8px; align-items:center; }
+  #reader .sessionUpdate .why { color:var(--muted); font:12px system-ui; white-space:nowrap; }
   #reader .rtitle { flex:1; font:600 15px ui-monospace,"SF Mono",Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #reader iframe { flex:1; width:100%; border:0; background:var(--bg); }
   /* a step of a walkthrough moves: something travels along the lit arrow and the piece that receives it answers */
@@ -76,19 +78,34 @@
 // own panel. Everything else (a real screen, a diagram, a screen of an app map) keeps the detail drawer.
 const replay = (n, cls) => { n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); };  // plays an animation again
 const isPiecePage = id => { const s = byId[id]; return s?.meta?.kind === 'piece' && s.meta.type !== 'screen' && s.meta.type !== 'diagram' && !!s.html; };
+// The node `session` of a session map asks for its summary. The Sessions menu below owns the live state and the request: it fills `liveControl`.
+let liveControl = null;  // { sessionOf(folder), paused(), spent(), update(id), refresh() }
+function paintSessionUpdate() {
+  const slot = $('reader').querySelector('.sessionUpdate'), session = slot && liveControl?.sessionOf(DATA.folder);
+  if (!slot) return;
+  if (!session) return slot.replaceChildren();  // the registry does not know this map: nothing to update
+  const why = !session.follow ? 'This session is not followed' : liveControl.paused() ? 'Everything is paused' : liveControl.spent() ? 'The budget of the day is spent' : '';
+  const update = el('button', '', 'Update summary');
+  update.disabled = !!why; update.title = why;
+  update.onclick = () => liveControl.update(session.id);
+  slot.replaceChildren(update, ...(why ? [el('span', 'why', why)] : []));
+}
 function closeReader() { $('reader').hidden = true; $('reader').replaceChildren(); document.body.classList.remove('reading'); }
 function openReader(id) {
   if (!$('reader').hidden && $('reader').dataset.piece === id) return;  // the same piece again: its page is not loaded twice
   const s = byId[id], close = el('button', '', 'Close'), frame = Object.assign(document.createElement('iframe'), { src: s.html, title: s.title });
   close.onclick = closeReader;
   // Every piece can ask for one more image, also a piece that already has some (its card offers it only when it has none).
+  // A session map has no real captures: its node `session` offers to update the summary instead.
   const ask = el('button', '', '+ Ask for a capture or a diagram');
   ask.onclick = () => { closeReader(); askFor(s); };
+  const entry = meta.live ? (id === 'session' ? [el('span', 'sessionUpdate')] : []) : [ask];
   // A piece with an inside offers the same entry as its card on the board, so the reader is not a dead end.
   const inside = s.meta.opens ? screens.filter(x => x.flow === s.meta.opens).length : 0;
   const enter = s.meta.opens ? Object.assign(el('button', 'enter', `Open · ${inside} ${inside === 1 ? 'piece' : 'pieces'} inside`), { onclick: () => enterLevel(s) }) : null;
-  $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ...(enter ? [enter] : []), ask, close), frame);
+  $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ...(enter ? [enter] : []), ...entry, close), frame);
   $('reader').hidden = false; $('reader').dataset.piece = id; document.body.classList.add('reading');
+  paintSessionUpdate(); liveControl?.refresh();
   closeNav();
   // The map stays where the reader left it. It moves only when the panel covers the piece, and only sideways, the least that shows it.
   const n = nodeEl(id);
@@ -233,6 +250,7 @@ document.body.classList.toggle('live', !!meta.live);
   }
   const open = path => post('/__flowmap-app/open', { path }).then(r => r.ok && location.assign('/'));
   function paint() {
+    paintSessionUpdate();
     root.hidden = !state.sessions.length;
     root.classList.toggle('paused', state.paused);
     root.classList.toggle('spent', spent());
@@ -260,6 +278,7 @@ document.body.classList.toggle('live', !!meta.live);
     try { state = await (await fetch('/__flowmap-app/live')).json(); } catch (e) { return; }
     paint();
   }
+  liveControl = { sessionOf: folder => state?.sessions.find(x => x.folder === folder), paused: () => state.paused, spent, update: id => change('/__flowmap-app/live/update', { id }), refresh: load };
   root.addEventListener('toggle', () => {
     clearInterval(timer);
     if (!root.open) return;

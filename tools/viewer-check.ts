@@ -25,6 +25,7 @@ interface Locator {
 interface Route {
   abort(): Promise<void>;
   continue(): Promise<void>;
+  fulfill(response: { status?: number; contentType?: string; body: string }): Promise<void>;
   request(): { url(): string; postData(): string | null };
 }
 interface Page {
@@ -58,7 +59,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 
 // A map of pieces for a scenario: `flowmap.py pieces` writes the folder and builds it, as the skill does for a person.
 const piece = (id: string, view: string, extra: object = {}) => ({ id, view, type: "service", title: id, lines: ["x"], summary: `Summary of ${id}.`, ...extra });
-async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; walkthroughs?: object[]; glossary?: object[]; risks?: object[]; decisions?: object[] }): Promise<string> {
+async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; session?: object; walkthroughs?: object[]; glossary?: object[]; risks?: object[]; decisions?: object[] }): Promise<string> {
   const folder = join(root, "map");
   const skill = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
   const build = (args: string[]) => new Promise<void>((done, fail) => {
@@ -2056,6 +2057,89 @@ const scenarios: Record<string, () => Promise<string>> = {
       await page.evaluate(() => (Array.from(document.querySelectorAll("#crumbs .ctrail button")).find((b) => b.textContent === "Top") as HTMLElement).click());
       const top = await crumbs();
       if (JSON.stringify(top.flows) !== JSON.stringify(["Top"]) || top.buttons.length) throw new Error(`jumping to Top shows ${JSON.stringify(top)}`);
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // The reading panel of a piece on the map of a Claude session: no "Ask for a capture", and the node of the session can ask for its summary
+  async sessionMapReader() {
+    const root = await mkdtemp(join(tmpdir(), "fe-session-reader-"));
+    const plainRoot = join(root, "plain");
+    const sessionId = "aaaaaaaa-1111-2222-3333-444444444444";
+    const folder = await buildPiecesMap(root, {
+      nodes: [piece("session", "Sesión", { type: "actor", title: "Esta sesión" }), piece("other", "Sesión")], edges: [{ from: "session", to: "other", label: "x", kind: "call" }],
+      session: { id: sessionId, cwd: "/tmp/project", day: "2026-11-23" } });
+    const plainFolder = await buildPiecesMap(plainRoot, { nodes: [piece("a", "Main"), piece("b", "Main")], edges: [{ from: "a", to: "b", label: "x", kind: "call" }] });
+    const dataDir = join(root, "data");
+    // the real live files that /__flowmap-app/live reads: nothing about the state is stubbed
+    const setLive = async (control: object, spentUsd: number) => {
+      await mkdir(join(dataDir, "live"), { recursive: true });
+      await writeFile(join(dataDir, "live", "index.json"), JSON.stringify({ [sessionId]: { folder: await realpath(folder), title: "Session", created: 1, last_seen: Date.now() / 1000 } }));
+      await writeFile(join(dataDir, "live", "control.json"), JSON.stringify(control));
+      await writeFile(join(dataDir, "live", "spend.json"), JSON.stringify({ day: new Date().toLocaleDateString("sv"), usd: spentUsd }));
+    };
+    await setLive({}, 0);
+    const server = await createServer({ port: 0, dataDir });
+    const base = `http://127.0.0.1:${server.port}`;
+    const openMap = (path: string) => fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+    await fetch(base + "/");
+    await openMap(folder);
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+      const posts: unknown[] = [];
+      await page.route("**/__flowmap-app/live/update", async (route: Route) => {  // the real handler would start a drainer that spends money
+        posts.push(JSON.parse(route.request().postData() ?? "null"));
+        await route.fulfill({ contentType: "application/json", body: await (await fetch(base + "/__flowmap-app/live")).text() });
+      });
+      const load = async () => { await page.goto(base + "/"); await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length >= 2)); };
+      type Header = { ask: boolean; update: { disabled: boolean; title: string } | null; text: string };
+      const header = () => page.evaluate(() => {
+        const buttons = Array.from(document.querySelectorAll("#reader header button")) as HTMLButtonElement[];
+        const update = buttons.find((b) => b.textContent === "Update summary");
+        return { ask: buttons.some((b) => (b.textContent ?? "").startsWith("+ Ask")), update: update ? { disabled: update.disabled, title: update.title } : null, text: document.querySelector("#reader header")!.textContent ?? "" };
+      });
+      // the live state arrives after the panel opens: wait for what is expected, and report what is there when it does not come
+      const reading = async (id: string, expected: (h: Header) => boolean): Promise<Header> => {
+        await page.evaluate((x: string) => openNav(x), id);
+        await until("reader of " + id, async () => page.evaluate((x: string) => document.getElementById("reader")!.dataset.piece === x, id));
+        await until("header as expected", async () => expected(await header()), 2500).catch(() => undefined);
+        return header();
+      };
+      const problems: string[] = [];
+
+      await load();
+      const other = await reading("other", (h) => !h.ask);
+      if (other.ask) problems.push("C1: the reader of a piece of a session map offers \"+ Ask for a capture or a diagram\"");
+      const root0 = await reading("session", (h) => !h.ask && h.update !== null);
+      if (root0.ask) problems.push("C1: the reader of the node `session` offers \"+ Ask for a capture or a diagram\"");
+      if (other.update) problems.push("C2: \"Update summary\" is shown for a piece that is not the node `session`");
+      if (!root0.update) problems.push(`C2: no "Update summary" button in the reader of the node \`session\` (header: ${JSON.stringify(root0.text)})`);
+      else if (root0.update.disabled) problems.push(`C2: "Update summary" is disabled for a followed, running session: ${JSON.stringify(root0.update.title)}`);
+      else {
+        await page.evaluate(() => (Array.from(document.querySelectorAll("#reader header button")).find((b) => b.textContent === "Update summary") as HTMLElement).click());
+        await until("the update was requested", async () => posts.length > 0, 3000).catch(() => undefined);
+        if (JSON.stringify(posts) !== JSON.stringify([{ id: sessionId }])) problems.push(`C2: clicking "Update summary" sent ${JSON.stringify(posts)}, expected one request with {"id":"${sessionId}"}`);
+      }
+
+      // each reason that stops an update shows next to the disabled button and in its title
+      const causes: [string, object, number, string][] = [["not followed", { follow: { [sessionId]: false } }, 0, "not followed"], ["paused", { paused: true }, 0, "paused"], ["budget", { budget_usd: 1 }, 1, "budget"]];
+      for (const [name, control, spentUsd, keyword] of causes) {
+        await setLive(control, spentUsd);
+        await load();
+        const h = await reading("session", (x) => x.update !== null);
+        if (!h.update) problems.push(`C2 (${name}): no "Update summary" button in the reader of the node \`session\``);
+        else if (!h.update.disabled) problems.push(`C2 (${name}): "Update summary" is enabled`);
+        else if (!h.update.title.toLowerCase().includes(keyword) || !h.text.toLowerCase().includes(keyword)) problems.push(`C2 (${name}): the reason is not shown as "${keyword}" in the title (${JSON.stringify(h.update.title)}) and next to the button (${JSON.stringify(h.text)})`);
+      }
+
+      // a map that is not a session map keeps the entry, and has no summary to update
+      await openMap(plainFolder);
+      await load();
+      const plain = await reading("a", () => true);
+      if (!plain.ask) problems.push("C1: the reader of a piece of a map that is not a session map has no \"+ Ask for a capture or a diagram\"");
+      if (plain.update) problems.push("C2: \"Update summary\" is shown on a map that is not a session map");
+
+      if (problems.length) throw new Error(problems.join(" | "));
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },
