@@ -9,14 +9,28 @@ const VIEWER_PATH = join(import.meta.dirname, "viewer", "viewer.html");
 // What a map of pieces adds to the page lives in its own file, so the viewer and it change without touching each other.
 const PIECES_PATH = join(import.meta.dirname, "viewer", "pieces-reader.html");
 
+// Per screen: enough text for the viewer's "screen text" search tier without a page that grows with the trees.
+const SEARCH_TEXT_LIMIT = 4000;
+const FRAME_RUN = /\(\s*-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?){3}\s*\)/g;
+
+/** The text of each screen's captured tree, ready for the viewer's search: lowercase, no frames, one line. A screen without a tree has no entry. */
+async function readSearchText(folder: string, screens: { id: string }[]): Promise<Record<string, string>> {
+  const entries = await Promise.all(screens.map(async ({ id }) => {
+    const tree = await readFile(join(folder, "trees", `${id}.txt`), "utf8").catch(() => null);
+    if (tree === null) return null;
+    return [id, tree.replace(FRAME_RUN, " ").toLowerCase().replace(/\s+/g, " ").trim().slice(0, SEARCH_TEXT_LIMIT)] as const;
+  }));
+  return Object.fromEntries(entries.filter((entry) => entry !== null));
+}
+
 /** The viewer page with the map folder's data embedded, as the skill's `build` does; the notice page if the folder is not a usable map. */
 export async function buildMapPage(folder: string): Promise<string> {
   const checked = await readMap(folder);
   if ("problem" in checked) return buildNoticePage(checked.problem);
   const { map } = checked;
-  const [{ positions: layout }, realFolder, viewer, pieces] = await Promise.all([
-    readLayout(folder), realpath(folder), readFile(VIEWER_PATH, "utf8"), readFile(PIECES_PATH, "utf8"),
+  const [{ positions: layout }, realFolder, viewer, pieces, search] = await Promise.all([
+    readLayout(folder), realpath(folder), readFile(VIEWER_PATH, "utf8"), readFile(PIECES_PATH, "utf8"), readSearchText(folder, map.screens),
   ]);
-  const payload = JSON.stringify({ ...map, search: {}, layout, folder: realFolder }).replaceAll("</", "<\\/");
+  const payload = JSON.stringify({ ...map, search, layout, folder: realFolder }).replaceAll("</", "<\\/");
   return viewer.replace(PLACEHOLDER, () => `const DATA = ${payload};`).replace("</body>", () => `${pieces}</body>`);
 }
