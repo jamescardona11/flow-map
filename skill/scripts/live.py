@@ -512,7 +512,7 @@ FINAL_NOTE = ("This is the final update of the session, or the person asked for 
               "summary of the node `session` so they say what the session is doing at this moment, and bring its four `sections` up to date the same way.")
 
 
-CHECKPOINT_KINDS = ("missing", "untagged", "long", "stale", "duplicate", "orphan")  # what the run can fix, in the order the block takes them; `undated` the stamp fixes, `hub` is only for the lint
+CHECKPOINT_KINDS = ("missing", "untagged", "drift", "long", "stale", "duplicate", "orphan")  # what the run can fix, in the order the block takes them; `undated` the stamp fixes, `hub` is only for the lint
 CHECKPOINT_LINES = 5
 CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the new text touches, "
                      "or re-confirm it with today's date in `confirmed` when it still holds):")

@@ -31,7 +31,7 @@ class CheckpointTest(unittest.TestCase):
             ("a healthy map", source(linked, ring, [item("d1")], [item("r1")]), []),
             ("a day count of 30 is not stale and 31 is, in a node, a decision and a risk",
              source([*linked, node("n31", confirmed=old)], [*ring, edge("session", "n31")],
-                    [item("d30", confirmed="2026-05-16"), item("d31", confirmed=old)], [item("r31", confirmed=old)]),
+                    [item("d30", confirmed="2026-05-16", nodes=[]), item("d31", confirmed=old, nodes=[])], [item("r31", confirmed=old, nodes=[])]),
              ["stale:decisions:d31", "stale:nodes:n31", "stale:risks:r31"]),
             ("done, outdated and replaced items and a date in the future are never stale",
              source([*linked, node("n-done", status="done", confirmed=older)], [*ring, edge("session", "n-done")],
@@ -130,6 +130,34 @@ class CheckpointTest(unittest.TestCase):
                 found = checkpoint.findings(given, TODAY)
                 self.assertEqual(sorted(f["id"] for f in found), expected)
                 for f in found: self.assertEqual(f["kind"], "untagged")
+
+    def test_findings_reports_drift_for_an_active_decision_or_risk_whose_named_node_was_confirmed_after_it_and_only_in_a_session_map(self):
+        links = lambda *ids: [edge("session", i) for i in ids]
+        old = "2026-06-01"  # the nodes are confirmed on FRESH, 2026-06-10
+        no_session = {"title": "t", "nodes": [node("resumen"), node("n")], "edges": [edge("resumen", "n")],
+                      "decisions": [item("d", nodes=["n"], confirmed=old)], "risks": []}
+        rows = [
+            ("a decision and a risk that name a node confirmed later drift",
+             source([node("n")], links("n"), [item("d", nodes=["n"], confirmed=old)], [item("r", nodes=["n"], confirmed=old)]),
+             ["drift:decisions:d", "drift:risks:r"]),
+            ("a node confirmed on the same day or before the item is not a drift",
+             source([node("n")], links("n"), [item("d-same", nodes=["n"]), item("d-after", nodes=["n"], confirmed="2026-06-12")]), []),
+            ("a done, outdated or replaced item is not asked",
+             source([node("n")], links("n"), [item("d-done", nodes=["n"], confirmed=old, status="done"), item("d-rep", nodes=["n"], confirmed=old, status="replaced", replaced_by="d-done")],
+                    [item("r-out", nodes=["n"], confirmed=old, status="outdated")]), []),
+            ("an item with no valid confirmed date is undated, not a drift",
+             source([node("n")], links("n"), [{k: v for k, v in item("d-nodate", nodes=["n"]).items() if k != "confirmed"}], [item("r-bad", nodes=["n"], confirmed="2026-13-45")]), []),
+            ("a node that does not exist is ignored", source([node("n")], links("n"), [item("d", nodes=["gone"], confirmed=old)]), []),
+            ("an item that names two later nodes gives one finding", source([node("n"), node("m")], links("n", "m"), [item("d", nodes=["n", "m"], confirmed=old)]), ["drift:decisions:d"]),
+            ("a map with no node session is not a live session map", no_session, []),
+        ]
+        for name, given, expected in rows:
+            with self.subTest(name):
+                found = [f for f in checkpoint.findings(given, TODAY) if f["kind"] == "drift"]
+                self.assertEqual(sorted(f["id"] for f in found), expected)
+        found = checkpoint.findings(source([node("n"), node("m", confirmed="2026-06-12")], links("n", "m"), [item("d", nodes=["gone", "m", "n"], confirmed=old)]), TODAY)
+        self.assertEqual([f["why"] for f in found if f["kind"] == "drift"],
+                         ["node m changed on 2026-06-12 after this was last confirmed on 2026-06-01: is it still true? set status outdated or replaced, or confirm it with today's date"])
 
     def test_review_set_returns_up_to_five_neighbours_of_the_new_or_changed_nodes_oldest_confirmed_first_and_never_the_new_nodes(self):
         before = {"nodes": [node("chg", summary="old words", confirmed="2026-05-01"), node("redated", confirmed="2026-05-01"),

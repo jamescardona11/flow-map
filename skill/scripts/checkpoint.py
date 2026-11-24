@@ -42,7 +42,7 @@ def _finding(kind, list_name, item, why):
 
 
 def findings(source, today):
-    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen (not in a live session map: its node session is the summary), and in a live session map long and untagged items. A healthy map gives []."""
+    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen (not in a live session map: its node session is the summary), and in a live session map long and untagged items and decisions and risks that may no longer be true (drift). A healthy map gives []."""
     found = []
     for kind in LISTS:
         for item in _items(source, kind):
@@ -74,7 +74,7 @@ def findings(source, today):
 
 
 def _session_map_findings(source):
-    """The texts over TEXT_MAX and, when the map has two or more subjects, the items with none."""
+    """The texts over TEXT_MAX, the items with no subject when the map has two or more, and the drift of decisions and risks."""
     found, active = [], [(kind, item) for kind in LISTS for item in _items(source, kind) if _active(item)]
     for kind, item in active:
         texts = [(field, item[field]) for field in TEXT_FIELDS if field in item]
@@ -87,6 +87,21 @@ def _session_map_findings(source):
     loose = [(kind, item) for kind, item in active if item["id"] not in NOT_ORPHAN or kind != "nodes"]
     if len({subject(item) for _, item in loose} - {None}) >= 2:
         found += [_finding("untagged", kind, item["id"], "it has no subject tag, and the map has more than one subject") for kind, item in loose if subject(item) is None]
+    found += _drift_findings(source)
+    return found
+
+
+def _drift_findings(source):
+    """The active decisions and risks that name a node confirmed after their own `confirmed` date: the node changed since they were last confirmed."""
+    node_day = {n["id"]: _day(n.get("confirmed")) for n in _items(source, "nodes")}
+    found = []
+    for kind in ("decisions", "risks"):
+        for item in (x for x in _items(source, kind) if _active(x)):
+            confirmed = _day(item.get("confirmed"))
+            later = next((n for n in item.get("nodes") or [] if confirmed and node_day.get(n) and node_day[n] > confirmed), None)
+            if later:
+                found.append(_finding("drift", kind, item["id"], f"node {later} changed on {node_day[later].isoformat()} after this was last confirmed on {confirmed.isoformat()}: "
+                                      "is it still true? set status outdated or replaced, or confirm it with today's date"))
     return found
 
 
