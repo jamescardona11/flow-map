@@ -353,15 +353,49 @@ export async function createServer(options: {
     const checked = await readMap(folder);
     if ("problem" in checked) return refuse(400, checked.problem);
     try {
-      await removeLegacyLink(folder);
+      await setOpenMap(folder, checked.map.title);
     } catch (error) {
       if (error instanceof RequestError) return refuse(409, error.message);
       throw error;
     }
+    reply(response, 200);
+  }
+
+  /** Makes `folder`, already checked as a usable map, the open map: watches it and records it in the recents. Throws RequestError when its legacy link cannot be removed. */
+  async function setOpenMap(folder: string, title: string) {
+    await removeLegacyLink(folder);
     mapFolder = folder;
     await mapWatcher.watchFolder(folder);
-    if (!(await isScratchFolder(folder))) await recents.add({ path: folder, title: checked.map.title });
-    reply(response, 200);
+    if (!(await isScratchFolder(folder))) await recents.add({ path: folder, title });
+  }
+
+  /** True when the start page would list `folder`: a map of the catalog (which holds real paths) or the scratch map. */
+  async function isKnownMap(folder: string): Promise<boolean> {
+    if (await isScratchFolder(folder)) return true;
+    try {
+      const real = await realpath(folder);
+      return ((await catalog?.list()) ?? []).some((entry) => entry.path === real);
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
+  }
+
+  /** Opens the map named by `?map=` when it is the open map or a known, usable one; answers whether that map is now open. The open map is left alone otherwise. */
+  async function openMapNamedInQuery(requested: string): Promise<boolean> {
+    if (!isAbsolute(requested)) return false;
+    const folder = resolve(requested);
+    if (folder === mapFolder) return true;
+    if (!(await isKnownMap(folder))) return false;
+    const checked = await readMap(folder);
+    if ("problem" in checked) return false;
+    try {
+      await setOpenMap(folder, checked.map.title);
+    } catch (error) {
+      if (error instanceof RequestError) return false;
+      throw error;
+    }
+    return true;
   }
 
   /** Every map newest first, or the maps that match `?q=`: what the start page lists. */
@@ -951,11 +985,19 @@ export async function createServer(options: {
 
     if (rawPath === "/" || rawPath === "/choose") {
       if (rawPath === "/choose") await createScratchMap();
-      const notice = rawPath === "/" ? await openScratchMap() : null;
-      const page =
-        rawPath === "/" && mapFolder
-          ? await buildMapPage(mapFolder)
-          : await buildChoosePage((await catalog?.search("")) ?? [], notice ?? "", await readWorkingMap());
+      const requested = url.searchParams.get("map");
+      let notice: string | null = null;
+      if (rawPath === "/" && requested === null) {
+        notice = await openScratchMap();
+        if (mapFolder) {
+          response.writeHead(302, { Location: `/?map=${encodeURIComponent(mapFolder)}`, "Cache-Control": "no-store" });
+          return response.end();
+        }
+      }
+      const showsMap = rawPath === "/" && requested !== null && (await openMapNamedInQuery(requested));
+      const page = showsMap
+        ? await buildMapPage(mapFolder!)
+        : await buildChoosePage((await catalog?.search("")) ?? [], notice ?? "", await readWorkingMap());
       return reply(response, 200, page, "text/html; charset=utf-8");
     }
     if (mapFolder) return serveMapFile(response, rawPath);

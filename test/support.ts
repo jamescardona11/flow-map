@@ -28,7 +28,7 @@ export type BinaryReply = { status: number; body: Buffer; headers: http.Incoming
 type SendOptions = { headers?: Record<string, string>; body?: string };
 type RawReply = { status: number; body: Buffer; headers: http.IncomingHttpHeaders };
 
-function makeClient<Reply>(getPort: () => number, toReply: (raw: RawReply) => Reply) {
+function makeClient<Reply extends { status: number; headers: http.IncomingHttpHeaders }>(getPort: () => number, toReply: (raw: RawReply) => Reply) {
   // node:http instead of fetch: fetch normalises `..` segments and cannot set the Host or Origin headers
   function send(method: string, path: string, options: SendOptions = {}): Promise<Reply> {
     return new Promise((resolve, reject) => {
@@ -50,7 +50,14 @@ function makeClient<Reply>(getPort: () => number, toReply: (raw: RawReply) => Re
     });
   }
 
-  return { send, fromPage };
+  /** `GET /` the way a browser sees it: when the app answers 302, follows `Location` once and returns that answer. */
+  async function getPage(): Promise<Reply> {
+    const first = await send("GET", "/");
+    const location = first.status === 302 ? first.headers.location : undefined;
+    return location === undefined ? first : send("GET", location);
+  }
+
+  return { send, fromPage, getPage };
 }
 
 /** HTTP calls to the app on `getPort()`, answered with the body as text. */

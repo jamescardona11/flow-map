@@ -21,7 +21,7 @@ type Server = Awaited<ReturnType<typeof createServer>>;
 
 let server: Server;
 const fixtures = createFixtures();
-const { send } = binaryClient(() => server.port);
+const { send, getPage } = binaryClient(() => server.port);
 
 beforeEach(async () => {
   server = await createServer({ port: 0 });
@@ -76,7 +76,7 @@ describe("opening a map folder", () => {
     });
 
     const opened = await openFolder(folder);
-    const page = await send("GET", "/");
+    const page = await getPage();
     const image = await send("GET", "/screens/a1-home.png");
     const escapedOut = await send("GET", "/screens/../map.json");
 
@@ -160,11 +160,22 @@ describe("opening a map folder", () => {
 
     await openFolder(first);
     await openFolder(second);
-    const page = await send("GET", "/");
+    const page = await getPage();
     const image = await send("GET", "/screens/a1-home.png");
 
     expect(embeddedData(page.body.toString()).title).toBe("Second map");
     expect(image.body.equals(BLUE_PNG)).toBe(true);
+  });
+
+  it("answers GET / with 302 to /?map=<url-encoded folder of the open map> while a map is open", async () => {
+    const folder = await fixtures.makeTempDir("flow-map-a b&c-");
+    await writeFile(join(folder, "map.json"), JSON.stringify(checkoutMap()));
+    await openFolder(folder);
+
+    const reply = await send("GET", "/");
+
+    expect(reply.status).toBe(302);
+    expect(reply.headers.location).toBe(`/?map=${encodeURIComponent(folder)}`);
   });
 
   it("refuses to open a folder for a request that is not from the app's own page", async () => {
@@ -193,7 +204,7 @@ describe("opening a map folder", () => {
     const chooser = (await send("GET", "/")).body.toString();
     await openFolder(open);
     const failedWithMapOpen = await openFolder(notAMap);
-    const stillOpen = await send("GET", "/");
+    const stillOpen = await getPage();
     const image = await send("GET", "/screens/a1-home.png");
 
     for (const failed of [failedOnFreshServer, failedWithMapOpen]) {
@@ -319,10 +330,10 @@ describe("recent maps", () => {
     await openFolder(first);
 
     const chooser = await send("GET", "/choose");
-    const stillOpen = await send("GET", "/");
+    const stillOpen = await getPage();
     const image = await send("GET", "/screens/a1-home.png");
     await openFolder(second);
-    const switched = await send("GET", "/");
+    const switched = await getPage();
 
     const chooserHtml = chooser.body.toString();
     expect(chooser.status).toBe(200);
@@ -333,6 +344,53 @@ describe("recent maps", () => {
     expect(stillOpen.body.toString()).toContain('href="/choose"');
     expect(image.body.equals(RED_PNG)).toBe(true);
     expect(embeddedData(switched.body.toString()).title).toBe("Second map");
+  });
+
+  async function writeKnownMap(name: string, title: string, png: Buffer): Promise<string> {
+    const folder = join(dataDir, "maps", name);
+    await mkdir(join(folder, "screens"), { recursive: true });
+    await writeFile(join(folder, "map.json"), JSON.stringify(checkoutMap({ title })));
+    await writeFile(join(folder, "screens", "a1-home.png"), png);
+    return folder;
+  }
+
+  const mapQuery = (folder: string) => `/?map=${encodeURIComponent(folder)}`;
+
+  it("opens a known map named in ?map= like POST open: serves its page and files, and records it in recents", async () => {
+    const known = await writeKnownMap("known", "Known map", BLUE_PNG);
+    await openFolder(await buildTitledMapFolder({ title: "Other map", png: RED_PNG }));
+
+    const page = await send("GET", mapQuery(known));
+    const image = await send("GET", "/screens/a1-home.png");
+
+    expect(page.status).toBe(200);
+    expect(embeddedData(page.body.toString()).title).toBe("Known map");
+    expect(image.body.equals(BLUE_PNG)).toBe(true);
+    const recents = JSON.parse(await readFile(join(dataDir, "recents.json"), "utf8")) as { path: string }[];
+    expect(recents.map((recent) => recent.path)).toContain(known);
+  });
+
+  it("keeps the open map and shows the chooser when ?map= is a folder that is not a known map or whose map.json is broken", async () => {
+    const open = await buildTitledMapFolder({ title: "Open map", png: RED_PNG });
+    await openFolder(open);
+    const unknown = await buildTitledMapFolder({ title: "Unknown map", png: BLUE_PNG });
+    const broken = join(dataDir, "maps", "broken");
+    await mkdir(broken, { recursive: true });
+    await writeFile(join(broken, "map.json"), "{not json");
+
+    for (const [name, folder] of [["a valid map the app does not know", unknown], ["a known folder with a broken map.json", broken]] as const) {
+      const page = await send("GET", mapQuery(folder));
+
+      expect(page.status, name).toBe(200);
+      expect(page.body.toString(), name).toContain('id="choose-folder"');
+      expect(page.body.toString(), name).not.toContain("const DATA");
+    }
+
+    const root = await send("GET", "/");
+    const image = await send("GET", "/screens/a1-home.png");
+    expect(root.status).toBe(302);
+    expect(root.headers.location).toBe(mapQuery(open));
+    expect(image.body.equals(RED_PNG)).toBe(true);
   });
 });
 
@@ -377,7 +435,7 @@ describe("live reload", () => {
     await retitle(folder, "After");
 
     expect(await until(() => updates.changes() >= 1)).toBe(true);
-    const html = (await send("GET", "/")).body.toString();
+    const html = (await getPage()).body.toString();
     expect(embeddedData(html).title).toBe("After");
     expect(html).toContain("/__flowmap-app/events");
   });
@@ -423,10 +481,10 @@ describe("live reload", () => {
 
     await writeFile(join(folder, "map.json"), goodMapJson.slice(0, 40));
     expect(await until(() => updates.changes() >= 1)).toBe(true);
-    const notice = await send("GET", "/");
+    const notice = await getPage();
     await writeFile(join(folder, "map.json"), JSON.stringify({ ...JSON.parse(goodMapJson), title: "Fixed" }));
     expect(await until(() => updates.changes() >= 2)).toBe(true);
-    const fixed = await send("GET", "/");
+    const fixed = await getPage();
 
     const noticeHtml = notice.body.toString();
     expect(notice.status).toBe(200);

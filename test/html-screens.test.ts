@@ -22,7 +22,7 @@ type Server = Awaited<ReturnType<typeof createServer>>;
 
 let server: Server;
 const fixtures = createFixtures();
-const { send } = binaryClient(() => server.port);
+const { send, getPage } = binaryClient(() => server.port);
 
 beforeEach(async () => {
   server = await createServer({ port: 0 });
@@ -105,7 +105,7 @@ describe("screens that carry an html mock", () => {
     );
 
     const opened = await openFolder(folder);
-    const screens = embeddedData((await send("GET", "/")).body.toString()).screens;
+    const screens = embeddedData((await getPage()).body.toString()).screens;
 
     expect(opened.status).toBe(200);
     expect(screens[1]!.html).toBe("screens-src/a2-detail.html");

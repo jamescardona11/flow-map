@@ -14,7 +14,7 @@ type Server = Awaited<ReturnType<typeof createServer>>;
 const fixtures = createFixtures();
 let servers: Server[] = [];
 let current: Server;
-const { send } = binaryClient(() => current.port);
+const { send, getPage } = binaryClient(() => current.port);
 
 afterEach(async () => {
   await Promise.all(servers.map((server) => server.close().catch(() => undefined)));
@@ -42,7 +42,7 @@ describe("the scratch map, open from the start", () => {
     const scratch = join(dataDir, "scratch", "untitled");
     await start({ dataDir });
 
-    const first = await send("GET", "/");
+    const first = await getPage();
     const session = await send("GET", "/__flowmap-app/session");
 
     expect(first.status).toBe(200);
@@ -55,7 +55,7 @@ describe("the scratch map, open from the start", () => {
     await servers.pop()!.close();
     await start({ dataDir });
 
-    const again = embeddedData(await page("/"));
+    const again = embeddedData((await getPage()).body.toString());
     expect(again.screens.map((screen) => screen.id), "init is not run again over a map that already holds a screen").toEqual(["a1-home"]);
   });
 
@@ -73,6 +73,10 @@ describe("the scratch map, open from the start", () => {
       headers: { "X-Flowmap": "1", "Content-Type": "application/json" },
       body: JSON.stringify({ path: folder }),
     });
+    const scratchQuery = `/?map=${encodeURIComponent(scratch)}`;
+    const reloaded = await send("GET", scratchQuery);
+    expect(embeddedData(reloaded.body.toString()).title, "reloading the scratch address after another map was opened shows the scratch map").toBe("Untitled");
+    expect((await send("GET", "/")).headers.location, "the scratch map is the open map again").toBe(scratchQuery);
     const chooser = await page("/choose");
 
     const working = chooser.indexOf(`data-path="${scratch}"`);
@@ -108,7 +112,7 @@ describe("the scratch map, open from the start", () => {
       headers: { "X-Flowmap": "1", "Content-Type": "application/json" },
       body: JSON.stringify({ path: folder }),
     });
-    const html = await page("/");
+    const html = (await getPage()).body.toString();
 
     expect(opened.status).toBe(200);
     expect(embeddedData(html).title).toBe("Chosen map");
@@ -130,7 +134,7 @@ describe("the scratch map, open from the start", () => {
     });
     await servers.pop()!.close();
     await start({ dataDir });
-    expect(embeddedData(await page("/")).title, "the app starts on the scratch map after a restart").toBe("Untitled");
+    expect(embeddedData((await getPage()).body.toString()).title, "the app starts on the scratch map after a restart").toBe("Untitled");
 
     const chooser = await send("GET", "/choose");
     expect(chooser.status).toBe(200);
