@@ -698,5 +698,84 @@ class DrainTest(HookCase):
             self.assertEqual(flowmap.main(["live", str(self.base), "--update", "unknown"]), 1)
         self.assertIn("unknown", err.getvalue())
 
+    def lint(self):
+        out = io.StringIO()
+        with self.frozen_today("2026-06-15"), contextlib.redirect_stdout(out):
+            code = flowmap.main(["pieces", str(self.map), "--lint"])
+        return code, out.getvalue().splitlines()
+
+    def checkpoint_lines(self, prompt):
+        """The item lines of the Checkpoint block of a prompt, or [] when it has none."""
+        block = next((p for p in prompt.split("\n\n") if p.startswith("Checkpoint")), "")
+        return block.splitlines()[1:]
+
+    def test_the_lint_command_and_the_update_prompt_report_the_same_weak_spots_and_the_run_record_counts_how_many_still_hold(self):
+        def item(id, title=None, **more): return {"id": id, "title": title or id, "why": "w", "nodes": ["session"], "evidence": "deduced", **more}
+        old = "2026-04-01"
+        source = self.source()
+        source["nodes"][0]["confirmed"] = "2026-06-10"
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        code, lines = self.lint()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("no findings", lines[0].lower())
+        healthy = self.edit(lambda src: None)
+        self.say({"type": "user", "message": {"content": "Go on"}})
+        self.notice(final=True)
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(healthy), (1, False))
+        self.assertNotIn("Checkpoint", healthy.prompts[0], "a map with nothing to say gets no block")
+
+        source = self.source()
+        source["nodes"].append({"id": "lone", "view": "Sesión", "type": "service", "title": "lone", "summary": "s", "confirmed": "2026-06-10"})
+        source["decisions"] = [item("old1", "Use Postgres", confirmed=old), item("old2", "use postgres", confirmed=old), item("old3", confirmed=old), item("undated1")]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        code, lines = self.lint()
+        self.assertEqual(code, 0, "the lint is advice: it never fails")
+        for kind, id in [("stale", "old1"), ("stale", "old2"), ("stale", "old3"), ("duplicate", "old2"), ("orphan", "lone"), ("undated", "undated1")]:
+            self.assertTrue(any(kind in line and id in line for line in lines[:-1]), f"no line for {kind} {id}: {lines}")
+        self.assertEqual(len(lines), 7, "one line for each finding and a final count")
+        self.assertIn("6", lines[-1])
+
+        def fix(src):
+            next(d for d in src["decisions"] if d["id"] == "old1")["why"] = "Another reason"  # a changed item is confirmed today
+            src["edges"].append({"from": "session", "to": "lone", "label": "touches", "kind": "ref"})
+        runner = self.edit(fix)
+        self.say({"type": "user", "message": {"content": "Go on again"}})
+        self.notice(final=True)
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(runner), (1, False))
+        block = self.checkpoint_lines(runner.prompts[0])
+        self.assertEqual(len(block), 4, "four items: old2 is stale and a duplicate and has one line; undated is for the lint only")
+        for id in ("old1", "old2", "old3", "lone"): self.assertEqual(sum(id in line for line in block), 1, f"{id}: {block}")
+        first, second = self.runs_log()
+        self.assertNotIn("unresolved", first, "a run with no block has the old keys")
+        self.assertEqual((second["ok"], second["unresolved"]), (True, 2), "old2 and old3 are still stale; old1 and lone were fixed")
+
+    def test_an_accepted_update_leaves_the_items_to_revisit_in_the_registry_and_the_next_prompt_shows_them_first_and_at_most_five_lines(self):
+        def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
+        def item(id, nodes, confirmed): return {"id": id, "title": id, "why": "w", "nodes": nodes, "evidence": "deduced", "confirmed": confirmed}
+        source = self.source()
+        source["nodes"][0]["confirmed"] = "2026-06-10"
+        source["nodes"] += [node("api"), node("db"), node("lone")]
+        source["edges"] = [{"from": "api", "to": "db", "label": "writes", "kind": "call"}]
+        source["decisions"] = [item("old", ["api"], "2026-04-01")] + [item(f"stale{i}", ["session"], "2026-04-02") for i in range(1, 5)]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        self.say({"type": "user", "message": {"content": "Change the api"}})
+        self.notice(final=True)
+        change = self.edit(lambda src: next(n for n in src["nodes"] if n["id"] == "api").update(summary="Now it caches"))
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(change), (1, False))
+        self.assertEqual(self.registry()["review"], ["decisions/old", "nodes/db"], "what holds the changed node api, oldest first")
+
+        self.say({"type": "user", "message": {"content": "Go on"}})
+        self.notice(final=True)
+        nothing = self.edit(lambda src: None)
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(nothing), (1, False))
+        block = self.checkpoint_lines(nothing.prompts[0])
+        self.assertEqual(len(block), 5)
+        self.assertTrue("revisit" in block[0] and "decisions/old" in block[0], block)
+        self.assertTrue("revisit" in block[1] and "nodes/db" in block[1], block)
+        self.assertEqual(sum("decisions/old" in line for line in block), 1, "old is also stale, but an item has one line")
+        self.assertEqual(self.registry()["review"], [], "an accepted update that changed nothing leaves nothing to revisit")
+
+
 if __name__ == "__main__":
     unittest.main()

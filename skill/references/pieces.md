@@ -52,4 +52,6 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 
 A trace becomes one more walkthrough. Each step shows the captured message and its time since the first step, so the walkthrough is made again from a new capture and not rewritten by hand. The rules say which piece handled an event: that part is the author's reading of the code, and the capture cannot prove it.
 
+`flowmap.py pieces <folder> --lint` writes nothing and always exits 0: it lists the stale (an active item confirmed more than 30 days ago), undated, repeated (same title) and orphan (no edge) items, and a hub (one piece on 80% or more of at least 5 edges).
+
 The build writes nothing when a reference does not resolve. It records each added, removed or changed piece, arrow, card, risk, decision and term; the app shows them in the Changes view.

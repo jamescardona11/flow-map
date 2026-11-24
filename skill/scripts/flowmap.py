@@ -595,6 +595,7 @@ def _parser():
     command("hotspots", (["--overwrite"], dict(action="store_true")))
     command("annotations")
     command("pieces", (["--accept"], dict(action="store_true", help="accept the code as it is now (clears \"code changed\")")), (["--check"], dict(action="store_true", help="check pieces.json and write nothing")),
+            (["--lint"], dict(action="store_true", help="list what is weak in pieces.json (stale, undated, repeated, loose and over-connected pieces) and write nothing")),
             (["--new"], dict(metavar="TITLE", help="start a map of pieces in this folder, with a pieces.json to fill in")), (["--repo"], dict(help="with --new: the code the pieces point at")))
     command("live", (["--start"], dict(action="store_true", help="the SessionStart hook of Claude Code: reads the session as JSON on stdin, finds or starts its map in this folder, prints nothing")),
             (["--notify"], dict(action="store_true", help="the Stop hook: leaves a notice that the session has something new for its map")),
@@ -613,7 +614,7 @@ def _parser():
 
 def main(argv=None):
     args = _parser().parse_args(argv)
-    import annotations, hotspots, live, pieces  # they import flowmap: loaded here, not at the top, to avoid the cycle
+    import annotations, checkpoint, hotspots, live, pieces  # they import flowmap: loaded here, not at the top, to avoid the cycle
 
     if args.command in RETIRED_COMMANDS:
         print(f"error: the viewer now lives in the Flow Map app; open {args.root} with: flow-map open {args.root}", file=sys.stderr)
@@ -665,6 +666,10 @@ def main(argv=None):
         elif args.command == "pieces":
             if args.new:
                 pieces.scaffold(args.root, args.new, args.repo)
+                return 0
+            if args.lint:
+                found = checkpoint.findings(pieces.load(args.root), pieces._today())
+                print("\n".join([*map(checkpoint.line, found), f"{len(found)} findings"] if found else ["no findings"]))
                 return 0
             if args.check:
                 found = pieces.problems(args.root)

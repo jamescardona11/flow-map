@@ -14,6 +14,7 @@ builds the map. One run at a time, for every session.
 import contextlib, datetime, fcntl, glob, json, os, re, shutil, subprocess, sys, time
 from collections import Counter
 
+import checkpoint
 import flowmap
 import pieces
 
@@ -511,13 +512,38 @@ FINAL_NOTE = ("This is the final update of the session, or the person asked for 
               "summary of the node `session` so they say what the session is doing at this moment, and bring its four `sections` up to date the same way.")
 
 
-def _prompt(folder, problems="", final=False):
+CHECKPOINT_KINDS = ("stale", "duplicate", "orphan")  # what the run can fix; `undated` the stamp fixes, `hub` is only for the lint
+CHECKPOINT_LINES = 5
+CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the new text touches, "
+                     "or re-confirm it with today's date in `confirmed` when it still holds):")
+
+
+def _checkpoint(source, review, today):
+    """The lines of the Checkpoint block, as (text, (list, id), whether it is a finding): what the last update left to revisit, then the findings
+    the run can act on. One line for each item, at most CHECKPOINT_LINES."""
+    held = {(k, x["id"]) for k in checkpoint.LISTS for x in source.get(k, []) if isinstance(x, dict) and "id" in x}
+    entries = [(f"revisit {ref}: it is joined to a piece that changed in the last update", tuple(ref.split("/", 1)), False) for ref in review]
+    entries += [(checkpoint.line(f), (f["list"], f["item"]), True) for f in checkpoint.findings(source, today) if f["kind"] in CHECKPOINT_KINDS]
+    lines = {}
+    for text, key, is_finding in entries:
+        if key in held and key not in lines: lines[key] = (text, key, is_finding)
+    return list(lines.values())[:CHECKPOINT_LINES]
+
+
+def _unresolved(block, source, today):
+    """How many finding lines of the block still hold: their item still has a finding that the run could have fixed."""
+    open_items = {(f["list"], f["item"]) for f in checkpoint.findings(source, today) if f["kind"] in CHECKPOINT_KINDS}
+    return sum(1 for _, key, is_finding in block if is_finding and key in open_items)
+
+
+def _prompt(folder, problems="", final=False, checkpoint=()):
     def ref(name):
         with open(os.path.join(REFERENCES, name), encoding="utf-8") as f: return f.read()
     return "\n\n".join([
         f"You keep the map of a Claude Code session, in the folder {folder}. Read live-delta.md (what was said since the last update) and "
         "pieces.json, then edit pieces.json as the rules below say. Edit nothing else and run no command.",
-        ref("live-session.md"), *([FINAL_NOTE] if final else []), "The shapes of pieces.json:", ref("pieces.md"),
+        ref("live-session.md"), *([FINAL_NOTE] if final else []),
+        *(["\n".join([CHECKPOINT_HEADER, *(f"- {text}" for text in checkpoint)])] if checkpoint else []), "The shapes of pieces.json:", ref("pieces.md"),
         *([f"Your last edit of pieces.json was refused. Fix these problems:\n{problems}"] if problems else [])])
 
 
@@ -615,13 +641,14 @@ def _update(sid, entry, q, runner):
     before = _text(path)
     today = datetime.date.today()  # one date for the whole update
     pins, problems, why = _items(source), "", ""
+    block = _checkpoint(source, entry.get("review") or [], today)
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
         for attempt in range(2):  # a refused edit gets one more run that is told why
             if attempt and budget_spent(read_control()): break  # the first attempt may have spent the day's budget
-            was, started, cost, changed, accepted = _read(path, None), time.time(), 0.0, False, False
+            was, started, cost, changed, accepted, extra = _read(path, None), time.time(), 0.0, False, False, {}
             try:
-                ok, cost, why = _outcome(runner(_prompt(folder, problems, final), folder))
+                ok, cost, why = _outcome(runner(_prompt(folder, problems, final, [text for text, _, _ in block]), folder))
                 changed = _read(path, None) != was
                 _bump(sid, cost)
                 if why or not ok: break
@@ -639,13 +666,15 @@ def _update(sid, entry, q, runner):
                 found = _size_problems(source) or _build_problems(folder)
                 if not found:
                     accepted = True
+                    if block: extra["unresolved"] = _unresolved(block, source, today)
                     _archive(folder, moved)  # only when the update stands: a retry would archive the same items twice
                     generated = _without_name(entry.get("name", ""), source.get("title", entry.get("generated", "")))  # `_refresh_title` left `name · topic` there
-                    return {**done, "generated": generated, "title": _compose(entry.get("name", ""), generated) or entry.get("title")}
+                    review = [f"{kind}/{ident}" for kind, ident in checkpoint.review_set(source, baseline, today)]
+                    return {**done, "review": review, "generated": generated, "title": _compose(entry.get("name", ""), generated) or entry.get("title")}
                 problems = "\n".join(found)
             finally:  # also when the runner raises: the cost of that run is what the record is for
                 _count_run(sid)
-                _record_run(sid, final=final, delta=len(delta), cost=cost, ok=accepted, changed=changed, seconds=round(time.time() - started, 1), attempt=attempt + 1)
+                _record_run(sid, final=final, delta=len(delta), cost=cost, ok=accepted, changed=changed, seconds=round(time.time() - started, 1), attempt=attempt + 1, **extra)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
         _log("drain.log", f"{sid[:8]}: update failed. {(why or problems)[:300]}")
     except BaseException:

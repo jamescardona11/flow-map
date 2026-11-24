@@ -46,6 +46,13 @@ to the old value. A `done` or `outdated` decision or risk whose `confirmed` is m
 the same update, unless it is pinned or another decision still points to it with `replaced_by`; a node never does. The walkthrough "sesion" (a step per change) is not kept: the
 Changes view already holds that history. A subject is a tag on a node, and `cambiado` marks a node the session changed.
 
+Checkpoints (`skill/scripts/checkpoint.py`, pure functions) tell the run what to look at again, with no model and no cost. Before a run, up to 5
+lines go into the prompt as a "Checkpoint" block: first the items the previous accepted update left to revisit (`review` in the registry entry:
+the pieces joined by an edge to a node that update added or changed, and the decisions and risks that name one, oldest `confirmed` first), then the
+stale, duplicate and orphan items, one line for each item. No block when there is nothing to say. `undated` and `hub` are only for
+`flowmap.py pieces <folder> --lint`, which a person runs: the stamp dates every item, and a session map is a hub of the node `session` by design.
+An accepted update that had a block adds `unresolved` to its line of `runs.jsonl`: how many of the finding lines still hold. Nothing is forced on the run.
+
 A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (the finished
 first: replaced, done, then outdated decisions and done, then outdated risks, the oldest `confirmed` first; then low risks first; pinned items stay), so that the file the model reads and is paid for stays small. A code anchor with no pattern is
 dropped by code. If `pieces.json` is not valid JSON it is put back from `pieces.lock.json`, and an error during an update restores the file.
