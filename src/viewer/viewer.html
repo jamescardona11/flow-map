@@ -903,10 +903,14 @@ function layout() {
     lane.bands.push({ band, y: lane.top });
     lane.top += band.h; lane.w = Math.max(lane.w, band.w);
   });
-  const laneW = Math.max(...lanes.map(l => l.w));
-  lanes.forEach((lane, i) => lane.bands.forEach(({ band, y }) => {
-    Object.entries(band.local).forEach(([id, p]) => { pos[id] = { x: LEFT + i * (laneW + 120) + p.x, y: y + p.y }; });
-  }));
+  // each lane starts after the real width of the one before it, so a narrow lane leaves no hole
+  let laneX = LEFT;
+  lanes.forEach(lane => {
+    lane.bands.forEach(({ band, y }) => {
+      Object.entries(band.local).forEach(([id, p]) => { pos[id] = { x: laneX + p.x, y: y + p.y }; });
+    });
+    laneX += lane.w + 120;
+  });
   Object.entries(custom).forEach(([id, p]) => { if (pos[id]) pos[id] = { x: p.x, y: p.y }; });
   placeZones();
 }

@@ -2030,6 +2030,38 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },
+  // In a big map each lane starts after the real width of the one before it, so a narrow lane leaves no hole next to a wide one
+  async lanesStartAfterTheRealWidthOfThePreviousLane() {
+    const root = await mkdtemp(join(tmpdir(), "fe-lanes-"));
+    const inView = (view: string, count: number) => Array.from({ length: count }, (_, i) => piece(`${view.toLowerCase()}-${i}`, view));
+    // 31 pieces with no arrows, so every view is one band: Wide (6 columns of 4) takes lane 0, Narrow (1 column) lane 1, Third (2 columns) lane 2
+    const folder = await buildPiecesMap(root, { nodes: [...inView("Wide", 24), ...inView("Narrow", 2), ...inView("Third", 5)], edges: [] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length === 31));
+      const extent = await page.evaluate(() => {
+        const out: Record<string, { left: number; right: number }> = {};
+        for (const s of screens) {
+          const card = document.getElementById(NODE_PREFIX + s.id)!;
+          const box = out[s.flow] ??= { left: Infinity, right: -Infinity };
+          box.left = Math.min(box.left, card.offsetLeft); box.right = Math.max(box.right, card.offsetLeft + card.offsetWidth);
+        }
+        return out;
+      });
+      const { narrow, third } = extent;
+      if (!narrow || !third) throw new Error(`F1: expected the views narrow and third on the board, found ${Object.keys(extent).join(", ")}`);
+      // the lane gap is 120px plus the 210px that ends every column; 20px of slack
+      const hole = third.left - narrow.right;
+      if (hole > 350) throw new Error(`F1: the hole between the narrow lane (right edge x=${narrow.right}) and the next lane (left edge x=${third.left}) is ${hole}px, expected at most 350px`);
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
   // Going inside a piece keeps the thread: the path from the top, each step a way back, and what the piece is
   async insideKeepsTheThread() {
     const root = await mkdtemp(join(tmpdir(), "fe-thread-"));
