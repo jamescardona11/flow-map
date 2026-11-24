@@ -178,7 +178,7 @@ python3 scripts/flowmap.py pieces <folder> --new "<title>" --repo <path to the c
 It creates the folder and a `pieces.json` that already builds, with three example pieces. Replace them:
 
 1. **Read before you write.** The entry points, the README, any ADR, and one request followed from the edge to the store. Ask the person what they must be able to explain; that decides the depth.
-2. **Pieces: 8 to 20.** One box per thing a person would name on a whiteboard. Use the names of the code. Two views at most to start: the system, and one request step by step.
+2. **Pieces: 8 to 20.** One box per thing a person would name on a whiteboard. Use the names of the code. Two views at most to start: the system, and one request step by step. The first piece is a base one, id `resumen`, titled "Resumen", with four `sections` on its page (Qué es, Cómo funciona, Qué es delicado, Qué falta): a person who opens the map starts there. It has no arrows and no `code`, so mark what it says as `deduced` unless you checked it in this session.
 3. **Arrows with a verb** and a kind. Highlight the one path the map is about.
 4. **One walkthrough** of the main request, one step per arrow, each note one or two sentences.
 5. **Critical points: 3 to 6.** Where data leaves, what fails open, what nobody watches, what is lost on a crash. Then the decisions behind them, with their cost.
