@@ -359,10 +359,12 @@ def _refresh_title(sid, transcript):
     if not entry: return
     name, topic = transcript_title(transcript, entry.get("name", ""))
     title = _compose(name, entry.get("generated") or topic)
-    if not title or (title == entry.get("title") and name == entry.get("name")): return
+    if not title: return
     folder = entry["folder"]
     path = os.path.join(folder, "pieces.json")
     source = _read(path, None)
+    in_registry = title == entry.get("title") and name == entry.get("name")
+    if in_registry and (source is None or source.get("title") == title) and flowmap._load(folder).get("title") == title: return  # the three copies agree
     if source is not None and source.get("title") != title:
         _write_json_atomic(path, {**source, "title": title})
         with _silent(): pieces.build(folder, accept=False)
@@ -656,9 +658,9 @@ def drain_once(runner=run_claude, now=None):
 
 def request_update(base, sid, spawn=_spawn_drainer):
     """The person asked, in the app, for the map of this session to be updated now."""
-    q = _read(queue_path(sid), {})
-    if not q: raise ValueError(f"no session {sid} is known")
-    with _locked():
+    with _locked():  # the read and the write are one hold: a notice that arrives meanwhile keeps its increment
+        q = _read(queue_path(sid), {})
+        if not q: raise ValueError(f"no session {sid} is known")
         seq = q.get("seq", 0) + 1
         q.update(seq=seq, last=time.time(), final=True, final_seq=seq)
         _write_json_atomic(queue_path(sid), q)

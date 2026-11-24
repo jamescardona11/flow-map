@@ -174,6 +174,23 @@ class DrainTest(HookCase):
         self.assertEqual(self.source()["title"], title)
         self.assertEqual(json.loads((self.map / "map.json").read_text())["title"], title)
 
+    def test_a_notice_repairs_the_title_in_all_three_files_when_only_one_or_two_of_them_differ(self):
+        self.say({"type": "custom-title", "customTitle": "fflags"}, {"type": "ai-title", "aiTitle": "Resolver de flags"})
+        self.notice()
+        title = "fflags · Resolver de flags"
+        self.assertEqual(self.registry()["title"], title)  # the registry is right in every case below
+        for name, in_pieces, in_map in (
+            ("the map.json title is stale and has no name", title, "Old topic"),
+            ("pieces.json holds only the topic", "Resolver de flags", title),
+            ("registry right, pieces.json and map.json stale", "Old topic", "Older topic"),
+        ):
+            with self.subTest(name):
+                (self.map / "pieces.json").write_text(json.dumps({**self.source(), "title": in_pieces}))
+                flowmap._save(self.map, {**flowmap._load(self.map), "title": in_map})
+                self.notice()
+                self.assertEqual(
+                    (self.registry()["title"], self.source()["title"], json.loads((self.map / "map.json").read_text())["title"]), (title, title, title))
+
     def test_a_notice_is_left_for_each_turn_and_the_drainer_starts_only_when_none_runs(self):
         self.assertEqual(len(self.notice()), 1)
         with open(self.home / "live" / "drain.lock", "a") as lock:  # a drainer is running
