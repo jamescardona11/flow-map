@@ -131,7 +131,7 @@ async function world(invocations: FakeClaudeInvocation[]) {
   await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
   const browser = await chromium.launch();
   const page = await browser.newPage();
-  return { base, page, fake, writeMap, folder, browser, async close() { await browser.close(); await fake.cleanup(); await server.close(); await rm(root, { recursive: true, force: true }); } };
+  return { base, page, fake, writeMap, folder, browser, dataDir: join(root, "data"), async close() { await browser.close(); await fake.cleanup(); await server.close(); await rm(root, { recursive: true, force: true }); } };
 }
 const until = async (what: string, fn: () => Promise<boolean>, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn().catch(() => false)) return; await new Promise((r) => setTimeout(r, 150)); } throw new Error("timed out: " + what); };
 
@@ -847,6 +847,56 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (await w.page.locator("#mapChanged").isVisible().catch(() => false)) throw new Error("banner shown instead of reloading");
       return "ok";
     } finally { await w.close(); }
+  },
+  // the dock keeps what was sent from it: the list is inside the dock panel, newest first, and survives a reload
+  async dockListsSentRequests() {
+    const w = await world([{ before: [init], hold: true, after: [result("All done")] }]);
+    const sessionDir = await mkdtemp(join("/tmp", "fm-"));
+    const listener = createSocketServer((connection) => connection.on("data", () => {}));
+    await new Promise<void>((done) => listener.listen(join(sessionDir, "live.sock"), done));
+    try {
+      await w.page.goto(w.base + "/");
+      await until("ask box", () => w.page.locator("#ask").isVisible());
+      const send = async (text: string, answer: RegExp) => {
+        await openPanel(w.page);
+        await w.page.fill("#askText", text);
+        await w.page.click("#askSend");
+        await until(`the answer to "${text}"`, async () => answer.test((await w.page.textContent("#askMsg")) ?? ""));
+      };
+      const reload = async (chip: string) => {
+        await w.page.reload();
+        await until(`chip ${chip}`, async () => ((await w.page.textContent("#askStateText")) ?? "").trim() === chip);
+      };
+
+      await send("Make it blue", /Running/);  // no session is linked: the own Claude takes it
+      await w.fake.release();
+      await until("the run is over", async () => (await w.page.textContent("#askMsg")) === "All done");
+      await writeSession(w.dataDir, w.folder, { socket: join(sessionDir, "live.sock"), token: "FAKE" });
+      await reload("Session linked");
+      await send("Move the logo", /Sent to the linked session/);
+      await new Promise<void>((done) => listener.close(() => done()));  // the session goes away while the page still shows it linked
+      await send("Add a footer", /closed/);
+
+      const rows = () => w.page.evaluate(() => [...document.querySelectorAll("#askPanel .pickRow")].map((row) => ({ text: row.textContent ?? "", hasTime: row.querySelector("time[datetime]") !== null })));
+      const check = async (when: string) => {
+        await openPanel(w.page);
+        await until(`${when}: 3 requests listed`, async () => (await rows()).length === 3, 5000);
+        const [newest, middle, oldest] = await rows();
+        const expectations: [string, { text: string; hasTime: boolean }, string[]][] = [
+          ["newest", newest, ["Add a footer", "Change the map", "Linked session", "Failed", "closed"]],
+          ["middle", middle, ["Move the logo", "Change the map", "Linked session", "Sent"]],
+          ["oldest", oldest, ["Make it blue", "Change the map", "Own Claude", "Started"]],
+        ];
+        for (const [which, row, parts] of expectations) {
+          for (const part of parts) if (!row.text.includes(part)) throw new Error(`${when}: the ${which} row lacks "${part}": "${row.text}"`);
+          if (!row.hasTime) throw new Error(`${when}: the ${which} row has no <time datetime>`);
+        }
+      };
+      await check("after sending");
+      await reload("Session gone");
+      await check("after a reload");
+      return "ok";
+    } finally { listener.close(); await rm(sessionDir, { recursive: true, force: true }); await w.close(); }
   },
   // FE3 (review 2): an open group form with a name typed is a draft
   async groupNameIsDraft() {

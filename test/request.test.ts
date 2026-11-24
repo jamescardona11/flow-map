@@ -141,3 +141,47 @@ describe("sending a request to the linked session", () => {
     expect(await fake.calls(), "no worker was started").toHaveLength(0);
   });
 });
+
+describe("keeping the requests the dock sends", () => {
+  it("records every request the dock sends in the map's folder, lists them newest first with kind, text, screen, destination, time and status, says why a failed one failed, and still lists them after the app restarts", async () => {
+    const fake = await startFakeClaude();
+    const { session, folder } = await openLinkedMap({ claudeBin: fake.bin });
+    const list = async () => {
+      const reply = await fromPage("GET", "/__flowmap-app/requests");
+      expect(reply.status).toBe(200);
+      expect(reply.body, "the list never carries the token or the session's folder").not.toContain(TOKEN);
+      expect(reply.body).not.toContain(session.dir);
+      return (JSON.parse(reply.body) as { requests: { at: string }[] }).requests;
+    };
+
+    const change = await ask({ text: "Make the header blue", screen: "a2-detail" });
+    const newScreen = await fromPage("POST", "/__flowmap-app/new-screen", { title: "Order summary", description: "Totals and a pay button", via: "worker" });
+    await linkTo(dataDir, folder, join(session.dir, "gone.sock"));
+    const capture = await fromPage("POST", "/__flowmap-app/capture", { title: "Payment done", note: "http://localhost:3000" });
+    const recapture = await fromPage("POST", "/__flowmap-app/recapture", { screen: "a2-detail", note: "after the fix" });
+
+    expect([change.status, newScreen.status, capture.status, recapture.status]).toEqual([200, 202, 409, 409]);
+    const expected = [
+      { kind: "recapture", text: expect.stringContaining("after the fix"), screen: "a2-detail", via: "session", status: "failed", error: "The linked Claude Code session is closed." },
+      { kind: "capture", text: expect.stringContaining("Payment done"), via: "session", status: "failed", error: "The linked Claude Code session is closed." },
+      { kind: "new-screen", text: expect.stringContaining("Order summary"), via: "worker", status: "delivered" },
+      { kind: "change", text: "Make the header blue", screen: "a2-detail", via: "session", status: "delivered" },
+    ];
+    const requests = await list();
+    expect(requests).toMatchObject(expected);
+    expect(requests).toHaveLength(4);
+    const times = requests.map((entry) => Date.parse(entry.at));
+    expect(times.every(Number.isFinite), "every request has a time").toBe(true);
+    expect(times, "newest first").toEqual([...times].sort((a, b) => b - a));
+    expect(await readdir(folder), "the record lives in the map's own folder").toContain("requests.json");
+
+    await server!.close();
+    server = await createServer({ port: 0, dataDir, claudeBin: fake.bin });
+    const reopened = await send("POST", "/__flowmap-app/open", {
+      headers: { "X-Flowmap": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ path: folder }),
+    });
+    expect(reopened.status).toBe(200);
+    expect(await list(), "the list is still there after a restart").toMatchObject(expected);
+  });
+});

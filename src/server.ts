@@ -28,6 +28,7 @@ import { readGroups, readLayout, removeLayout, writeGroups, writeLayout } from "
 import { type MapData, type MapScreen, readMap } from "./map-check.ts";
 import { buildNewScreenPrompt } from "./new-screen.ts";
 import { buildRecapturePrompt } from "./recapture.ts";
+import { MAX_KEPT, readRequests, recordRequest, type SentRequest } from "./requests-log.ts";
 import { buildMapPage } from "./map-page.ts";
 import { createMapWatcher } from "./map-watcher.ts";
 import { createRecents, type Recent } from "./recents.ts";
@@ -142,6 +143,11 @@ function decodePath(rawPath: string): string | null {
 }
 
 const VIA_PROBLEM = 'via must be "worker" or left out.';
+
+/** `head`, then `detail` after a colon when there is one: what a request says in the list of sent requests. */
+function describeRequest(head: string, detail: string | undefined): string {
+  return detail?.trim() ? `${head.trim()}: ${detail.trim()}` : head.trim();
+}
 
 /** `via` is either left out (the linked session) or "worker". */
 function isValidVia(via: unknown): via is "worker" | undefined {
@@ -513,36 +519,66 @@ export async function createServer(options: {
     replyJson(response, 200, await readLiveState(options.dataDir));
   }
 
-  /** Hands a prompt to the own worker (`via: "worker"`) or to the linked session, with the guard already passed and the input validated. */
+  /**
+   * Hands a prompt to the own worker (`via: "worker"`) or to the linked session, with the guard already passed and the input validated.
+   * `record` says what the person asked; it is kept in the map folder when the request starts, or fails because the session is not
+   * linked or closed. A request refused for a busy worker or for too many requests is not kept: nothing was attempted.
+   */
   async function deliver(
     response: http.ServerResponse,
     refuse: Refuse,
-    delivery: { folder: string; via: "worker" | undefined; message: string; allowedTools: string[] },
+    delivery: { folder: string; via: "worker" | undefined; message: string; allowedTools: string[]; record: Pick<SentRequest, "kind" | "text" | "screen"> },
   ) {
-    const { folder, via, message, allowedTools } = delivery;
+    const { folder, via, message, allowedTools, record } = delivery;
     const refuseTooMany = (retryAfterSeconds: number) =>
       refuse(429, "Too many requests in a row.", { "Retry-After": String(retryAfterSeconds) });
+    const keep = (sentVia: SentRequest["via"], failure?: string) =>
+      recordRequest(folder, {
+        at: new Date().toISOString(),
+        ...record,
+        via: sentVia,
+        status: failure === undefined ? "delivered" : "failed",
+        ...(failure === undefined ? {} : { error: failure }),
+      });
 
     if (via === "worker") {
       if (worker.isBusy()) return refuse(409, "A worker run is already in progress.");
       const retryAfterSeconds = takeRequestSlot();
       if (retryAfterSeconds !== null) return refuseTooMany(retryAfterSeconds);
       const runId = worker.start({ folder, prompt: message, allowedTools });
+      await keep("worker");
       return replyJson(response, 202, { runId, via: "worker" });
     }
 
     const session = await readSession(options.dataDir, folder);
-    if (!session) return refuse(409, "This map is not linked to a Claude Code session.");
+    if (!session) {
+      const problem = "This map is not linked to a Claude Code session.";
+      await keep("session", problem);
+      return refuse(409, problem);
+    }
     const retryAfterSeconds = takeRequestSlot();
     if (retryAfterSeconds !== null) return refuseTooMany(retryAfterSeconds);
 
     try {
       await sendToSession(session.socket, session.token, message);
     } catch (error) {
-      if (error instanceof SessionClosedError) return refuse(409, "The linked Claude Code session is closed.");
+      if (error instanceof SessionClosedError) {
+        const problem = "The linked Claude Code session is closed.";
+        await keep("session", problem);
+        return refuse(409, problem);
+      }
       throw error;
     }
+    await keep("session");
     replyJson(response, 200, { sent: true });
+  }
+
+  /** The requests sent from the open map, newest first, for the list in the dock. */
+  async function answerRequests(request: http.IncomingMessage, response: http.ServerResponse) {
+    const refuse = jsonRefuser(response);
+    if (!isFromAppPage(request)) return refuse(403, "request not allowed");
+    if (!mapFolder) return refuse(404, "no map is open");
+    replyJson(response, 200, { requests: await readRequests(mapFolder), limit: MAX_KEPT });
   }
 
   async function sendRequest(request: http.IncomingMessage, response: http.ServerResponse) {
@@ -589,7 +625,7 @@ export async function createServer(options: {
       throw error;
     }
     const message = await requestMessage(folder, checked.map, { screen, capture, text, attach: attach === true, imagePaths });
-    await deliver(response, refuse, { folder, via, message, allowedTools: buildAllowRules(folder) });
+    await deliver(response, refuse, { folder, via, message, allowedTools: buildAllowRules(folder), record: { kind: "change", text, screen } });
   }
 
   /** Builds the prompt that asks Claude for a new screen and delivers it like a request; the app never creates the screen itself. */
@@ -625,7 +661,8 @@ export async function createServer(options: {
 
     const design = await readDesign(folder);
     const { prompt } = buildNewScreenPrompt({ folder: realFolder, map: checked.map, captures, title, description, from, action, design });
-    await deliver(response, refuse, { folder, via, message: prompt, allowedTools: buildNewScreenAllowRules(folder) });
+    const record = { kind: "new-screen" as const, text: describeRequest(title, description), screen: from };
+    await deliver(response, refuse, { folder, via, message: prompt, allowedTools: buildNewScreenAllowRules(folder), record });
   }
 
   /** Builds the prompt that asks Claude to capture a screen again and delivers it like a request; the app never captures anything itself. */
@@ -651,7 +688,8 @@ export async function createServer(options: {
     const { screen, capture } = found;
 
     const prompt = buildRecapturePrompt({ folder: realFolder, map: checked.map, screen, capture, note });
-    await deliver(response, refuse, { folder, via, message: prompt, allowedTools: buildNewScreenAllowRules(folder) });
+    const record = { kind: "recapture" as const, text: describeRequest("Capture again", note), screen: screen.id };
+    await deliver(response, refuse, { folder, via, message: prompt, allowedTools: buildNewScreenAllowRules(folder), record });
   }
 
   /** Builds the prompt that asks Claude to capture what the app shows now as a new screen and delivers it like a request; the app never captures anything itself. */
@@ -686,7 +724,8 @@ export async function createServer(options: {
     }
 
     const prompt = buildCapturePrompt({ folder: realFolder, map: checked.map, title, from: fromScreen, action, note });
-    await deliver(response, refuse, { folder, via, message: prompt, allowedTools: buildNewScreenAllowRules(folder) });
+    const record = { kind: "capture" as const, text: describeRequest(title, note), screen: from };
+    await deliver(response, refuse, { folder, via, message: prompt, allowedTools: buildNewScreenAllowRules(folder), record });
   }
 
   /** Renders the shortest route between two screens as an MP4 in `<map folder>/exports/`; one export runs at a time. */
@@ -901,6 +940,7 @@ export async function createServer(options: {
     if (rawPath === "/__flowmap-app/changes") return answerChanges(response);
     if (rawPath === "/__flowmap-app/maps") return answerMaps(response, url);
     if (rawPath === "/__flowmap-app/session") return answerSession(response);
+    if (rawPath === "/__flowmap-app/requests") return answerRequests(request, response);
     if (rawPath === "/__flowmap-app/live") return answerLive(response);
     if (rawPath === "/__flowmap-app/linkable-sessions") return answerLinkableSessions(response);
     if (rawPath === "/__flowmap-app/session-help") return answerSessionHelp(response);

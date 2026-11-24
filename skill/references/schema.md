@@ -21,6 +21,7 @@ This folder is the contract between the skill (which writes it) and the Flow Map
 ├── DESIGN.md       written by the user from the app: design contract for new screens; optional
 ├── screens-src/<id>.html  self-contained HTML mock (`screens[].html`); copied by `add --html` / `html`. Also its working PNGs when Claude renders
 ├── exports/        written by the app: route videos
+├── requests.json   written by the app: the last 50 requests sent from its dock ({version, requests: [...]}); optional; the skill does not touch it
 └── temp/           written by the app: annotations.json + crops <id>-NN.png (draft; delete it when done)
 ```
 
