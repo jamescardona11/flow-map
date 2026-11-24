@@ -20,7 +20,15 @@ interface Locator {
   isDisabled(): Promise<boolean>;
   count(): Promise<number>;
   focus(): Promise<void>;
+  click(): Promise<void>;
   first(): Locator;
+}
+interface Frame {
+  url(): string;
+  evaluate<T>(fn: () => T): Promise<T>;
+  evaluate<A, T>(fn: (arg: A) => T, arg: A): Promise<T>;
+  click(selector: string, options?: { position?: { x: number; y: number } }): Promise<void>;
+  getByRole(role: string, options: { name: string }): Locator;
 }
 interface Route {
   abort(): Promise<void>;
@@ -46,6 +54,7 @@ interface Page {
   evaluate<A, T>(fn: (arg: A) => T, arg: A): Promise<T>;
   addInitScript(fn: () => void): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
+  frames(): Frame[];
   route(url: string, handler: (route: Route) => void | Promise<void>): Promise<void>;
   unroute(url: string): Promise<void>;
 }
@@ -2038,6 +2047,78 @@ const scenarios: Record<string, () => Promise<string>> = {
       else if (!glossary.twoColumns) problems.push("A3: the term and its definition are not side by side");
       if (glossary.sheet > glossary.reader + 1) problems.push(`A3: the Glossary sheet reaches x=${glossary.sheet} and the reader starts at x=${glossary.reader}`);
 
+      if (problems.length) throw new Error(problems.join(" | "));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // The page of a piece is shown in the iframe of the reader: a click on a UML diagram opens it big in an overlay that can be zoomed and closed
+  async umlDiagramEnlarges() {
+    const root = await mkdtemp(join(tmpdir(), "fe-uml-"));
+    const folder = await buildPiecesMap(root, { nodes: [piece("a", "Main"), piece("b", "Main")], edges: [{ from: "a", to: "b", label: "x", kind: "call" }] });
+    // the shape Mermaid writes: width 100% with a max-width in style, so the page CSS (max-width:100%) and the viewBox decide the size
+    await mkdir(join(folder, "uml"));
+    await writeFile(join(folder, "uml", "big.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="100%" style="max-width: 3000px;" viewBox="0 0 3000 2000"><rect width="3000" height="2000" fill="#345"/></svg>');
+    await writeFile(join(folder, "pieces.json"), JSON.stringify({ title: "Scenario", walkthroughs: [], cards: [], risks: [], decisions: [], glossary: [], edges: [{ from: "a", to: "b", label: "x", kind: "call" }],
+      nodes: [piece("a", "Main", { uml: [{ title: "Big flow", kind: "secuencia", file: "uml/big.svg" }] }), piece("b", "Main")] }));
+    await skillCli(["pieces", folder]);
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => typeof screens !== "undefined" && screens.length >= 2));
+      await page.evaluate(() => openNav("a"));
+      const pageOfPiece = () => page.frames().find((f) => f.url().endsWith("a.html"));
+      await until("the piece page has its diagram", async () => (await pageOfPiece()?.evaluate(() => !!document.querySelector(".uml .box svg"))) === true);
+      const frame = pageOfPiece()!;
+      const problems: string[] = [];
+      const wait = () => new Promise((r) => setTimeout(r, 200));
+      // the enlarged diagram: is the overlay visible, and how big is the diagram in it, against the window of the page
+      const shown = () => frame.evaluate(() => {
+        const dialog = document.querySelector("[role=dialog]"), r = dialog?.querySelector("svg")?.getBoundingClientRect();
+        return { open: !!dialog && getComputedStyle(dialog).visibility !== "hidden" && dialog.getClientRects().length > 0, w: r?.width ?? 0, h: r?.height ?? 0, winW: innerWidth, winH: innerHeight };
+      });
+      const open = async () => { await frame.click(".uml .box svg"); await wait(); };
+      const press = async (name: string) => { await frame.getByRole("button", { name }).click(); await wait(); };
+      const scrolls = () => frame.evaluate(() => {  // some element of the overlay is larger than its box and moves when scrolled
+        const dialog = document.querySelector("[role=dialog]")!;
+        const box = [dialog, ...dialog.querySelectorAll("*")].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1);
+        if (!box) return false;
+        box.scrollLeft = 100;
+        return box.scrollLeft > 0;
+      });
+
+      if ((await shown()).open) problems.push("1: the overlay is open before any click");
+      await open();
+      const fit = await shown();
+      if (!fit.open) problems.push("1: a click on the diagram did not open an overlay (role=dialog)");
+      else {
+        if (fit.w > fit.winW + 1 || fit.h > fit.winH + 1) problems.push(`1: the enlarged diagram is ${Math.round(fit.w)}x${Math.round(fit.h)} in a window of ${fit.winW}x${fit.winH}, expected it to fit`);
+        if (fit.w < fit.winW / 2 && fit.h < fit.winH / 2) problems.push(`1: the enlarged diagram is ${Math.round(fit.w)}x${Math.round(fit.h)} in a window of ${fit.winW}x${fit.winH}, expected it to fill the window`);
+
+        for (let i = 0; i < 4; i++) await press("Acercar");
+        const zoomedIn = await shown();
+        if (zoomedIn.w <= fit.w + 1) problems.push(`2: Acercar did not widen the diagram (${Math.round(fit.w)}px before, ${Math.round(zoomedIn.w)}px after)`);
+        if (!(await scrolls())) problems.push("2: a diagram larger than the window cannot be scrolled");
+        await press("Alejar");
+        const zoomedOut = await shown();
+        if (zoomedOut.w >= zoomedIn.w - 1) problems.push(`2: Alejar did not narrow the diagram (${Math.round(zoomedIn.w)}px before, ${Math.round(zoomedOut.w)}px after)`);
+        await press("Restablecer");
+        const reset = await shown();
+        if (Math.abs(reset.w - fit.w) > 1) problems.push(`2: Restablecer left the diagram at ${Math.round(reset.w)}px, expected the fitted ${Math.round(fit.w)}px`);
+
+        await frame.click("[role=dialog] svg"); await wait();
+        if (!(await shown()).open) problems.push("3: a click on the enlarged diagram closed the overlay");
+        await page.keyboard.press("Escape"); await wait();
+        if ((await shown()).open) problems.push("3: Escape did not close the overlay");
+        await open(); await press("Cerrar");
+        if ((await shown()).open) problems.push("3: the Cerrar button did not close the overlay");
+        await open(); await frame.click("[role=dialog]", { position: { x: 3, y: fit.winH - 3 } }); await wait();
+        if ((await shown()).open) problems.push("3: a click on the backdrop did not close the overlay");
+      }
       if (problems.length) throw new Error(problems.join(" | "));
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }

@@ -68,7 +68,11 @@ class PiecesTest(unittest.TestCase):
         self.assertIn("Diagramas UML", page)
         self.assertIn("Order flow", page)
         self.assertIn("<svg", page)
-        self.assertNotIn("Diagramas UML", (self.root / "screens-src" / "db.html").read_text())
+        self.assertIn("<script", page)  # the page's own script enlarges a diagram; the SVG itself may hold none
+        plain = (self.root / "screens-src" / "db.html").read_text()
+        self.assertNotIn("Diagramas UML", plain)
+        self.assertNotIn("<script", plain)  # a piece without diagrams carries no overlay code
+        self.assertNotIn("dialog", plain)
 
         for bad, expected in [({**uml, "file": "uml/nope.svg"}, "uml/nope.svg"), ({**uml, "file": "../outside.svg"}, "../outside.svg"), ({**uml, "file": "uml/flow.png"}, "uml/flow.png")]:
             self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "uml": [bad]}, SOURCE["nodes"][1]]})

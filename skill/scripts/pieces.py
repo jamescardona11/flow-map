@@ -26,6 +26,49 @@ code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px
 .uml{margin:0 0 20px}.uml .t{font-weight:600;margin:0 0 2px}.uml .k{font:600 11px system-ui;letter-spacing:.06em;text-transform:uppercase;color:#8cc4ee;margin-left:8px}.uml .cap{color:#8a95a3;font-size:13px;margin:0 0 6px}.uml .box{overflow:auto;background:#10161c;border:1px solid #1d242d;border-radius:8px;padding:12px}.uml svg{max-width:100%;height:auto}
 abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}"""
 
+# What a page with UML diagrams adds: a click on a diagram opens a copy of it in an overlay that fits the window, with buttons to zoom.
+# It is the page's own script (the CSP of the server allows inline ones only), so the page stays self-contained.
+ZOOM_CSS = """.uml .box{cursor:zoom-in}#zoom{position:fixed;inset:0;z-index:10;display:flex;background:rgba(5,7,9,.92)}#zoom[hidden]{display:none}
+#zoom .bar{position:absolute;top:8px;right:16px;display:flex;gap:6px}#zoom button{font:600 13px system-ui;background:#1a2028;color:#eef1f4;border:1px solid #2a3340;border-radius:6px;padding:5px 12px;cursor:pointer}
+#zoom .stage{position:absolute;inset:48px 16px 16px;overflow:auto;display:flex;background:#10161c;border-radius:8px}#zoom svg{flex:none;margin:auto}"""
+ZOOM_HTML = """<div id='zoom' role='dialog' aria-modal='true' aria-label='Diagrama ampliado' hidden><div class='bar'><button data-act='in'>Acercar</button><button data-act='out'>Alejar</button><button data-act='reset'>Restablecer</button><button data-act='close'>Cerrar</button></div><div class='stage'></div></div>
+<script>
+(function () {
+  var dialog = document.getElementById('zoom'), stage = dialog.querySelector('.stage'), source = null, level = 1;
+  // The copy is as wide as the stage lets it be (the fit) times the zoom level; its aspect is the one of the diagram on the page.
+  function size() {
+    var r = source.getBoundingClientRect(), fit = Math.min(stage.clientWidth, stage.clientHeight * r.width / r.height), svg = stage.firstChild;
+    svg.style.width = fit * level + 'px';
+    svg.style.height = fit * level * r.height / r.width + 'px';
+  }
+  function zoom(factor) { level = Math.min(8, Math.max(0.25, level * factor)); size(); }
+  function close() { dialog.hidden = true; stage.replaceChildren(); }
+  function open(svg) {
+    var holder = document.createElement('div');
+    // the copy gets its own id, and the references to it, so two elements of the page never share one
+    holder.innerHTML = svg.id ? svg.outerHTML.split(svg.id).join(svg.id + '-zoom') : svg.outerHTML;
+    var copy = holder.firstElementChild;
+    ['style', 'width', 'height'].forEach(function (a) { copy.removeAttribute(a); });
+    source = svg; level = 1;
+    stage.replaceChildren(copy);
+    dialog.hidden = false;
+    size();
+    dialog.querySelector('[data-act=close]').focus();
+  }
+  var acts = { 'in': function () { zoom(1.25); }, out: function () { zoom(0.8); }, reset: function () { level = 1; size(); }, close: close };
+  dialog.addEventListener('click', function (e) {
+    var act = e.target.dataset && e.target.dataset.act;
+    if (act) acts[act](); else if (e.target === dialog || e.target === stage) close();
+  });
+  document.addEventListener('click', function (e) {
+    var box = dialog.hidden && e.target.closest('.uml .box'), svg = box && box.querySelector('svg');
+    if (svg) open(svg);
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !dialog.hidden) close(); });
+})();
+</script>"""
+
+
 def _read_json(path):
     with open(path, encoding="utf-8") as f: return json.load(f)
 
@@ -237,6 +280,7 @@ def page(n, arch, code, nodes, gloss, svgs=None):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
     if n.get("uml"):
         h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
+        h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
     for s in n.get("sections", []):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
