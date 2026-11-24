@@ -95,11 +95,11 @@ class CheckpointTest(unittest.TestCase):
         self.assertIn("summary", found[0]["why"])
         self.assertIn("614", found[0]["why"])
 
-    def test_findings_reports_missing_when_a_map_has_nodes_besides_session_and_none_with_the_id_resumen(self):
+    def test_findings_reports_missing_only_for_a_map_with_no_node_session_that_has_nodes_and_no_resumen(self):
         bare = {"title": "t", "nodes": [node("session")], "edges": [], "decisions": [], "risks": []}
         rows = [
             ("a map with only the node session is healthy", bare, []),
-            ("a node besides session and no resumen", {**bare, "nodes": [node("session"), node("a")], "edges": [edge("session", "a")]}, ["missing:nodes:resumen"]),
+            ("a session map with a node besides session needs no resumen: the node session is the summary", {**bare, "nodes": [node("session"), node("a")], "edges": [edge("session", "a")]}, []),
             ("a map that has a resumen", source([node("a")], [edge("session", "a")]), []),
             ("a map with no node session needs a resumen too", {**bare, "nodes": [node("t1"), node("t2")], "edges": [edge("t1", "t2")]}, ["missing:nodes:resumen"]),
         ]

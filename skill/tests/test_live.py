@@ -790,7 +790,7 @@ class DrainTest(HookCase):
         self.assertEqual(sum("decisions/old" in line for line in block), 1, "old is also stale, but an item has one line")
         self.assertEqual(self.registry()["review"], [], "an accepted update that changed nothing leaves nothing to revisit")
 
-    def test_the_update_prompt_tells_the_run_about_a_missing_resumen_untagged_and_long_items_after_the_review_lines_and_in_at_most_five_lines(self):
+    def test_the_update_prompt_tells_the_run_about_untagged_and_long_items_after_the_review_lines_and_in_at_most_five_lines(self):
         def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
         link = lambda a, b: {"from": a, "to": b, "label": "touches", "kind": "ref"}
         long_ones = [node(f"long{i}", summary="x" * 201) for i in range(1, 5)]
@@ -812,10 +812,10 @@ class DrainTest(HookCase):
         nothing = self.edit(lambda src: None)
         with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(nothing), (1, False))
         block = self.checkpoint_lines(nothing.prompts[0])
-        self.assertEqual(len(block), 5, "two review lines and one line of each new kind, though there are four long items and more untagged ones")
+        self.assertEqual(len(block), 5, "two review lines and three finding lines, though there are four long items and more untagged ones; a session map is not asked for a resumen")
         self.assertTrue("revisit" in block[0] and "decisions/old" in block[0], block)
         self.assertTrue("revisit" in block[1] and "nodes/db" in block[1], block)
-        self.assertEqual([line.split()[1] for line in block[2:]], ["missing", "untagged", "long"])
+        self.assertEqual([line.split()[1] for line in block[2:]], ["untagged", "long", "long"])
         self.assertEqual(self.runs_log()[-1]["unresolved"], 3, "the three finding lines still hold")
 
 

@@ -65,14 +65,14 @@ Checkpoints (`skill/scripts/checkpoint.py`, pure functions) tell the run what to
 lines go into the prompt as a "Checkpoint" block: first the items the previous accepted update left to revisit (`review` in the registry entry:
 the pieces joined by an edge to a node that update added or changed, and the decisions and risks that name one, oldest `confirmed` first), then the
 findings, one line for each item. The findings come first of each kind, then the second of each kind, and so on, in this order of kinds: `missing`,
-`untagged`, `long`, `stale`, `duplicate`, `orphan`. So a map with many long texts still tells the run about a missing `resumen`. No block when there is nothing to say. `undated` and `hub` are only for
+`untagged`, `long`, `stale`, `duplicate`, `orphan`. So a map with many long texts still tells the run about its untagged items. No block when there is nothing to say. `undated` and `hub` are only for
 `flowmap.py pieces <folder> --lint`, which a person runs: the stamp dates every item, and a session map is a hub of the node `session` by design.
 An accepted update that had a block adds `unresolved` to its line of `runs.jsonl`: how many of the finding lines still hold. Nothing is forced on the run.
 The block is the line "Checkpoint (found by code in this map; fix each one the new text touches, or re-confirm it with today's date in `confirmed` when it still holds):"
 followed by one `- ` line for each item, at most 5 (`CHECKPOINT_LINES`). A line from `review` reads `revisit <list>/<id>: it is joined to a piece that changed in the last update`;
 a finding reads `<kind> <list>/<id>: <why>` (the kinds above). A `review` item that no longer exists is left out, and an item gets one line only.
 The three kinds that keep a live session map readable:
-`missing` (any map): it has a node besides `session` and no node with the id `resumen`; the line is `missing nodes/resumen` and its text says to add a piece
+`missing` (a map with no node `session`, so not a live session map: there the node `session` is the summary): it has a node and no node with the id `resumen`; the line is `missing nodes/resumen` and its text says to add a piece
 titled "Resumen" with four sections. `long` (a map with the node `session`): a node, decision or risk that is active and has a `summary`, `why`, `rejected`,
 `cost` or `mitigation`, or a section item, of more than 200 characters (`TEXT_MAX`, the limit of `live-session.md`); one line for each item. Item titles are not checked.
 `untagged` (a map with the node `session`): the map has two or more subjects, and an active node, decision or risk has none. The subject is the first of its `tags`

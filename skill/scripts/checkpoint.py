@@ -42,7 +42,7 @@ def _finding(kind, list_name, item, why):
 
 
 def findings(source, today):
-    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen, and in a live session map long and untagged items. A healthy map gives []."""
+    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen (not in a live session map: its node session is the summary), and in a live session map long and untagged items. A healthy map gives []."""
     found = []
     for kind in LISTS:
         for item in _items(source, kind):
@@ -66,9 +66,10 @@ def findings(source, today):
         node, count = touching.most_common(1)[0]
         if count >= HUB_SHARE * len(edges): found.append(_finding("hub", "nodes", node, f"it is on {count} of the {len(edges)} edges"))
     nodes = _items(source, "nodes")
-    if any(n["id"] != "session" for n in nodes) and not any(n["id"] == "resumen" for n in nodes):
+    session_map = any(n["id"] == "session" for n in nodes)
+    if nodes and not session_map and not any(n["id"] == "resumen" for n in nodes):  # in a session map the node session is the summary
         found.append(_finding("missing", "nodes", "resumen", MISSING_RESUMEN))
-    if any(n["id"] == "session" for n in nodes): found += _session_map_findings(source)  # the limits of live-session.md are those of a live session map
+    if session_map: found += _session_map_findings(source)  # the limits of live-session.md are those of a live session map
     return found
 
 
