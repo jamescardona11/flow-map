@@ -15,6 +15,9 @@ SEVERITY = ["high", "medium", "low"]
 # how sure a statement is: checked against the code in this session, read in the code or a document earlier, or deduced
 EVIDENCE = {"verified": "comprobado en el código", "read": "leído, sin volver a comprobar", "deduced": "deducido, sin comprobar"}
 SEV_ES = {"high": "alta", "medium": "media", "low": "baja"}
+# the life of an item of `nodes`, `decisions` and `risks`: no `status` is `active`; only a decision is `replaced`
+STATUSES = ("active", "done", "outdated")
+LIFE_MARK = {"done": "hecha", "outdated": "obsoleta"}
 CSS = """body{margin:0;font:15px/1.55 system-ui,sans-serif;background:#0b0d10;color:#eef1f4}.c{padding:26px 30px;max-width:900px}
 small{font:600 12px system-ui;letter-spacing:.08em;text-transform:uppercase;color:#8cc4ee}h1{font:600 26px ui-monospace,Menlo,monospace;margin:6px 0 6px}
 h2{font-size:13px;letter-spacing:.07em;text-transform:uppercase;margin:28px 0 8px;color:#8a95a3}p{margin:0 0 12px}.lead{font-size:17px;color:#cfd6de}
@@ -22,7 +25,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}td{padding:6px 10px 6px
 pre{font:12.5px/1.5 ui-monospace,Menlo,monospace;background:#141a21;border-radius:8px;padding:12px;overflow:auto;color:#cfe3f5;margin:6px 0 4px}
 code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px;border-radius:5px}.path{color:#8a95a3;font-size:12.5px}
 .b{display:inline-block;font:600 11px system-ui;border-radius:999px;padding:1px 9px;margin-left:8px}.stale{background:#4a3410;color:#f0c060}
-.sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.r-high{border-color:#b04a4a}.d.r-medium{border-color:#a8791f}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}
+.sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.r-high{border-color:#b04a4a}.d.r-medium{border-color:#a8791f}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}.d.done{text-decoration:line-through;color:#8a95a3}.d.outdated{opacity:.55}
 .uml{margin:0 0 20px}.uml .t{font-weight:600;margin:0 0 2px}.uml .k{font:600 11px system-ui;letter-spacing:.06em;text-transform:uppercase;color:#8cc4ee;margin-left:8px}.uml .cap{color:#8a95a3;font-size:13px;margin:0 0 6px}.uml .box{overflow:auto;background:#10161c;border:1px solid #1d242d;border-radius:8px;padding:12px}.uml svg{max-width:100%;height:auto}
 abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}"""
 
@@ -157,6 +160,23 @@ def _is_text(value):
     return isinstance(value, str) and bool(value)
 
 
+def _today():
+    return datetime.date.today()
+
+
+def _is_past_date(value):
+    """A real calendar date written YYYY-MM-DD, today or earlier."""
+    if not (isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)): return False
+    try: return datetime.date.fromisoformat(value) <= _today()
+    except ValueError: return False
+
+
+def _check_life(label, item, allowed, bad):
+    status = item.get("status", "active")
+    if not (isinstance(status, str) and status in allowed): bad.append(f"{label}: status must be one of {list(allowed)}")
+    if "confirmed" in item and not _is_past_date(item["confirmed"]): bad.append(f"{label}: confirmed must be a real date YYYY-MM-DD that is not in the future")
+
+
 def _items(owner, name, label, bad, required=False):
     """The list at `owner[name]`. A value that is not a list is a problem and counts as an empty list."""
     value = owner.get(name, None if required else [])
@@ -179,6 +199,7 @@ def check(arch, mp):
     for n in node_list:
         if not flowmap.ID_PATTERN.match(n["id"]): bad.append(f"{n['id']}: an id is lowercase letters, digits and hyphens")
         if n.get("type") not in TYPES: bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
+        _check_life(n["id"], n, STATUSES, bad)
         if not _is_text(n.get("title")): bad.append(f"{n['id']}: needs a title (text)")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
         if len(_items(n, "lines", n["id"], bad)) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
@@ -212,6 +233,7 @@ def check(arch, mp):
     for kind, items in (("decisions", decisions), ("risks", risks)):
         for d in items:
             if not _is_text(d.get("title")): bad.append(f"{kind} {d['id']}: needs a title (text)")
+            _check_life(f"{kind} {d['id']}", d, STATUSES + ("replaced",) if kind == "decisions" else STATUSES, bad)
             if d.get("evidence") not in EVIDENCE: bad.append(f"{kind} {d['id']}: evidence must be one of {sorted(EVIDENCE)}")
             if not d.get("nodes"): bad.append(f"{kind} {d['id']}: name at least one piece")
             if any("|" in t for t in _items(d, "tags", f"{kind} {d['id']}", bad)): bad.append(f"{kind} {d['id']}: a tag cannot hold the character |")
@@ -309,12 +331,14 @@ def page(n, arch, code, nodes, gloss, svgs=None):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
     replaced = lambda d: f"<span class='b stale'>reemplazada por {esc(next(x['title'] for x in arch['decisions'] if x['id'] == d['replaced_by']))}</span>" if d.get("status") == "replaced" else ""
+    life = lambda x: (f"<span class='b ev'>{LIFE_MARK[x['status']]}</span>" if x.get("status") in LIFE_MARK else "") + (f"<span class='b ev'>confirmada {esc(x['confirmed'])}</span>" if x.get("confirmed") else "")
+    life_class = lambda x: f" {x['status']}" if x.get("status") in LIFE_MARK else ""
     rs = sorted((r for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=lambda r: SEVERITY.index(r["severity"]))
     if rs:
-        h.append("<h2>Puntos críticos</h2>" + "".join(f"<div class='d r-{r['severity']}'><b>{esc(r['title'])}<span class='b sev-{r['severity']}'>gravedad {SEV_ES[r['severity']]}</span>{ev(r)}</b>{gloss(r['why'])}" + (f"<br><span>Qué lo contiene:</span> {gloss(r['mitigation'])}" if r.get("mitigation") else "") + "</div>" for r in rs))
+        h.append("<h2>Puntos críticos</h2>" + "".join(f"<div class='d r-{r['severity']}{life_class(r)}'><b>{esc(r['title'])}<span class='b sev-{r['severity']}'>gravedad {SEV_ES[r['severity']]}</span>{ev(r)}{life(r)}</b>{gloss(r['why'])}" + (f"<br><span>Qué lo contiene:</span> {gloss(r['mitigation'])}" if r.get("mitigation") else "") + "</div>" for r in rs))
     ds = [d for d in arch.get("decisions", []) if n["id"] in d["nodes"]]
     if ds:
-        h.append("<h2>Decisiones</h2>" + "".join(f"<div class='d'><b>{esc(d['title'])}{ev(d)}{replaced(d)}</b><span>Por qué:</span> {gloss(d['why'])}" + (f"<br><span>Se descartó:</span> {gloss(d['rejected'])}" if d.get("rejected") else "") + (f"<br><span>A cambio de:</span> {gloss(d['cost'])}" if d.get("cost") else "") + (f"<br><span>De dónde sale:</span> {esc(d['source'])}" if d.get("source") else "") + (f"<br><span class='warn'>El documento dice otra cosa:</span> {gloss(d['doc'])}" if d.get("doc") else "") + "</div>" for d in ds))
+        h.append("<h2>Decisiones</h2>" + "".join(f"<div class='d{life_class(d)}'><b>{esc(d['title'])}{ev(d)}{replaced(d)}{life(d)}</b><span>Por qué:</span> {gloss(d['why'])}" + (f"<br><span>Se descartó:</span> {gloss(d['rejected'])}" if d.get("rejected") else "") + (f"<br><span>A cambio de:</span> {gloss(d['cost'])}" if d.get("cost") else "") + (f"<br><span>De dónde sale:</span> {esc(d['source'])}" if d.get("source") else "") + (f"<br><span class='warn'>El documento dice otra cosa:</span> {gloss(d['doc'])}" if d.get("doc") else "") + "</div>" for d in ds))
     if code.get(n["id"]):
         h.append("<h2>Código</h2>")
         for a in code[n["id"]]:

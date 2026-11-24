@@ -205,6 +205,19 @@ class PiecesTest(unittest.TestCase):
             ({**SOURCE, "cards": [without(SOURCE["cards"][0], "q")]}, ("c1", "q")),
             ({**SOURCE, "glossary": [{"id": "g1", "def": "A thing."}]}, ("g1", "term")),
             ({**SOURCE, "decisions": [{**decision, "status": "replaced", "replaced_by": "zz"}]}, ("d1", "replaced_by")),
+            ({**SOURCE, "decisions": [{**decision, "status": "paused"}]}, ("d1", "status")),
+            ({**SOURCE, "risks": [{**SOURCE["risks"][0], "status": "paused"}]}, ("r1", "status")),
+            (node(status="paused"), ("api", "status")),
+            ({**SOURCE, "decisions": [decision], "risks": [{**SOURCE["risks"][0], "status": "replaced", "replaced_by": "d1"}]}, ("r1", "status")),  # only a decision is replaced
+            (node(status="replaced"), ("api", "status")),
+            (node(status=["done"]), ("api", "status")),
+            ({**SOURCE, "decisions": [{**decision, "confirmed": "2026-02-30"}]}, ("d1", "confirmed")),
+            ({**SOURCE, "risks": [{**SOURCE["risks"][0], "confirmed": "2026-1-5"}]}, ("r1", "confirmed")),
+            (node(confirmed="20260101"), ("api", "confirmed")),
+            (node(confirmed=20260101), ("api", "confirmed")),
+            ({**SOURCE, "decisions": [{**decision, "confirmed": "2999-12-31"}]}, ("d1", "confirmed")),
+            ({**SOURCE, "risks": [{**SOURCE["risks"][0], "confirmed": "2999-12-31"}]}, ("r1", "confirmed")),
+            (node(confirmed="2999-12-31"), ("api", "confirmed")),
         ]
         for source, named in rows:
             with self.subTest(source=source, named=named):
@@ -217,6 +230,48 @@ class PiecesTest(unittest.TestCase):
                 with self.assertRaises(flowmap.FlowMapError) as refused:
                     pieces.build(str(self.root), accept=False)
                 self.assertTrue(any(all(word in line for word in named) for line in str(refused.exception).splitlines()), str(refused.exception))
+
+        valid = {**SOURCE, "nodes": [{**SOURCE["nodes"][0], "status": "active", "confirmed": "2000-01-01"}, {**SOURCE["nodes"][1], "status": "done"}],
+                 "decisions": [{**decision, "status": "done", "confirmed": "2000-01-01"}, {**decision, "id": "d2", "status": "replaced", "replaced_by": "d3"}, {**decision, "id": "d3", "status": "outdated"}],
+                 "risks": [{**SOURCE["risks"][0], "status": "outdated", "confirmed": "2000-01-01"}]}
+        self.write(valid)
+        self.assertEqual(pieces.problems(str(self.root)), [])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flowmap.main(["pieces", str(self.root), "--check"]), 0)
+
+    def test_a_piece_page_marks_done_and_outdated_decisions_and_risks_and_shows_the_confirmed_date_and_leaves_plain_items_as_they_were(self):
+        def block(page, title):
+            start = page.rindex("<div class='d", 0, page.index(title))
+            return page[start:page.index("</div>", start)]
+        plain_decision = {"id": "dp", "title": "Queue orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced"}
+        self.write({**SOURCE, "decisions": [plain_decision]})
+        pieces.build(str(self.root), accept=False)
+        before = (self.root / "screens-src" / "db.html").read_text()
+
+        marked = [
+            {**plain_decision, "id": "dd", "title": "Finished decision", "status": "done", "confirmed": "2000-01-01"},
+            {**plain_decision, "id": "do", "title": "Dropped decision", "status": "outdated", "confirmed": "2000-02-02"},
+            {**plain_decision, "id": "dr", "title": "Replaced decision", "status": "replaced", "replaced_by": "dp", "confirmed": "2000-03-03"},
+        ]
+        risks = [SOURCE["risks"][0], {**SOURCE["risks"][0], "id": "rd", "title": "Finished risk", "status": "done", "confirmed": "2000-04-04"},
+                 {**SOURCE["risks"][0], "id": "ro", "title": "Dropped risk", "status": "outdated"}]
+        self.write({**SOURCE, "decisions": [plain_decision] + marked, "risks": risks})
+        pieces.build(str(self.root), accept=False)
+        after = (self.root / "screens-src" / "db.html").read_text()
+
+        self.assertIn("hecha", block(after, "Finished decision"))
+        self.assertIn("confirmada 2000-01-01", block(after, "Finished decision"))
+        self.assertIn("obsoleta", block(after, "Dropped decision"))
+        self.assertIn("confirmada 2000-02-02", block(after, "Dropped decision"))
+        self.assertIn("hecha", block(after, "Finished risk"))
+        self.assertIn("confirmada 2000-04-04", block(after, "Finished risk"))
+        self.assertIn("obsoleta", block(after, "Dropped risk"))
+        self.assertNotIn("confirmada", block(after, "Dropped risk"))
+        self.assertIn("reemplazada", block(after, "Replaced decision"))
+        for word in ("hecha", "obsoleta"): self.assertNotIn(word, block(after, "Replaced decision"))
+        self.assertIn("line-through", after)
+        self.assertIn("opacity", after)
+        for title in ("Queue orders", "No backup"): self.assertEqual(block(after, title), block(before, title))  # a plain item has no new markup
 
     @unittest.skipIf(resource is None, "needs the resource module to make a write fail midway")
     def test_saving_map_json_and_pieces_json_is_atomic_a_failed_write_leaves_the_old_file_and_no_temp_file(self):

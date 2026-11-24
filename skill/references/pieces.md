@@ -39,7 +39,8 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | `media[].kind` | `screen` (opens as a flow map under the piece) or `diagram` (opens inside the card); `ref` is a screen of the map |
 | `risks[].severity` | `high`, `medium`, `low` |
 | `evidence` | `verified`, `read`, `deduced` |
-| `decisions[].status` | `replaced` with `replaced_by` (another decision): the decision stays on the map, marked as replaced |
+| `status` on a node, risk or decision | `active` (the default when absent): true and open. `done`: finished; it stays visible, marked «hecha» and struck through. `outdated`: no longer true; it stays visible, marked «obsoleta» and dimmed, until it is removed. A decision also takes `replaced` with `replaced_by` (another decision): it stays on the map, marked as replaced. Any other value is refused. The page of a piece shows the marks on its risks and decisions |
+| `confirmed` on a node, risk or decision | the date `YYYY-MM-DD` on which the item was last created, changed or re-confirmed. It must be a real date and not in the future, or the build refuses it. A risk or decision that has one shows «confirmada YYYY-MM-DD» on the page. A date is the only record of age: there is no `stale` status. A stale item is an active one whose `confirmed` is old, worked out when the map is read, never stored |
 | `pinned` on any item | `true`: the live updater of a session map never changes or removes it |
 | `walkthroughs[].steps[].from` | needs an arrow `from` → `piece` |
 | `nodes[].opens` | another view of the map: the inside of this piece. The view is hidden until the piece is opened |

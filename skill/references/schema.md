@@ -88,6 +88,8 @@ Known limitation: dynamic data that is text (names, written dates) does mark `ch
 
 Errors: message on stderr and exit code 1.
 
+The `status` and `confirmed` of the items of a map of pieces (`pieces.json`) are described in [`pieces.md`](pieces.md).
+
 Open a map: `flow-map open <dir>` (or `flow-map app <dir>` for a window of its own); the command is installed by the app's `./install`. The skill never runs it on its own.
 
 ## Tests
