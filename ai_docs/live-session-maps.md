@@ -27,6 +27,7 @@ session is not read: its offset moves to the end of the transcript, so following
 Every run reports its cost; `live/spend.json` keeps the day's total and the registry keeps `spent` and `runs` for each session. At a budget the person set, the
 drainer stops for the day and writes one line in `drain.log`. One run is also limited by `--max-budget-usd 1`.
 When a local Claude login exists and no external route is enabled (`ANTHROPIC_BASE_URL`, Bedrock, Vertex, Foundry, Mantle or Anthropic AWS), the run does not get `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`: it uses the login, not a key left in the shell.
+The run passes `--no-session-persistence`, so it leaves no transcript in `~/.claude/projects` and does not fill the `claude --resume` list (the cost is read from the JSON output); with `FLOW_MAP_DEBUG` set to any non-empty value the flag is left out, so a run can be inspected afterwards.
 
 Two gates keep the drainer from paying for runs that are not worth it. A notice that is not final, with less than `MIN_DELTA_CHARS` (1000) of new
 conversation, does not start a run, and neither does one for a session that already had `MAX_RUNS_PER_DAY` (60) calls of the runner today (the

@@ -279,6 +279,19 @@ class DrainTest(HookCase):
         allowed = argv[argv.index("--allowedTools") + 1:][:2]
         self.assertEqual(allowed, [f"Read(/{self.map}/**)", f"Edit(/{self.map}/**)"])
 
+    def test_the_headless_run_is_not_saved_as_a_session_transcript_unless_flow_map_debug_is_set(self):
+        done = mock.Mock(returncode=0, stdout=json.dumps({"result": "ok", "total_cost_usd": 0.1}), stderr="")
+        with mock.patch.dict(os.environ), mock.patch("subprocess.run", return_value=done) as run:
+            os.environ.pop("FLOW_MAP_DEBUG", None)
+            live.run_claude("update the map", str(self.map))
+        self.assertIn("--no-session-persistence", run.call_args.args[0])
+
+    def test_the_headless_run_keeps_its_session_transcript_when_flow_map_debug_is_set(self):
+        done = mock.Mock(returncode=0, stdout=json.dumps({"result": "ok", "total_cost_usd": 0.1}), stderr="")
+        with mock.patch.dict(os.environ, {"FLOW_MAP_DEBUG": "1"}), mock.patch("subprocess.run", return_value=done) as run:
+            live.run_claude("update the map", str(self.map))
+        self.assertNotIn("--no-session-persistence", run.call_args.args[0])
+
     def test_the_headless_run_drops_the_anthropic_credentials_only_when_a_local_login_exists_and_no_external_route_is_enabled(self):
         keys = {"ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "CLAUDE_CODE_OAUTH_TOKEN": "o"}
         login = mock.Mock(returncode=0, stdout=json.dumps({"loggedIn": True, "authMethod": "claude.ai"}), stderr="")

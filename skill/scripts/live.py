@@ -579,8 +579,9 @@ def run_claude(prompt, folder):
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_MESSAGING_SOCKET")}
     env = claude_environment(env, has_local_login(claude, env))
     env[GUARD] = "1"  # the hooks of this run do nothing, or each run would start more runs
+    no_transcript = [] if os.environ.get("FLOW_MAP_DEBUG") else ["--no-session-persistence"]  # a saved run fills `claude --resume`; FLOW_MAP_DEBUG keeps it to be read
     done = subprocess.run([claude, "-p", prompt, "--model", "sonnet", "--output-format", "json", "--max-budget-usd", str(RUN_BUDGET_USD),
-                           "--tools", "Read,Edit", "--strict-mcp-config", "--allowedTools", f"Read({pattern})", f"Edit({pattern})"],
+                           "--tools", "Read,Edit", "--strict-mcp-config", *no_transcript, "--allowedTools", f"Read({pattern})", f"Edit({pattern})"],
                           cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=RUN_TIMEOUT)
     if done.returncode: _log("drain.log", f"claude exited {done.returncode}: {done.stderr.strip()[:300]}")
     refused = _refused(done.stdout)
