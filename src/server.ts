@@ -41,6 +41,7 @@ import { isSessionAlive, sendToSession, SessionClosedError } from "./session-sen
 import { piecesNote } from "./pieces-note.ts";
 import { mapText } from "./skill-command.ts";
 import { createWorker, DEFAULT_WORKER_TIMEOUT_MS } from "./worker.ts";
+import { withZoomBridge } from "./zoom-bridge.ts";
 
 const DEFAULT_SKILL_SCRIPT = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
 const SERVED_FOLDERS = ["screens", "screens-src", "thumbs", "history", "baselines"];
@@ -279,7 +280,7 @@ export async function createServer(options: {
         "Cache-Control": "no-store",
         ...FILE_SAFETY_HEADERS,
       });
-      response.end(body);
+      response.end(isHtml ? withZoomBridge(body) : body);
     } catch (error) {
       if (isMissing(error)) return reply(response, 404);
       throw error;

@@ -2183,6 +2183,20 @@ const scenarios: Record<string, () => Promise<string>> = {
         return box.scrollLeft > 0;
       });
 
+      // the reader panel: its iframe is the window of the piece page; the enlarged view must take the whole browser window and give the panel back
+      const readerRect = () => page.evaluate(() => {
+        const r = document.querySelector("#reader iframe")!.getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height, winW: innerWidth, winH: innerHeight };
+      });
+      const iframeOnTop = (points: number[][]) => page.evaluate((at: number[][]) => at.map(([x, y]) => document.elementFromPoint(x!, y!) === document.querySelector("#reader iframe")), points);
+      const panel = await readerRect();
+      await frame.evaluate(() => { Object.assign(window, { marker: "same page" }); });
+      const panelBack = async (how: string) => {
+        const back = await readerRect();
+        if (["x", "y", "w", "h"].some((k) => Math.abs(back[k as "x"] - panel[k as "x"]) > 1)) problems.push(`4: after ${how} the reader is ${Math.round(back.w)}x${Math.round(back.h)} at (${Math.round(back.x)},${Math.round(back.y)}), expected its panel ${Math.round(panel.w)}x${Math.round(panel.h)} at (${Math.round(panel.x)},${Math.round(panel.y)})`);
+        if (!(await frame.evaluate(() => "marker" in window))) problems.push(`4: after ${how} the piece page was loaded again, expected it as it was`);
+      };
+
       if ((await shown()).open) problems.push("1: the overlay is open before any click");
       await open();
       const fit = await shown();
@@ -2190,6 +2204,24 @@ const scenarios: Record<string, () => Promise<string>> = {
       else {
         if (fit.w > fit.winW + 1 || fit.h > fit.winH + 1) problems.push(`1: the enlarged diagram is ${Math.round(fit.w)}x${Math.round(fit.h)} in a window of ${fit.winW}x${fit.winH}, expected it to fit`);
         if (fit.w < fit.winW / 2 && fit.h < fit.winH / 2) problems.push(`1: the enlarged diagram is ${Math.round(fit.w)}x${Math.round(fit.h)} in a window of ${fit.winW}x${fit.winH}, expected it to fill the window`);
+        const cover = await readerRect();
+        if (Math.abs(cover.x) > 1 || Math.abs(cover.y) > 1 || Math.abs(cover.w - cover.winW) > 1 || Math.abs(cover.h - cover.winH) > 1) {
+          problems.push(`4: with the enlarged view open the reader is ${Math.round(cover.w)}x${Math.round(cover.h)} at (${Math.round(cover.x)},${Math.round(cover.y)}), expected the whole window ${cover.winW}x${cover.winH} at (0,0)`);
+        }
+        const points = [[cover.winW / 2, cover.winH / 2], [2, 2], [cover.winW - 2, cover.winH - 2], [50, 300]];
+        const onTop = await iframeOnTop(points);
+        if (onTop.some((hit) => !hit)) problems.push(`4: with the enlarged view open the reader is not the element on top at ${points.filter((_, i) => !onTop[i]).map(([x, y]) => `(${Math.round(x!)},${Math.round(y!)})`).join(" ")}`);
+        // everything else is inert while the view is open, so a hit test never shows a wrong paint order: compare the stacking numbers
+        const layers = await page.evaluate(() => {
+          const z = (e: Element) => parseInt(getComputedStyle(e).zIndex) || 0, reader = document.getElementById("reader")!;
+          const others = Array.from(document.body.children).filter((e) => e !== reader && getComputedStyle(e).position !== "static").map((e) => ({ name: e.id || e.tagName.toLowerCase(), z: z(e) }));
+          return { iframe: z(reader.querySelector("iframe")!), header: z(reader.querySelector("header")!), reader: z(reader), others };
+        });
+        if (layers.iframe <= layers.header) problems.push(`4: with the enlarged view open the page of the piece (z-index ${layers.iframe}) is not above the header of the reader (z-index ${layers.header}), which is drawn over it`);
+        const above = layers.others.filter((o) => o.z >= layers.reader);
+        if (above.length) problems.push(`4: with the enlarged view open the reader (z-index ${layers.reader}) is not above ${above.map((o) => `${o.name} (z-index ${o.z})`).join(", ")}`);
+        // the fit is computed once when the view opens: it must be the one of the big stage, not of the panel it grew from
+        if (fit.h < cover.winH - 64 - 2 && fit.w < cover.winW - 32 - 2) problems.push(`4: the enlarged diagram is ${Math.round(fit.w)}x${Math.round(fit.h)} in a window of ${cover.winW}x${cover.winH}, expected it fitted to the whole window`);
 
         for (let i = 0; i < 4; i++) await press("Acercar");
         const zoomedIn = await shown();
@@ -2206,8 +2238,10 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (!(await shown()).open) problems.push("3: a click on the enlarged diagram closed the overlay");
         await page.keyboard.press("Escape"); await wait();
         if ((await shown()).open) problems.push("3: Escape did not close the overlay");
+        await panelBack("Escape");
         await open(); await press("Cerrar");
         if ((await shown()).open) problems.push("3: the Cerrar button did not close the overlay");
+        await panelBack("Cerrar");
         await open(); await frame.click("[role=dialog]", { position: { x: 3, y: fit.winH - 3 } }); await wait();
         if ((await shown()).open) problems.push("3: a click on the backdrop did not close the overlay");
       }

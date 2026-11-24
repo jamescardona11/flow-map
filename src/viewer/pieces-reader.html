@@ -8,6 +8,9 @@
   #reader .sessionUpdate .why { color:var(--muted); font:12px system-ui; white-space:nowrap; }
   #reader .rtitle { flex:1; font:600 15px ui-monospace,"SF Mono",Menlo,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #reader iframe { flex:1; width:100%; border:0; background:var(--bg); }
+  /* the page of the piece shows a diagram enlarged: the iframe takes the window, above every layer of the viewer (#fullLayer is 50) */
+  #reader.zoomed { z-index:60; }
+  #reader.zoomed iframe { position:fixed; inset:0; width:100%; height:100%; z-index:21; }  /* above the header of the reader (z-index 20) */
   /* a step of a walkthrough moves: something travels along the lit arrow and the piece that receives it answers */
   #svg .packet { fill:#ffd27a; filter:drop-shadow(0 0 6px #e0a63a); pointer-events:none; }
   .node.arrive .piece, .node.flash .piece { animation:arrive .6s ease-out; }
@@ -90,9 +93,24 @@ function paintSessionUpdate() {
   update.onclick = () => liveControl.update(session.id);
   slot.replaceChildren(update, ...(why ? [el('span', 'why', why)] : []));
 }
-function closeReader() { $('reader').hidden = true; $('reader').replaceChildren(); document.body.classList.remove('reading'); }
+// The page of a piece tells (src/zoom-bridge.ts) when its enlarged diagram opens or closes. The iframe then covers the window and the rest of
+// the viewer is inert, so Tab and the keys of the map do not reach what is behind. The iframe is never moved: moving it would load the page again.
+let readerMadeInert = [];
+function setReaderZoomed(on) {
+  if (on === $('reader').classList.contains('zoomed')) return;
+  $('reader').classList.toggle('zoomed', on);
+  readerMadeInert.forEach(n => { n.inert = false; });
+  readerMadeInert = on ? [...document.body.children, $('reader').querySelector('header')].filter(n => n && n !== $('reader') && n.tagName !== 'SCRIPT') : [];
+  readerMadeInert.forEach(n => { n.inert = true; });
+}
+addEventListener('message', e => {
+  const frame = $('reader').querySelector('iframe');
+  if (frame && e.source === frame.contentWindow && typeof e.data?.flowMapZoom === 'boolean') setReaderZoomed(e.data.flowMapZoom);
+});
+function closeReader() { setReaderZoomed(false); $('reader').hidden = true; $('reader').replaceChildren(); document.body.classList.remove('reading'); }
 function openReader(id) {
   if (!$('reader').hidden && $('reader').dataset.piece === id) return;  // the same piece again: its page is not loaded twice
+  setReaderZoomed(false);
   const s = byId[id], close = el('button', '', 'Close'), frame = Object.assign(document.createElement('iframe'), { src: s.html, title: s.title });
   close.onclick = closeReader;
   // Every piece can ask for one more image, also a piece that already has some (its card offers it only when it has none).
