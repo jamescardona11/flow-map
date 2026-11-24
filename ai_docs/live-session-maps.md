@@ -67,7 +67,7 @@ broke. The limits, the archive, the start from the tail and the budget exist bec
 ## The registry
 
 `<data folder>/live/index.json` maps a `session_id` to `{folder, title, cwd, created, last_seen, transcript}`. The app reads it to list
-"Claude sessions" first on the chooser page. If it is lost, the hook finds the map again by the first 8 characters of the id, which end
+the list of maps of the chooser page (labeled as sessions). If it is lost, the hook finds the map again by the first 8 characters of the id, which end
 the name of every session folder. A resumed session keeps its `session_id` (checked in 32 transcripts of this repository that span more
 than one day), so `source: resume` needs no special case.
 

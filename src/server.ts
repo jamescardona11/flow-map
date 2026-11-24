@@ -15,9 +15,9 @@ import {
 import { imagesBlock, parseImages, saveImages } from "./attachments.ts";
 import { captureRealPath } from "./capture-path.ts";
 import { buildCapturePrompt } from "./capture-new.ts";
+import { createCatalog } from "./catalog.ts";
 import { buildChoosePage } from "./choose-page.ts";
 import { applyControl, type ControlPatch, controlProblem, readLiveState, requestUpdate } from "./live-control.ts";
-import { listLiveSessions } from "./live-sessions.ts";
 import { MAX_DESIGN_LENGTH, readDesign, writeDesign } from "./design-contract.ts";
 import { RequestError } from "./errors.ts";
 import { chooseFolderWithDialog } from "./folder-dialog.ts";
@@ -253,6 +253,8 @@ export async function createServer(options: {
   });
   const mapWatcher = createMapWatcher(options.watchDebounceMs ?? DEFAULT_WATCH_DEBOUNCE_MS);
   const recents = await createRecents(options.dataDir);
+  // Without a data dir there is nowhere to look for maps, so the list stays empty.
+  const catalog = options.dataDir ? createCatalog({ dataDir: options.dataDir, recents: () => recents.list() }) : undefined;
 
   async function serveMapFile(response: http.ServerResponse, rawPath: string) {
     const decoded = decodePath(rawPath);
@@ -353,6 +355,11 @@ export async function createServer(options: {
     await mapWatcher.watchFolder(folder);
     if (!(await isScratchFolder(folder))) await recents.add({ path: folder, title: checked.map.title });
     reply(response, 200);
+  }
+
+  /** Every map newest first, or the maps that match `?q=`: what the start page lists. */
+  async function answerMaps(response: http.ServerResponse, url: URL) {
+    replyJson(response, 200, { maps: (await catalog?.search(url.searchParams.get("q") ?? "")) ?? [] });
   }
 
   async function answerSession(response: http.ServerResponse) {
@@ -891,6 +898,7 @@ export async function createServer(options: {
     if (rawPath === "/__flowmap-app/capture-path") return answerCapturePath(response, url);
     if (rawPath === "/__flowmap-app/history") return answerVersions(response, url);
     if (rawPath === "/__flowmap-app/changes") return answerChanges(response);
+    if (rawPath === "/__flowmap-app/maps") return answerMaps(response, url);
     if (rawPath === "/__flowmap-app/session") return answerSession(response);
     if (rawPath === "/__flowmap-app/live") return answerLive(response);
     if (rawPath === "/__flowmap-app/linkable-sessions") return answerLinkableSessions(response);
@@ -906,7 +914,7 @@ export async function createServer(options: {
       const page =
         rawPath === "/" && mapFolder
           ? await buildMapPage(mapFolder)
-          : await buildChoosePage(recents.list(), notice ?? "", await readWorkingMap(), options.dataDir ? await listLiveSessions(options.dataDir) : []);
+          : await buildChoosePage((await catalog?.search("")) ?? [], notice ?? "", await readWorkingMap());
       return reply(response, 200, page, "text/html; charset=utf-8");
     }
     if (mapFolder) return serveMapFile(response, rawPath);

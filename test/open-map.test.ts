@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,7 +65,7 @@ describe("opening a map folder", () => {
     expect(page.status).toBe(200);
     expect(html).not.toContain("const DATA");
     expect(html).toContain('id="choose-folder"');
-    expect(html).toContain('id="typed-path"');
+    expect(html).toContain('id="map-search"');
   });
 
   it("after a typed path is submitted, serves the viewer with that map's data and its images", async () => {
@@ -251,9 +251,11 @@ describe("recent maps", () => {
     server = await createServer({ port: 0, dataDir });
   });
 
-  it("lists the maps opened, most recent first, each once, with title and folder path", async () => {
+  it("lists the maps opened, newest first, each once, with title and folder path", async () => {
     const first = await buildTitledMapFolder({ title: "<b>First</b> map", png: RED_PNG });
     const second = await buildTitledMapFolder({ title: "Second map", png: BLUE_PNG });
+    await utimes(join(first, "map.json"), 1000, 1000);
+    await utimes(join(second, "map.json"), 2000, 2000);
 
     await openFolder(first);
     await openFolder(second);
@@ -264,8 +266,33 @@ describe("recent maps", () => {
     expect(html).toContain("&lt;b&gt;First&lt;/b&gt; map");
     expect(html).toContain(first);
     expect(html).toContain(second);
-    // every mention of the first map comes before every mention of the second: most recent first, no duplicates
-    expect(html.lastIndexOf("First")).toBeLessThan(html.indexOf("Second map"));
+    // every mention of the second map (the newest) comes before every mention of the first: newest first, no duplicates
+    expect(html.lastIndexOf("Second map")).toBeLessThan(html.indexOf("First"));
+  });
+
+  it("answers GET /__flowmap-app/maps with every map newest first and, for a query, the hits with field and snippet, leaving out a map whose folder was deleted", async () => {
+    const mapOf = async (title: string, seconds: number) => {
+      const folder = await fixtures.buildMapFolder(checkoutMap({ title }), { real: true });
+      await utimes(join(folder, "map.json"), seconds, seconds);
+      return folder;
+    };
+    const older = await mapOf("Alpha shop", 1000);
+    const newer = await mapOf("Beta checkout", 2000);
+    const deleted = await mapOf("Gone map", 3000);
+    for (const folder of [older, newer, deleted]) await openFolder(folder);
+    await rm(deleted, { recursive: true });
+    const maps = async (query: string) => {
+      const reply = await send("GET", `/__flowmap-app/maps?q=${encodeURIComponent(query)}`);
+      expect(reply.status).toBe(200);
+      return (JSON.parse(reply.body.toString()) as { maps: unknown[] }).maps;
+    };
+
+    expect(await maps(""), "a blank query lists every map that still exists, newest first, with no field or snippet").toEqual([
+      { path: newer, title: "Beta checkout", kind: "screens" },
+      { path: older, title: "Alpha shop", kind: "screens" },
+    ]);
+    expect(await maps("checkout")).toEqual([{ path: newer, title: "Beta checkout", kind: "screens", field: "title", snippet: "Beta checkout" }]);
+    expect(await maps("zzz")).toEqual([]);
   });
 
   it("still lists the recent maps after the server is started again with the same data directory", async () => {

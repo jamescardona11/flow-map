@@ -3,7 +3,7 @@
 //         LINKED=1 ... runs the run-flow scenarios with a map linked to a dead session.
 // It starts the app against a fake `claude` (test/fake-claude.ts) and drives the page: ask without a session,
 // a worker run surviving a reload, drafts surviving map changes, approvals, lost contact, the folder chooser.
-import { mkdir, mkdtemp, readFile, realpath, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, utimes, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
@@ -607,20 +607,101 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
-  // FE5: the chooser labels its input, announces errors and reports a failing request
-  async chooserErrors() {
-    const root = await mkdtemp(join(tmpdir(), "fe-choose-"));
-    const server = await createServer({ port: 0, dataDir: root });
+  // The start page: one search box over the list of every map, instead of a box to paste a folder path.
+  // It also keeps FE5: the page labels its input, announces errors (role=alert) and reports a failing request.
+  async chooserSearch() {
+    const root = await mkdtemp(join(tmpdir(), "fe-choosesearch-"));
+    const dataDir = join(root, "data");
+    const folderOf = (name: string) => join(dataDir, "maps", name);
+    const writeMap = async (folder: string, title: string, ageSeconds: number, pieces?: object) => {
+      await mkdir(join(folder, "screens"), { recursive: true });
+      await writeFile(join(folder, "screens", "a1-home.png"), PNG);
+      await writeFile(join(folder, "map.json"), JSON.stringify({
+        version: 1, title, platform: "web", entry: "a1-home", flows: [{ id: "main", title: "Main", color: "#5aa9e6" }],
+        screens: [{ id: "a1-home", title: "a1-home", flow: "main", description: "", image: "screens/a1-home.png", width: 1, height: 1, status: "ok" }], edges: [], frontier: [] }));
+      const files = ["map.json"];
+      if (pieces) { await writeFile(join(folder, "pieces.json"), JSON.stringify({ title, ...pieces })); files.push("pieces.json"); }
+      const at = Date.now() / 1000 - ageSeconds;
+      for (const file of files) await utimes(join(folder, file), at, at);
+    };
+    const sessionFolder = join(folderOf("sessions"), "s1");
+    await writeMap(sessionFolder, "Session notes", 10);
+    await mkdir(join(dataDir, "live"), { recursive: true });
+    await writeFile(join(dataDir, "live", "index.json"), JSON.stringify({ s1: { folder: sessionFolder, title: "Session notes", created: 1, last_seen: 1 } }));
+    await writeMap(folderOf("billing"), "Billing architecture", 20, { nodes: [{ id: "gateway", title: "Gateway", summary: "Charges the invoice at close", tags: [] }] });
+    await writeMap(folderOf("orders"), "Orders flow", 30);
+    await writeMap(folderOf("shop"), "Shop flow", 40);
+
+    const server = await createServer({ port: 0, dataDir });
+    const base = `http://127.0.0.1:${server.port}`;
     const browser = await chromium.launch();
     try {
       const page = await browser.newPage();
-      await page.goto(`http://127.0.0.1:${server.port}/choose`);
-      if (!(await page.getAttribute("#typed-path", "aria-label"))) throw new Error("input has no aria-label");
-      if ((await page.getAttribute("#open-error", "role")) !== "alert") throw new Error("error has no role=alert");
+      const problems: string[] = [];
+      const rows = () => page.evaluate(() => Array.from(document.querySelectorAll("#maps [data-path]")).map((row) => ({ path: (row as HTMLElement).dataset.path ?? "", text: row.textContent ?? "" })));
+      const titles = async () => (await rows()).map(({ text }) => ["Session notes", "Billing architecture", "Orders flow", "Shop flow"].find((title) => text.includes(title)) ?? text);
+      const opened = () => page.evaluate(() => location.pathname === "/" && !document.getElementById("choose-dialog"));
+      const mapsOpen = async () => (await fetch(base + "/__flowmap-app/session")).status !== 404;
+
+      await page.goto(`${base}/choose`);
+      if ((await page.evaluate(() => document.activeElement?.id)) !== "map-search") problems.push("the search box does not have the focus when the page loads");
+      if (!(await page.getAttribute("#map-search", "aria-label"))) problems.push("the search box has no aria-label");
+      if ((await page.getAttribute("#open-error", "role")) !== "alert") problems.push("the error has no role=alert");
+      if ((await page.evaluate(() => document.querySelectorAll("input").length)) !== 1 || (await page.locator("#typed-path").count()) !== 0) problems.push("the page still has a box to paste a folder path");
+      if (!(await page.locator("#choose-dialog").isVisible())) problems.push("the Choose folder… button is missing");
+
+      const all = await rows();
+      const order = JSON.stringify(await titles());
+      if (order !== JSON.stringify(["Session notes", "Billing architecture", "Orders flow", "Shop flow"])) problems.push(`the blank list is ${order}, expected every map, newest first`);
+      const labelOf = (row: { path: string; text: string } | undefined, title: string) => (row?.text ?? "").replace(title, "").replace(row?.path ?? "", "");
+      if (!/session/i.test(labelOf(all[0], "Session notes"))) problems.push("the session map is not labeled as a session");
+      if (!/pieces/i.test(labelOf(all[1], "Billing architecture"))) problems.push("the pieces map is not labeled pieces");
+      if (!/screens/i.test(labelOf(all[3], "Shop flow"))) problems.push("the screens map is not labeled screens");
+
+      await page.fill("#map-search", "gateway");
+      await until("only the map with the gateway", async () => (await titles()).join() === "Billing architecture");
+      const hit = labelOf((await rows())[0], "Billing architecture");
+      if (!/node/i.test(hit) || !hit.includes("Gateway")) problems.push(`the match shows ${JSON.stringify(hit)}, expected the field "node" and a snippet with "Gateway"`);
+
+      // a slow answer for an old query must not replace the list of the newer one
+      await page.route("**/__flowmap-app/maps**", async (route: Route) => {
+        if (route.request().url().includes("q=slow")) await new Promise((done) => setTimeout(done, 1200));
+        await route.continue();
+      });
+      await page.fill("#map-search", "slow");
+      await new Promise((done) => setTimeout(done, 400));
+      await page.fill("#map-search", "shop");
+      await until("only the shop map", async () => (await titles()).join() === "Shop flow");
+      await new Promise((done) => setTimeout(done, 1500));
+      if ((await titles()).join() !== "Shop flow") problems.push(`a late answer for an old query changed the list to ${JSON.stringify(await titles())}`);
+      await page.unroute("**/__flowmap-app/maps**");
+
+      await page.fill("#map-search", "zzzz");
+      await until("the empty message", async () => /no maps match/i.test((await page.textContent("#maps")) ?? ""));
+      if ((await rows()).length) problems.push("rows are listed for a query that matches nothing");
+      await page.fill("#map-search", "");
+      await until("every map again", async () => (await rows()).length === 4);
+
+      await page.fill("#map-search", "shop");
+      await until("only the shop map", async () => (await titles()).join() === "Shop flow");
       await page.route("**/__flowmap-app/open", (route: Route) => route.abort());
-      await page.fill("#typed-path", "/nowhere");
-      await page.keyboard.press("Enter");
+      await page.click("#maps [data-path]");
       await until("error shown", async () => ((await page.textContent("#open-error")) ?? "").length > 0, 5000);
+      await page.unroute("**/__flowmap-app/open");
+      if (await mapsOpen()) problems.push("a map is open although the open request failed");
+
+      await page.click("#maps [data-path]");
+      await until("the map opened by a click", opened);
+      if (!(await page.textContent("body"))?.includes("Shop flow")) problems.push("the click did not open the Shop flow map");
+
+      await page.goto(`${base}/choose`);
+      await page.fill("#map-search", "orders");
+      await until("only the orders map", async () => (await titles()).join() === "Orders flow");
+      await page.keyboard.press("Enter");
+      await until("the map opened by Enter", opened);
+      if (!(await page.textContent("body"))?.includes("Orders flow")) problems.push("Enter did not open the first result");
+
+      if (problems.length) throw new Error(problems.join(" | "));
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },
@@ -656,18 +737,15 @@ const scenarios: Record<string, () => Promise<string>> = {
       expectEqual("the text colour", body?.color, "rgb(238, 241, 244)");
       expectEqual("the heading", (await page.textContent("h1"))?.trim(), "Open a map");
 
-      for (const [name, selector] of [["Choose folder…", "#choose-dialog"], ["the path input", "#typed-path"], ["Open", "#choose-folder button[type=submit]"]] as const) {
+      for (const [name, selector] of [["Choose folder…", "#choose-dialog"], ["the search input", "#map-search"]] as const) {
         const control = await styles(selector);
         if (!control) { problems.push(`${name} is missing`); continue; }
         if (Math.abs(control.height - 32) > 0.5) problems.push(`${name} is ${control.height}px tall, expected 32`);
         expectEqual(`the radius of ${name}`, control.radius, "8px");
-        if (selector.includes("submit")) {
-          expectEqual("the background of Open", control.background, "rgb(140, 196, 238)");
-          expectEqual("the text colour of Open", control.color, "rgb(6, 18, 28)");
-        } else if (selector === "#choose-dialog") {
+        if (selector === "#choose-dialog") {
           expectEqual("the background of Choose folder…", control.background, "rgb(24, 30, 37)");
           expectEqual("the border of Choose folder…", control.border, "rgb(51, 61, 73)");
-        } else expectEqual("the border of the path input", control.border, "rgb(51, 61, 73)");
+        } else expectEqual("the border of the search input", control.border, "rgb(51, 61, 73)");
       }
 
       const cards = await page.evaluate(() => Array.from(document.querySelectorAll("button[data-path]")).map((card, index) => {
@@ -697,10 +775,10 @@ const scenarios: Record<string, () => Promise<string>> = {
         expectEqual("the border of a hovered card", (await styles("button[data-path]"))?.border, "rgb(140, 196, 238)");
       }
 
-      // Tab through every control: each one shows a 2 px accent outline
+      // Tab through every control: each one shows a 2 px accent outline (the search box has the focus on load, so it is the first one checked)
       const focusable = await page.evaluate(() => document.querySelectorAll("button, input, a[href]").length);
       for (let i = 0; i < focusable; i++) {
-        await page.keyboard.press("Tab");
+        if (i > 0) await page.keyboard.press("Tab");
         const ring = await page.evaluate(() => {
           const el = document.activeElement as HTMLElement;
           const css = getComputedStyle(el);

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { listLiveSessions } from "../src/live-sessions.ts";
 import { createServer } from "../src/server.ts";
+import { checkoutMap } from "./map-fixtures.ts";
 import { binaryClient, createFixtures } from "./support.ts";
 
 const fixtures = createFixtures();
@@ -21,7 +22,7 @@ async function registry(dataDir: string, entries: Record<string, { folder: strin
     const path = folder ?? join(dataDir, "deleted");
     if (folder) {
       await mkdir(path, { recursive: true });
-      await writeFile(join(path, "map.json"), "{}");
+      await writeFile(join(path, "map.json"), JSON.stringify(checkoutMap({ title })));
     }
     live[id] = { folder: path, title, created: last_seen, last_seen };
   }
@@ -42,8 +43,8 @@ it("lists the live maps of the sessions, the most recently seen first, leaving o
 
   server = await createServer({ port: 0, dataDir });
   const html = (await send("GET", "/choose")).body.toString();
-  expect(html).toContain('<ul id="sessions">');
+  expect(html).toContain('id="maps"');
   expect(html).toContain("Fresh &lt;session&gt;");
   expect(html).not.toContain("Deleted session");
-  expect(html.indexOf('id="sessions"')).toBeLessThan(html.indexOf("Older session"));
+  expect(html.indexOf("Fresh &lt;session&gt;")).toBeLessThan(html.indexOf("Older session"));
 });

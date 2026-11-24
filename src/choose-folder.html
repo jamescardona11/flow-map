@@ -5,7 +5,7 @@
 <title>Flow Map</title>
 <link rel="icon" type="image/png" href="/favicon.png">
 <style>
-  :root { --bg:#0b0d10; --panel:#12161b; --panel2:#181e25; --line:#252c35; --line2:#333d49; --fg:#eef1f4; --muted:#9aa5b1; --accent:#8cc4ee; --accent-ink:#06121c; --danger:#ef7a70; }
+  :root { --bg:#0b0d10; --panel:#12161b; --panel2:#181e25; --line:#252c35; --line2:#333d49; --fg:#eef1f4; --muted:#9aa5b1; --accent:#8cc4ee; --danger:#ef7a70; }
   * { box-sizing: border-box; }
   body { font: 14px/1.45 -apple-system, "Helvetica Neue", sans-serif; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 24px 0; background: var(--bg); color: var(--fg); }
   main { width: min(32rem, 90vw); }
@@ -19,32 +19,31 @@
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   input { flex: 1; min-width: 0; background: var(--bg); }
   input::placeholder { color: var(--muted); }
-  button[type=submit] { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
-  button[type=submit]:hover:not(:disabled) { background: #a8d6f5; border-color: transparent; }
   #choose-dialog { margin-top: 16px; }
   #open-error { color: var(--danger); min-height: 1.5rem; margin-top: 8px; }
   h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 0 8px; }
   ul { list-style: none; padding: 0; margin: 24px 0 0; }
-  #recents { margin-top: 0; }
   li + li { margin-top: 8px; }
   .recent { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; height: auto; padding: 10px 14px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
   .recent:hover:not(:disabled) { background: var(--panel); }
   .recent em { font-style: normal; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
   .recent strong { font-weight: 600; color: var(--fg); }
   .recent span { color: var(--muted); font: 12px ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  .recent .match { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .recent .match b { color: var(--fg); font-weight: 600; }
+  .empty { color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
   <h1>Open a map</h1>
-  <p>Choose the folder of a Flow Map map.</p>
-  <button id="choose-dialog" type="button">Choose folder…</button>
-  <form id="choose-folder">
-    <input id="typed-path" placeholder="/path/to/map-folder" autocomplete="off" aria-label="Folder path">
-    <button type="submit">Open</button>
+  <p>Search your maps by name or by what is inside them, or choose the folder of a map.</p>
+  <form id="choose-folder" role="search">
+    <input id="map-search" placeholder="Search maps" autocomplete="off" aria-label="Search maps" autofocus>
   </form>
+  <button id="choose-dialog" type="button">Choose folder…</button>
   <p id="open-error" role="alert"><!--__FLOWMAP_NOTICE__--></p>
-  <!--__FLOWMAP_RECENTS__-->
+  <!--__FLOWMAP_MAPS__-->
 </main>
 <script>
 const post = (url, body) => fetch(url, {
@@ -65,9 +64,62 @@ async function openFolder(path) {
   } catch (e) { showError('Could not reach the app.'); }
 }
 
-document.getElementById('choose-folder').addEventListener('submit', (event) => {
+const DEBOUNCE_MS = 150;
+const KINDS = { session: 'Session', pieces: 'Pieces', screens: 'Screens' };
+const search = document.getElementById('map-search');
+const list = document.getElementById('maps');
+let latest = 0;
+let timer;
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function renderRow(map) {
+  const button = element('button', 'recent');
+  button.type = 'button';
+  button.dataset.path = map.path;
+  button.append(element('em', '', KINDS[map.kind] ?? map.kind), element('strong', '', map.title), element('span', '', map.path));
+  if (map.snippet) {
+    const match = element('small', 'match');
+    match.append(element('b', '', map.field), ' ', map.snippet);
+    button.append(match);
+  }
+  const item = document.createElement('li');
+  item.append(button);
+  return item;
+}
+
+function showMaps(maps, query) {
+  list.replaceChildren(...(maps.length ? maps.map(renderRow) : [element('li', 'empty', query ? 'No maps match.' : 'No maps yet.')]));
+}
+
+// An answer counts only if no newer search was asked for after it: `ticket` is the number of the search that asked.
+async function runSearch(ticket) {
+  const query = search.value.trim();
+  try {
+    const response = await fetch('__flowmap-app/maps?q=' + encodeURIComponent(query));
+    if (!response.ok) throw new Error('search failed');
+    const { maps } = await response.json();
+    if (ticket === latest) showMaps(maps, query);
+  } catch (e) { if (ticket === latest) showError('Could not search the maps.'); }
+}
+
+search.addEventListener('input', () => {
+  const ticket = ++latest;
+  clearTimeout(timer);
+  timer = setTimeout(() => runSearch(ticket), DEBOUNCE_MS);
+});
+
+document.getElementById('choose-folder').addEventListener('submit', async (event) => {
   event.preventDefault();
-  openFolder(document.getElementById('typed-path').value.trim());
+  clearTimeout(timer);
+  await runSearch(++latest);
+  const first = list.querySelector('[data-path]');
+  if (first) openFolder(first.dataset.path);
 });
 
 document.addEventListener('click', (event) => {

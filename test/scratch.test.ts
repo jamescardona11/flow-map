@@ -76,7 +76,7 @@ describe("the scratch map, open from the start", () => {
     const chooser = await page("/choose");
 
     const working = chooser.indexOf(`data-path="${scratch}"`);
-    const recents = chooser.indexOf('id="recents"');
+    const recents = chooser.indexOf('id="maps"');
     expect(working, "the Working map entry opens the scratch folder").toBeGreaterThan(-1);
     expect(recents, "the recents list holds the map opened after it").toBeGreaterThan(-1);
     expect(working, "the Working map entry comes above the recents").toBeLessThan(recents);
@@ -92,7 +92,7 @@ describe("the scratch map, open from the start", () => {
         body: JSON.stringify({ path }),
       });
       const again = await page("/choose");
-      const recentsAfter = again.indexOf('id="recents"');
+      const recentsAfter = again.indexOf('id="maps"');
       expect(again.split(`data-path="${scratch}"`), `opening ${path} keeps one Working map entry`).toHaveLength(2);
       expect(again.slice(recentsAfter), `opening ${path} does not add the scratch map to the recents`).not.toContain(scratch);
       expect(again.slice(recentsAfter)).not.toContain(await realpath(scratch));
