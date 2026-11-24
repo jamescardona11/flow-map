@@ -32,4 +32,14 @@ Refs (`e12`) change between snapshots; `flowmap`'s normalizer treats them as num
 
 ## File names
 
+## Do not take the image again when the screen did not change
+
+The tree is cheap to take and the image is not. For a screen that already exists in the map, take only its tree and run `flowmap.py reuse <folder> --id <screenId> --tree <tree.txt>` (it writes nothing). It compares the new tree with the stored fingerprint in the same way `update` does:
+
+- `same` (exit 0, with the age of the stored capture in days): keep the stored image. Do not take the image.
+- `changed` (exit 1): take the image and run `update`.
+- Any other exit 1 (unknown id, missing or empty tree file, a screen whose stored fingerprint comes from an image): there is nothing to compare, so take the image.
+
+A new screen has nothing stored: take its image and run `add`. `flowmap.py status <folder> --older <days>` lists the screens whose capture is older than that, to choose what to check first.
+
 Keep the raw captures in a temporary folder and let `flowmap.py` copy them to `screens/<id>.png`. Do not point `--image` at `screens/` except to re-register the same image with another tree (it works, it does not copy).

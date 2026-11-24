@@ -488,6 +488,34 @@ def update(root, screen_id, image, tree=None):
     return result
 
 
+def _age_days(captured_at):
+    """Whole days between `capturedAt` and now (UTC; a date without a zone counts as UTC); None if it is missing or unreadable."""
+    try:
+        taken = datetime.fromisoformat(captured_at)
+    except (TypeError, ValueError):
+        return None
+    if taken.tzinfo is None:
+        taken = taken.replace(tzinfo=timezone.utc)
+    return max(0, (datetime.fromisoformat(_now()) - taken).days)
+
+
+def reuse(root, screen_id, tree):
+    """Tells from a new tree alone whether the stored image of a screen can be kept; returns (same, age in days or None).
+
+    Writes nothing: the image is the expensive capture, and the tree is cheap."""
+    screen = _screen(_load(root), screen_id)
+    if screen["fingerprintKind"] != "tree":
+        raise FlowMapError(f"The stored fingerprint of '{screen_id}' comes from an image, not a tree: capture the image again")
+    tree = Path(tree)
+    if not tree.exists():
+        raise FlowMapError(f"Tree file {tree} does not exist")
+    tokens = _tree_tokens(tree.read_text())
+    if not tokens:
+        raise FlowMapError(f"Tree file {tree} is empty: there is nothing to compare")
+    same = _fingerprint(tokens, None)[1] == screen["fingerprint"]
+    return same, _age_days(screen.get("capturedAt"))
+
+
 def ack(root, screen_id):
     data = _load(root)
     screen = _screen(data, screen_id)
@@ -537,7 +565,7 @@ def check(root):
     return problems
 
 
-def status(root):
+def status(root, older=None):
     data = _load(root)
     lines = []
     for s in data["screens"]:
@@ -546,6 +574,13 @@ def status(root):
             lines.append(f"CHANGED  {s['id']}  {s['title']}  (similarity {sim if sim is not None else 'n/a'})")
     for f in data["frontier"]:
         lines.append(f"UNEXPLORED  {f['from']} → {f['action']}")
+    if older is not None:
+        for s in data["screens"]:
+            age = _age_days(s.get("capturedAt"))
+            if age is None:
+                lines.append(f"OLDER  {s['id']}  {s['title']}  (age unknown)")
+            elif age > older:
+                lines.append(f"OLDER  {s['id']}  {s['title']}  ({age} days)")
     return lines
 
 
@@ -589,7 +624,8 @@ def _parser():
     command("update", (["--id"], required), (["--image"], required), (["--tree"], {}))
     command("ack", (["--id"], required))
     command("check")
-    command("status")
+    command("reuse", (["--id"], required), (["--tree"], required))
+    command("status", (["--older"], dict(type=int, metavar="DAYS", help="also list the screens captured more than DAYS days ago")))
     command("thumbs")
     command("flow", (["--id"], required), (["--hide"], dict(action="store_true")), (["--show"], dict(action="store_true")))
     command("hotspots", (["--overwrite"], dict(action="store_true")))
@@ -646,6 +682,12 @@ def main(argv=None):
             set_html(args.root, args.id, args.file)
         elif args.command == "update":
             print(json.dumps(update(args.root, args.id, args.image, args.tree), ensure_ascii=False))
+        elif args.command == "reuse":
+            same, age = reuse(args.root, args.id, args.tree)
+            if not same:
+                print("changed")
+                return 1
+            print("same" if age is None else f"same  (captured {age} days ago)")
         elif args.command == "ack":
             ack(args.root, args.id)
         elif args.command == "check":
@@ -653,7 +695,7 @@ def main(argv=None):
             print("\n".join(problems) or "ok")
             return 1 if problems else 0
         elif args.command == "status":
-            print("\n".join(status(args.root)) or "no changes or pending branches")
+            print("\n".join(status(args.root, args.older)) or "no changes or pending branches")
         elif args.command == "thumbs":
             print(f"{thumbs(args.root)} thumbnails created")
         elif args.command == "flow":

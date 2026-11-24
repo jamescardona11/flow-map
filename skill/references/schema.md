@@ -77,7 +77,8 @@ Known limitation: dynamic data that is text (names, written dates) does mark `ch
 | `update <dir> --id --image [--tree]` | recapture; prints `{"id", "changed", "similarity"}` (`similarity` only if it changed); if it changed, stores the «before» in `history/<id>.<ext>` and the replaced capture in `history/<id>/<YYYYMMDDTHHMMSSZ>.<ext>` (the time comes from the previous `capturedAt`, in UTC; without it, from the file's date; the Flow Map app reads this folder and shows the history) |
 | `baseline <dir> --id --image` | pins (or replaces) the «before» of an existing screen without marking it `changed`; `add --before` does the same when adding |
 | `ack <dir> --id` | marks a change as reviewed and deletes its «before» (`history/<id>.<ext>`); does not touch `history/<id>/` |
-| `status <dir>` | changed screens and pending branches |
+| `reuse <dir> --id --tree` | compares the fingerprint of a new tree with the one stored for the screen (the same one `update` uses) and writes nothing: prints `same` and the age of the stored capture in whole days (exit 0, the image can be kept), or `changed` (exit 1). A screen that does not exist, a tree file that is missing or empty, or a stored fingerprint made from an image print a message and exit 1 |
+| `status <dir> [--older DAYS]` | changed screens and pending branches; with `--older`, also the screens captured more than DAYS days ago, with their age (`age unknown` if `capturedAt` is missing) |
 | `check <dir>` | validates; exits with code 1 if there are problems |
 | `thumbs <dir>` | creates the missing thumbnails (`add` and `update` already create them) |
 | `flow <dir> --id F --hide\|--show` | hides or shows a flow when the map opens in the app |

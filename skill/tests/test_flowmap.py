@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -54,6 +55,22 @@ class FlowMapTest(unittest.TestCase):
 
     def data(self):
         return json.loads((self.root / "map.json").read_text())
+
+    def days_ago(self, days):
+        return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+
+    def cli(self, *args):
+        """Runs `flowmap.main` in process; returns (exit code, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = flowmap.main([str(a) for a in args])
+            except SystemExit as exit:  # argparse refusing an unknown command or option
+                code = exit.code
+        return code, out.getvalue(), err.getvalue()
+
+    def folder_snapshot(self):
+        return {str(p.relative_to(self.root)): p.read_bytes() for p in sorted(self.root.rglob("*")) if p.is_file()}
 
     # --- init / add -------------------------------------------------------
 
@@ -199,6 +216,44 @@ class FlowMapTest(unittest.TestCase):
     def test_update_unknown_screen_fails(self):
         with self.assertRaises(flowmap.FlowMapError):
             flowmap.update(self.root, "zzz", self.png())
+
+    def test_reuse_says_same_with_the_age_when_the_tree_matches_and_refuses_without_raising_or_writing(self):
+        self.add("a", tree=self.tree("Button Continue\nText 12 items\n"), captured_at=self.days_ago(10))
+        self.add("shot", image=self.png("shot.png", shade=3), captured_at=self.days_ago(10))  # no tree: its fingerprint is an image hash
+        # (case, id, tree text or None for a file that does not exist, exit code, words in stdout, words in stderr)
+        cases = [
+            ("same tree up to digits", "a", "Button Continue\nText 47 items\n", 0, ["same", "10"], []),
+            ("different tree", "a", "Button Next\nText Welcome\n", 1, ["changed"], []),
+            ("unknown screen", "zzz", "Button Continue\n", 1, [], ["zzz"]),
+            ("missing tree file", "a", None, 1, [], ["missing.txt"]),
+            ("stored fingerprint from an image", "shot", "Button Continue\n", 1, [], ["image"]),
+            ("empty tree file", "a", "  \n\n", 1, [], ["empty"]),
+        ]
+        for name, screen_id, text, expected_code, in_stdout, in_stderr in cases:
+            with self.subTest(name):
+                tree = self.tree(text, "new.txt") if text is not None else self.inputs / "missing.txt"
+                before = self.folder_snapshot()
+                code, out, err = self.cli("reuse", self.root, "--id", screen_id, "--tree", tree)
+                self.assertEqual(code, expected_code, (out, err))
+                for word in in_stdout:
+                    self.assertIn(word, out)
+                for word in in_stderr:
+                    self.assertIn(word, err)
+                if expected_code == 1 and not in_stdout:  # a refusal is not an answer
+                    self.assertNotIn("same", out)
+                    self.assertNotIn("changed", out)
+                self.assertEqual(self.folder_snapshot(), before)
+
+    def test_status_older_lists_screens_captured_more_than_that_many_days_ago_and_none_without_it(self):
+        self.add("old", captured_at=self.days_ago(10))
+        self.add("fresh", captured_at=self.days_ago(2))
+        code, out, _ = self.cli("status", self.root)
+        self.assertEqual((code, out), (0, "no changes or pending branches\n"))
+        code, out, _ = self.cli("status", self.root, "--older", 5)
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertTrue(any("old" in line.split() and "10" in line for line in lines), out)
+        self.assertFalse(any("fresh" in line.split() for line in lines), out)
 
     def test_ack_clears_changed_status(self):
         self.add("a", tree=self.tree("Button A\n"))
