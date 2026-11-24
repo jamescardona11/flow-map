@@ -70,6 +70,7 @@ Known limitation: dynamic data that is text (names, written dates) does mark `ch
 | Command | What it does |
 |---|---|
 | `init <dir> --title T [--platform web\|ios\|android]` | creates the folder and an empty `map.json` |
+| `sibling <dir>` | creates nothing; prints the first free `<dir>-2`, `<dir>-3`, ... (a path is free if it does not exist or is an empty folder), to make another map beside one that exists |
 | `add <dir> --id --title --flow --image [--tree] [--description] [--from --action [--at x,y,w,h]] [--captured-at ISO] [--before IMG]` | adds a screen (and an edge if `--from` is given); creates the flow if it is new |
 | `link <dir> --from --to --action [--at x,y,w,h]` | edge between existing screens; idempotent (a new `--at` replaces the previous one) |
 | `frontier <dir> --from --action` | branch seen but not explored |

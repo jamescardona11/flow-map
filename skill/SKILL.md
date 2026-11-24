@@ -12,7 +12,7 @@ Full schema and every command: `references/schema.md`. How to capture with each 
 ## Before touching the app
 
 1. **Pick a tool** by platform: web → Playwright; mobile → agent-device first, argent as a fallback. Details in `references/capture-backends.md`.
-2. **Define the folder**: `flow-map/<feature>/` at the project root (or the one the user asks for). `flowmap.py init <folder> --title "..." --platform web|ios|android`.
+2. **Define the folder**: `flow-map/<feature>/` at the project root (or the one the user asks for). `flowmap.py init <folder> --title "..." --platform web|ios|android`. If the folder already holds a map (`map.json`) and the person asks for a map of the same thing, ask once whether to update that map or create another. To create another, run `flowmap.py sibling <folder>` and use the folder it prints. Never overwrite or delete the existing map.
 3. **Agree on the scope** with the user: which flows, with which account/data, and what is off limits. Exploring without this is what breaks real data.
 4. **Actions forbidden by default**: deleting, paying, subscribing, sending messages or emails, signing out, resetting data. They are done only if the user authorizes them in this session. A paywall or a system permission is recorded as the limit of the flow; it does not prove the protected feature works.
 5. **Use test accounts and data.** The map stores full screenshots and the full accessibility tree, with all the visible text. If the app shows real people's data (in health, patients), do not capture it or share the folder without reviewing it.

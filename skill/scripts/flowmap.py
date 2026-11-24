@@ -318,6 +318,17 @@ def init(root, title, platform, meta=None):
     _save(root, data)
 
 
+def sibling(root):
+    """The first free `<root>-2`, `<root>-3`, ...: a path that does not exist or is an empty folder. Creates nothing."""
+    root = Path(root)
+    number = 2
+    while True:
+        candidate = root.with_name(f"{root.name}-{number}")
+        if not candidate.exists() or (candidate.is_dir() and not any(candidate.iterdir())):
+            return candidate
+        number += 1
+
+
 def add(root, screen_id, title, flow, image, tree=None, description="", from_id=None, action=None, captured_at=None, meta=None, at=None, before=None, html=None):
     if not ID_PATTERN.match(screen_id):
         raise FlowMapError(f"Invalid id '{screen_id}': use lowercase letters, digits and hyphens")
@@ -548,6 +559,7 @@ def _parser():
         (["--captured-at"], {}), (["--before"], dict(help="«before» image (today's app) to compare with --image")), at,
         (["--html"], dict(help="self-contained HTML mock of the screen (inline CSS/JS, data: images)")),
     )
+    command("sibling")
     command("baseline", (["--id"], required), (["--image"], required))
     command("html", (["--id"], required), (["--file"], required))
     command("link", (["--from"], dict(required=True, dest="from_id")), (["--to"], required), (["--action"], required), at)
@@ -597,6 +609,8 @@ def main(argv=None):
     try:
         if args.command == "init":
             init(args.root, args.title, args.platform)
+        elif args.command == "sibling":
+            print(sibling(args.root))
         elif args.command == "add":
             add(args.root, args.id, args.title, args.flow, args.image, args.tree, args.description, args.from_id, args.action, args.captured_at, at=args.at, before=args.before, html=args.html)
         elif args.command == "link":

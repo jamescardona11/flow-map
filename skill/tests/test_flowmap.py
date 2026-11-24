@@ -234,6 +234,30 @@ class FlowMapTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 1)
         self.assertIn("home", bad.stderr)
 
+    def test_sibling_prints_the_first_free_folder_and_creates_nothing(self):
+        cli = [sys.executable, str(SCRIPTS / "flowmap.py")]
+        base = Path(self.tmp.name) / "siblings"
+        base.mkdir()
+        listing = lambda: sorted(str(p.relative_to(base)) for p in base.rglob("*"))
+
+        def sibling(folder):
+            before = listing()
+            result = subprocess.run([*cli, "sibling", str(folder)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(listing(), before)
+            return result.stdout.strip()
+
+        self.assertEqual(sibling(base / "m"), str(base / "m-2"))  # the folder does not exist
+        flowmap.init(base / "m", title="M", platform="web")
+        self.assertEqual(sibling(base / "m"), str(base / "m-2"))  # the folder holds a map
+        self.assertEqual(sibling(f"{base / 'm'}/"), str(base / "m-2"))  # trailing slash
+        flowmap.init(base / "m-2", title="M2", platform="web")
+        self.assertEqual(sibling(base / "m"), str(base / "m-3"))  # -2 holds a map
+        (base / "m-3").write_text("not a folder")
+        self.assertEqual(sibling(base / "m"), str(base / "m-4"))  # -3 is a file
+        (base / "m-4").mkdir()
+        self.assertEqual(sibling(base / "m"), str(base / "m-4"))  # an empty folder is free
+
 
 if __name__ == "__main__":
     unittest.main()
