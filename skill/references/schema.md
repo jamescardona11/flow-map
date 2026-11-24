@@ -5,6 +5,9 @@ This folder is the contract between the skill (which writes it) and the Flow Map
 ```
 <folder>/
 ├── map.json        source of truth (the CLI writes it; do not edit it by hand)
+├── pieces.json     only a map of pieces: its source; `flowmap.py pieces` builds `map.json` from it (shapes in `pieces.md`)
+├── pieces.lock.json  only a map of pieces: written by the build, never by hand (see below)
+├── pieces.archive.json  only a live session map: what the live updater took out of `pieces.json` (see below)
 ├── screens/<id>.png  (the suffix is that of the captured file: it may be .jpg)
 ├── thumbs/<id>.jpg 560 px tall thumbnail for the map (only if the capture is taller and `sips` is available, macOS)
 ├── history/<id>.png  the «before» of a changed screen, until `ack` is run
@@ -14,6 +17,7 @@ This folder is the contract between the skill (which writes it) and the Flow Map
 ├── evidence/<id>.txt  optional: raw output of the capture, untouched; linked through meta.evidence (only when importing)
 ├── layout.json     written by the app: positions the user dragged ({positions: {id: {x, y}}}); optional; the skill does not touch it
 ├── groups.json     written by the app: groups of screens that move together; optional; the skill does not touch it
+├── live-delta.md   only a live session map: the new conversation for one updater run; it exists only while that run lasts
 ├── DESIGN.md       written by the user from the app: design contract for new screens; optional
 ├── screens-src/<id>.html  self-contained HTML mock (`screens[].html`); copied by `add --html` / `html`. Also its working PNGs when Claude renders
 ├── exports/        written by the app: route videos
@@ -49,15 +53,22 @@ This folder is the contract between the skill (which writes it) and the Flow Map
     "lastChange": { "at": "…", "similarity": 0.81, "added": ["…"], "removed": ["…"] },  // only if changed
     "html": "screens-src/a1-elegir-institucion.html"  // optional: self-contained HTML mock that the app shows live; written by `add --html` / `html`
   }],
-  "edges":    [{ "from": "a1-…", "to": "a2-…", "action": "tap «Continue»", "at": { "x": 0.1, "y": 0.9, "w": 0.2, "h": 0.05 } }],  // at: tapped area (0-1), optional
+  "edges":    [{ "from": "a1-…", "to": "a2-…", "action": "tap «Continue»", "at": { "x": 0.1, "y": 0.9, "w": 0.2, "h": 0.05 }, "kind": "call", "highlight": false }],  // at: tapped area (0-1), optional; kind and highlight: only on a map of pieces
   "frontier": [{ "from": "a2-…", "action": "tap «Filter»" }]
 }
 ```
 
 - `edges` can cross flows and point backwards (cycles, "back"). The app draws the return ones dotted underneath.
 - `meta` (of the map and of each screen) is only written from the Python API (`init(..., meta=)`, `add(..., meta=, captured_at=)`), meant for importing existing maps without losing their data; `update` does not touch it. `capturedAt` defaults to the capture time; `add --captured-at` or `captured_at=` sets a real date when importing.
+- `kind` and `highlight` are written only by the build of a map of pieces, from `pieces.json` (`edges[].kind`, default `call`, one of `call`, `write`, `read`, `event`, `ref`; `edges[].highlight`; the label becomes `action`). The app draws a piece map's arrow by `kind` (`write` thicker, `read`, `event` and `ref` dashed) and draws a `highlight` arrow thick and amber: the path the view is about. Edges made by `link` or `add --from` have neither.
 - `at` makes the app draw a clickable area over the source capture (H key). It is written by `link/add --at x,y,w,h` or `hotspots`.
 - `frontier` = actions seen and not explored. They are removed on their own when the same `(from, action)` enters as an edge.
+
+## Files of a map of pieces
+
+- `pieces.json` is the source; its fields are in [`pieces.md`](pieces.md). `flowmap.py pieces <folder>` checks it and builds `map.json` and the pages of the pieces; `--check` only checks; `--lint` lists weak items (see `pieces.md`).
+- `pieces.lock.json` is written by the build (`pieces.py` `build`) and keeps four things: `code`, a short hash of the text under each code anchor (key `<node>#<path>#<pattern>`) taken when the anchor was first seen or when `--accept` ran, so the build marks a piece «code changed» (`meta.stale`) when the text under the pattern is different now; `inside`, the views that are the inside of a piece, so the build knows which to hide; `arch`, a copy of `pieces.json` as it was at the last build, to work out what changed; and `changes`, that log of added, removed and changed items (last 60, with the UTC time), which the app shows in the Changes view. The live updater also puts `pieces.json` back from `arch` when the file is not valid JSON.
+- `pieces.archive.json` exists only in a live session map. The live updater (`live.py`) moves to it what it takes out of `pieces.json`: decisions, risks, terms (`glossary`) and cards over the limits, `done` or `outdated` decisions and risks older than 14 days, items the run removed, and walkthrough steps (`steps`). It is a JSON object with one list for each kind, only appended to; nothing reads it back.
 
 ## Fingerprint and change detection
 

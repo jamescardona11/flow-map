@@ -1,6 +1,6 @@
 # pieces.json
 
-The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` from it; `pieces.lock.json` (written by the build) keeps the accepted code and the change log.
+The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` from it; `pieces.lock.json` (written by the build) keeps the accepted code, the last built source and the change log (see `schema.md`).
 
 ```json
 {
@@ -52,6 +52,8 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 
 A trace becomes one more walkthrough. Each step shows the captured message and its time since the first step, so the walkthrough is made again from a new capture and not rewritten by hand. The rules say which piece handled an event: that part is the author's reading of the code, and the capture cannot prove it.
 
-`flowmap.py pieces <folder> --lint` writes nothing and always exits 0: it lists the stale (an active item confirmed more than 30 days ago), undated, repeated (same title) and orphan (no edge) items, and a hub (one piece on 80% or more of at least 5 edges).
+On a live session map the program keeps `confirmed` and the end of life of an item (the run does not need to): after each accepted update an item that is new or changed gets today's date, and a `done` or `outdated` decision or risk whose `confirmed` is more than 14 days old goes to `pieces.archive.json`, unless it is pinned or another decision points to it with `replaced_by`. A node is never archived. On any other map the author writes `confirmed`.
+
+`flowmap.py pieces <folder> --check` only checks `pieces.json` (exit 1 if there are problems). `flowmap.py pieces <folder> --lint` writes nothing and always exits 0: it lists the stale (an active item confirmed more than 30 days ago), undated, duplicate (same title, among active items) and orphan (no edge; a `note`, `session` and `resumen` are not orphans) items, and a hub (one piece on 80% or more of at least 5 edges).
 
 The build writes nothing when a reference does not resolve. It records each added, removed or changed piece, arrow, card, risk, decision and term; the app shows them in the Changes view.
