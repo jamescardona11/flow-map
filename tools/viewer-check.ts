@@ -92,6 +92,20 @@ async function buildGalleryMap(root: string, map: { nodes: object[]; edges: obje
   await skillCli(["pieces", folder]);
   return folder;
 }
+// Pieces, risks and decisions in every state of their life. "a" and "b" carry the status themselves and "b" is alone in its view; the risk "Done risk"
+// is the only risk of "e" and one of the two of "c", whose other risk is still active.
+const lifePieces = {
+  nodes: [piece("a", "Main", { status: "done" }), piece("b", "Side", { status: "outdated" }), piece("c", "Main"), piece("d", "Main", { status: "active" }), piece("e", "Main")],
+  edges: [{ from: "a", to: "c", label: "x", kind: "call" }, { from: "b", to: "d", label: "y", kind: "call" }],
+  risks: [
+    { id: "r-plain", title: "Plain risk", severity: "medium", why: "It breaks.", evidence: "verified", nodes: ["c"] },
+    { id: "r-done", title: "Done risk", severity: "high", why: "It broke once.", evidence: "verified", status: "done", confirmed: "2000-01-01", nodes: ["c", "e"] },
+    { id: "r-old", title: "Outdated risk", severity: "low", why: "Gone with the old code.", evidence: "read", status: "outdated", nodes: ["d"] }],
+  decisions: [
+    { id: "d-plain", title: "Plain decision", why: "It was cheaper.", evidence: "deduced", nodes: ["a"] },
+    { id: "d-done", title: "Done decision", why: "It was cheaper.", evidence: "deduced", status: "done", confirmed: "2000-02-02", nodes: ["a"] },
+    { id: "d-old", title: "Outdated decision", why: "It was cheaper.", evidence: "deduced", status: "outdated", confirmed: "2000-03-03", nodes: ["a"] }],
+};
 const SESSION_ID = "11111111-2222-3333-4444-555555555555";
 const init = { type: "system", subtype: "init", session_id: SESSION_ID };
 const result = (text: string, denials: object[] = []) => ({ type: "result", subtype: "success", is_error: false, result: text, session_id: SESSION_ID, permission_denials: denials });
@@ -2389,6 +2403,136 @@ const scenarios: Record<string, () => Promise<string>> = {
       await choose("All");
       check("All again", await drawn(), PIECES, true);
       if (!(await inView())) problems.push("All again: the view was not refitted, some pieces are outside the window");
+      if (problems.length) throw new Error(problems.join(" | "));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // A piece, a risk or a decision that is done is struck through and says "hecha"; an outdated one is dimmed and says "obsoleta"; a date it was confirmed
+  // is shown as "confirmada <date>"; one with no status looks as before. A risk that is done or outdated does not count in the risk badge of its piece.
+  async doneAndOutdatedItemsAreMarkedOnTheBoardAndInTheCriticalSheet() {
+    const root = await mkdtemp(join(tmpdir(), "fe-life-"));
+    const folder = await buildPiecesMap(root, lifePieces);
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: 1400, height: 1000 });
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => !!document.getElementById("node-e")));
+      const problems: string[] = [];
+      // how a title looks: struck if it or an element around it up to `stop` is, dimmed if the opacities from it up to `stop` multiply to less than 1
+      const board = await page.evaluate(() => Object.fromEntries(["a", "b", "c", "d", "e"].map((id) => {
+        const node = document.getElementById("node-" + id)!;
+        let el: Element = node.querySelector(".name")!, struck = false, opacity = 1;
+        for (;;) {
+          const style = getComputedStyle(el);
+          if (style.textDecorationLine.includes("line-through")) struck = true;
+          opacity *= Number(style.opacity);
+          if (el === node) break;
+          el = el.parentElement!;
+        }
+        const riskBadges = Array.from(node.querySelectorAll(".badge")).map((b) => b.textContent ?? "").filter((t) => /critical/.test(t));
+        return [id, { struck, dim: opacity < 1, text: node.textContent ?? "", riskBadges }];
+      })));
+      if (!board.a.struck || !board.a.text.includes("hecha")) problems.push(`L1 board: the done piece a is struck=${board.a.struck} and ${board.a.text.includes("hecha") ? "says" : "does not say"} "hecha", expected struck through with "hecha"`);
+      if (!board.b.dim || !board.b.text.includes("obsoleta")) problems.push(`L1 board: the outdated piece b is dimmed=${board.b.dim} and ${board.b.text.includes("obsoleta") ? "says" : "does not say"} "obsoleta", expected dimmed with "obsoleta"`);
+      for (const id of ["c", "d", "e"] as const) {
+        const p = board[id];
+        if (p.struck || p.dim || /hecha|obsoleta/.test(p.text)) problems.push(`L1 board: the piece ${id} has no done or outdated status and is struck=${p.struck} dim=${p.dim} text=${JSON.stringify(p.text)}, expected it as before`);
+      }
+      const badges = Object.fromEntries(Object.entries(board).map(([id, p]) => [id, p.riskBadges.join("+")]));
+      if (badges.c !== "critical point · medium") problems.push(`L4 badge: c has a medium risk and a high one that is done, its risk badge is ${JSON.stringify(badges.c)}, expected "critical point · medium"`);
+      for (const id of ["d", "e"]) if (badges[id]) problems.push(`L4 badge: ${id} has only a done or outdated risk and shows ${JSON.stringify(badges[id])}, expected none`);
+
+      await page.evaluate(() => (Array.from(document.querySelectorAll<HTMLElement>("#viewSel button")).find((b) => b.textContent === "Critical"))!.click());
+      await until("the Critical sheet is open", async () => page.evaluate(() => document.querySelectorAll("#sheet .it").length === 6));
+      const sheet = await page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll("#sheet .it")).map((row) => {
+        let el: Element = row.querySelector("b")!, struck = false, opacity = 1;
+        for (;;) {
+          const style = getComputedStyle(el);
+          if (style.textDecorationLine.includes("line-through")) struck = true;
+          opacity *= Number(style.opacity);
+          if (el === row) break;
+          el = el.parentElement!;
+        }
+        return [row.querySelector("b")!.textContent!, { struck, dim: opacity < 1, text: row.textContent ?? "" }];
+      })));
+      const rows: [string, "done" | "outdated" | "plain", string | null][] = [
+        ["Done risk", "done", "2000-01-01"], ["Outdated risk", "outdated", null], ["Plain risk", "plain", null],
+        ["Done decision", "done", "2000-02-02"], ["Outdated decision", "outdated", "2000-03-03"], ["Plain decision", "plain", null]];
+      for (const [title, life, date] of rows) {
+        const r = sheet[title];
+        if (!r) { problems.push(`L2 sheet: no row "${title}"`); continue; }
+        const word = life === "done" ? "hecha" : life === "outdated" ? "obsoleta" : null;
+        if (life === "done" && !r.struck) problems.push(`L2 sheet: "${title}" is not struck through`);
+        if (life === "outdated" && !r.dim) problems.push(`L2 sheet: "${title}" is not dimmed`);
+        if (life === "plain" && (r.struck || r.dim)) problems.push(`L2 sheet: "${title}" has no status and is struck=${r.struck} dim=${r.dim}`);
+        for (const w of ["hecha", "obsoleta"]) if (r.text.includes(w) !== (w === word)) problems.push(`L2 sheet: "${title}" ${r.text.includes(w) ? "says" : "does not say"} "${w}"`);
+        if (date ? !r.text.includes(`confirmada ${date}`) : r.text.includes("confirmada")) problems.push(`L2 sheet: "${title}" ${date ? `does not say "confirmada ${date}"` : "says it was confirmed and has no date"}`);
+      }
+      if (problems.length) throw new Error(problems.join(" | "));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // "Hide finished" in the top bar: off at the start; on, it takes the done and outdated pieces off the board and their rows off the Critical sheet; the choice
+  // is kept for this map across a reload; the data of the map is not touched
+  async hideFinishedTakesDoneAndOutdatedItemsOffTheBoardAndTheSheet() {
+    const root = await mkdtemp(join(tmpdir(), "fe-hide-"));
+    const folder = await buildPiecesMap(root, lifePieces);
+    const source = await readFile(join(folder, "pieces.json"), "utf8");
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: 1400, height: 1000 });
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => !!document.getElementById("node-e")));
+      const problems: string[] = [];
+      const control = () => page.evaluate(() => {
+        const b = Array.from(document.querySelectorAll<HTMLElement>("header .tools button")).find((x) => x.textContent?.trim() === "Hide finished");
+        return b ? { visible: b.checkVisibility(), pressed: b.getAttribute("aria-pressed"), title: b.title } : null;
+      });
+      const click = () => page.evaluate(() => (Array.from(document.querySelectorAll<HTMLElement>("header .tools button")).find((x) => x.textContent?.trim() === "Hide finished"))!.click());
+      const drawn = () => page.evaluate(() => Array.from(document.querySelectorAll(".node")).map((n) => n.id.replace("node-", "")).sort().join(""));
+      const sheet = () => page.evaluate(() => ({ rows: Array.from(document.querySelectorAll("#sheet .it b")).map((b) => b.textContent!).sort(), headings: Array.from(document.querySelectorAll("#sheet h3")).map((h) => h.textContent!) }));
+      const openSheet = async () => { await page.evaluate(() => (Array.from(document.querySelectorAll<HTMLElement>("#viewSel button")).find((b) => b.textContent === "Critical"))!.click()); await until("the sheet is open", async () => page.evaluate(() => document.querySelectorAll("#sheet .it").length > 0)); };
+      const ALL = { pieces: "abcde", rows: ["Done decision", "Done risk", "Outdated decision", "Outdated risk", "Plain decision", "Plain risk"], headings: ["Critical points · 3", "Decisions · 3"] };
+      const PLAIN = { pieces: "cde", rows: ["Plain decision", "Plain risk"], headings: ["Critical points · 1", "Decisions · 1"] };
+
+      const at = await control();
+      if (!at?.visible) throw new Error("H1 control: no visible \"Hide finished\" button in the top bar");
+      if (at.pressed !== "false" || !/done/.test(at.title) || !/outdated/.test(at.title)) problems.push(`H1 control: aria-pressed is ${JSON.stringify(at.pressed)} and its title is ${JSON.stringify(at.title)}, expected "false" at the start and a title that says it hides done and outdated items`);
+      if ((await drawn()) !== ALL.pieces) problems.push(`H1 default: the board draws ${await drawn()}, expected ${ALL.pieces}`);
+      await openSheet();
+      const first = await sheet();
+      if (JSON.stringify(first) !== JSON.stringify({ rows: ALL.rows, headings: ALL.headings })) problems.push(`H1 default: the sheet shows ${JSON.stringify(first)}, expected every row`);
+
+      await click();  // with the sheet open: it is drawn again
+      await until("finished items hidden", async () => (await drawn()) === PLAIN.pieces);
+      if ((await control())?.pressed !== "true") problems.push("H1 control: aria-pressed is not \"true\" after the click");
+      const hiddenSheet = await sheet();
+      if (JSON.stringify(hiddenSheet) !== JSON.stringify({ rows: PLAIN.rows, headings: PLAIN.headings })) problems.push(`H1 hidden: the open sheet shows ${JSON.stringify(hiddenSheet)}, expected only ${JSON.stringify(PLAIN.rows)}`);
+      const legend = await page.evaluate(() => document.getElementById("legend")!.textContent ?? "");
+      if (!/2 hidden/.test(legend)) problems.push(`H1 legend: the counts say ${JSON.stringify(legend)}, expected "2 hidden"`);
+      if (await readFile(join(folder, "pieces.json"), "utf8") !== source) problems.push("H1 data: pieces.json changed when the items were hidden");
+
+      await page.reload();
+      await until("the board is drawn again", async () => page.evaluate(() => document.querySelectorAll(".node").length > 0));
+      if ((await drawn()) !== PLAIN.pieces) problems.push(`H1 reload: after a reload the board draws ${await drawn()}, expected ${PLAIN.pieces} (the choice is kept for this map)`);
+      await openSheet();
+      const kept = await sheet();
+      if (JSON.stringify(kept) !== JSON.stringify({ rows: PLAIN.rows, headings: PLAIN.headings })) problems.push(`H1 reload: the sheet shows ${JSON.stringify(kept)}, expected only ${JSON.stringify(PLAIN.rows)}`);
+
+      await click();
+      await until("finished items shown again", async () => (await drawn()) === ALL.pieces);
+      const back = await sheet();
+      if (JSON.stringify(back) !== JSON.stringify({ rows: ALL.rows, headings: ALL.headings })) problems.push(`H1 shown again: the sheet shows ${JSON.stringify(back)}, expected every row`);
       if (problems.length) throw new Error(problems.join(" | "));
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }

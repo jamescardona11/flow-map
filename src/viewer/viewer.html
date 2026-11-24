@@ -192,6 +192,8 @@
   #zoomGroup button:hover:not(:disabled), #compareGroup button:hover:not(:disabled), #capGroup button:hover:not(:disabled) { background:#202833; }
   #compareGroup button.active, #capGroup button.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
   #compareGroup button:disabled { opacity:.45; cursor:default; }
+  #finishedBtn { flex:none; height:32px; border-radius:999px; }
+  #finishedBtn.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
   #zlabel { align-self:stretch; display:flex; align-items:center; justify-content:center; min-width:42px; text-align:center; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
   #empty { position:absolute; left:calc((100% - var(--dock-right)) / 2); top:30%; transform:translate(-50%, -50%); width:min(560px, calc(100% - var(--dock-right) - 32px)); padding:24px; text-align:center; color:var(--muted); cursor:default; user-select:text; -webkit-user-select:text; }
   #empty h2 { margin:0 0 8px; font-size:22px; line-height:1.3; color:var(--fg); }
@@ -276,11 +278,14 @@
   #sheet .wide { grid-template-columns:1fr; } #sheet .row { display:flex; gap:10px; margin:0 0 18px; }
   #sheet .it .op { display:inline-block; min-width:70px; font:600 11px system-ui; text-transform:uppercase; letter-spacing:.06em; }
   #sheet .op.add { color:#7fd8a4; } #sheet .op.remove { color:#ff9c9c; } #sheet .op.change { color:#f0c060; }
+  .node .piece.done .name, .node .piece.done .line { text-decoration:line-through; }
+  .node .piece.outdated { opacity:.55; }
   .node .piece .badges { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; } .node .piece .badges:empty { display:none; }
   .node .badge { font:600 10px system-ui; border-radius:999px; padding:1px 8px; background:var(--bg); border:1px solid var(--line2); color:var(--muted); }
   .node .badge.risk-high { background:#4a1d1d; color:#ff9c9c; border-color:#6b2a2a; } .node .badge.risk-medium { background:#4a3410; color:#f0c060; border-color:#6b4a14; }
   #sheet h3 { margin:26px 0 10px; font-size:13px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); } #sheet .it.high { border-left:3px solid #b04a4a; } #sheet .it.medium { border-left:3px solid #a8791f; } #sheet .it.low { border-left:3px solid #3a4756; }
   #sheet .it .chip { display:inline-block; font:600 11px system-ui; letter-spacing:.05em; border-radius:999px; padding:2px 10px; border:1px solid var(--line2); background:var(--panel2); color:var(--muted); }
+  #sheet .it.done b, #sheet .it.done .why { text-decoration:line-through; } #sheet .it.outdated { opacity:.55; } #sheet .it .chip + .chip { margin-left:6px; }
   #sheet .it .chip.sev { margin-bottom:8px; text-transform:uppercase; } #sheet .it .chip.ev { margin-top:10px; }
   #sheet .it .chip.high { background:#4a1d1d; color:#ff9c9c; border-color:#6b2a2a; } #sheet .it .chip.medium, #sheet .it .chip.deduced { background:#4a3410; color:#f0c060; border-color:#6b4a14; }
   #sheet .it .chip.verified { background:#12261b; color:var(--ok); border-color:#2f6b4a; } #sheet .it .chip.read { background:#122230; color:var(--accent); border-color:#2a4a66; }
@@ -495,6 +500,7 @@
     <div id="capGroup" role="group" aria-label="What the board draws" title="All: the pieces with their first real capture. Screens: only the real-screen flows. Map: only the pieces." hidden>
       <button data-cap="all">All</button><button data-cap="screens">Screens</button><button data-cap="map">Map</button>
     </div>
+    <button id="finishedBtn" type="button" aria-pressed="false" title="Hide the pieces, critical points and decisions that are done or outdated. The map is not changed." hidden>Hide finished</button>
     <button id="studyBtn" hidden title="Question cards: answer, then see the piece that holds the answer ( S )">Cards</button>
     <button id="tourBtn" hidden title="Walk one path step by step ( T )">Tour</button>
     <div id="zoomGroup" role="group" aria-label="Zoom">
@@ -827,12 +833,20 @@ const HAS_SHOTS = galleryFlows.size > 0 && screens.some(s => s.meta?.kind === 'p
 const SHOT_H = 110;
 const CAPKEY = 'captures:' + DATA.title;
 let capMode = HAS_SHOTS && ['all', 'screens', 'map'].includes(store.get(CAPKEY)) ? store.get(CAPKEY) : 'all';
+// "Hide finished" takes the pieces, critical points and decisions that are done or outdated off the board and the Critical sheet (their data stays).
+const LIFE_MARK = { done: 'hecha', outdated: 'obsoleta' };
+const isFinished = x => x.status in LIFE_MARK;
+const HAS_FINISHED = screens.some(s => isFinished(s.meta || {})) || [...(meta.risks || []), ...(meta.decisions || [])].some(isFinished);
+const FINISHEDKEY = 'finished:' + DATA.title;
+let hideFinished = HAS_FINISHED && store.get(FINISHEDKEY) === 'hidden';
+const finishedScreen = s => hideFinished && s.meta?.kind === 'piece' && isFinished(s.meta);
 const shotH = s => HAS_SHOTS && capMode === 'all' && shotsOf(s).length ? SHOT_H : 0;  // the room the capture takes above the card of a piece
-const flowDrawn = f => !HAS_SHOTS || view === 'screens' ? !hidden.has(f.id) : capMode === 'screens' ? galleryFlows.has(f.id) : !galleryFlows.has(f.id) && !hidden.has(f.id);
-const shownScreens = () => screens.filter(s => flowDrawn(flowOf[s.flow]) || inOpenFlow(s.id));
+const flowChosen = f => !HAS_SHOTS || view === 'screens' ? !hidden.has(f.id) : capMode === 'screens' ? galleryFlows.has(f.id) : !galleryFlows.has(f.id) && !hidden.has(f.id);
+const flowDrawn = f => flowChosen(f) && !(screens.some(s => s.flow === f.id) && screens.filter(s => s.flow === f.id).every(finishedScreen));  // a view with only finished pieces is not drawn
+const shownScreens = () => screens.filter(s => (flowDrawn(flowOf[s.flow]) || inOpenFlow(s.id)) && !finishedScreen(s));
 // every band of the board: one for each visible view and, after the view of its piece, the open flow map
 const bandsOf = () => visibleFlows().flatMap(f => {
-  const ids = screens.filter(s => s.flow === f.id && !inOpenFlow(s.id)).map(s => s.id);
+  const ids = screens.filter(s => s.flow === f.id && !inOpenFlow(s.id) && !finishedScreen(s)).map(s => s.id);
   const own = [{ flow: f, ids }];
   return openFlow && byId[openFlow.piece].flow === f.id ? [...own, { flow: FLOWMAP, ids: openFlow.ids }] : own;
 }).filter(b => b.ids.length);
@@ -1117,9 +1131,10 @@ function pieceBody(s, img, badge = null) {
   const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service', media = mediaOf(s);
   const lines = (m.lines || []).slice(0, 2);
   const chips = el('span', 'chips'), viewer = el('span', 'viewer');
-  const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, ...(img ? [img] : []), ...(badge ? [badge] : []),
+  const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : '') + (isFinished(m) ? ' ' + m.status : ''), null, ...(img ? [img] : []), ...(badge ? [badge] : []),
     el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)),
       el('span', 'badges', null,
+        ...(isFinished(m) ? [el('span', 'badge life ' + m.status, LIFE_MARK[m.status])] : []),
         ...(m.risk ? [Object.assign(el('span', 'badge risk-' + m.risk, (m.risks > 1 ? m.risks + ' critical points' : 'critical point') + ' · ' + m.risk), { title: 'Something delicate lives here. See the Critical view.' })] : []),
         ...(m.stale ? [el('span', 'badge stale', 'code changed')] : []),
         ...(m.tags || []).map(t => Object.assign(el('span', 'badge tag', t), { title: 'Show only the pieces tagged ' + t, onclick: e => { e.stopPropagation(); filterTag(t); } }))),
@@ -1551,14 +1566,18 @@ const SHEETS = {
   critical: () => {
     const EV = { verified: 'checked against the code', read: 'read earlier, not checked again', deduced: 'deduced, not checked' }, order = ['high', 'medium', 'low'];
     const row = (cls, title, text, x, severity) => {
-      const b = item(cls, title, text, '→ ' + x.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(x.nodes[0]));
+      const target = x.nodes.find(n => byId[n] && !finishedScreen(byId[n])) || x.nodes[0];  // a piece that is hidden cannot be shown
+      const b = item(cls + (isFinished(x) ? ' ' + x.status : ''), title, text, '→ ' + x.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(target));
       b.children[1].classList.add('why');
       b.insertBefore(el('span', 'chip ev ' + x.evidence, EV[x.evidence]), b.lastChild);
+      if (isFinished(x)) b.insertBefore(el('span', 'chip ev', LIFE_MARK[x.status]), b.lastChild);
+      if (x.confirmed) b.insertBefore(el('span', 'chip ev', 'confirmada ' + x.confirmed), b.lastChild);
       if (severity) b.prepend(el('span', 'chip sev ' + severity, severity));
       return b;
     };
-    const risks = (meta.risks || []).slice().sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
-    const decs = meta.decisions || [];
+    const shown = x => !(hideFinished && isFinished(x));
+    const risks = (meta.risks || []).filter(shown).sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+    const decs = (meta.decisions || []).filter(shown);
     return ['Critical', 'Where this system is delicate, and what was decided and at what cost. Each row says how sure it is.', 'wide', [
       el('h3', '', `Critical points · ${risks.length}`),
       ...risks.map(r => row(r.severity, r.title, r.why + (r.mitigation ? '  ·  What contains it: ' + r.mitigation : ''), r, r.severity)),
@@ -1644,7 +1663,8 @@ function rebuildMap(first = false) {
   const empty = !shownScreens().length;
   $('empty').hidden = !empty;
   if (empty) {
-    if (screens.length) $('empty').textContent = 'All flows are hidden. Use Flows to show some.';
+    if (hideFinished) $('empty').textContent = 'Every piece is finished and hidden. Use Hide finished to show them.';
+    else if (screens.length) $('empty').textContent = 'All flows are hidden. Use Flows to show some.';
     else showEmptyMapHelp();
     return;
   }
@@ -1731,6 +1751,17 @@ syncCap();
 document.querySelectorAll('#capGroup button').forEach(b => b.onclick = () => {
   capMode = b.dataset.cap; openFlow = null; syncCap(); store.set(CAPKEY, capMode === 'all' ? null : capMode); rebuildMap(); fit();
 });
+function syncFinished() {
+  $('finishedBtn').hidden = !HAS_FINISHED;
+  $('finishedBtn').classList.toggle('active', hideFinished);
+  $('finishedBtn').setAttribute('aria-pressed', String(hideFinished));
+}
+syncFinished();
+$('finishedBtn').onclick = () => {
+  hideFinished = !hideFinished; openFlow = null; syncFinished(); store.set(FINISHEDKEY, hideFinished ? 'hidden' : null);
+  rebuildMap(); fit();
+  if (SHEETS[view]) setView(view);
+};
 $('compareGroup').hidden = !hasBefore;  // a map with no "before" has nothing to compare
 document.querySelectorAll('#compareGroup button').forEach(b => b.onclick = () => {
   mode = b.dataset.mode; syncCompare(); store.set('compare', mode); rebuildMap();

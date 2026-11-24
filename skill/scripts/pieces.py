@@ -404,10 +404,10 @@ def build(folder, accept):
         n = nodes.get(s["id"])
         if not n: continue
         anchors = code.get(n["id"], [])
-        rs = sorted((r["severity"] for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=SEVERITY.index)
+        rs = sorted((r["severity"] for r in arch.get("risks", []) if n["id"] in r["nodes"] and r.get("status") not in LIFE_MARK), key=SEVERITY.index)  # a risk that is done or outdated no longer marks its piece
         s["title"], s["description"] = n["title"], n["summary"]
         s["meta"] = {"kind": "piece", "type": n["type"], "lines": n.get("lines", []), "media": n.get("media", []), "tags": n.get("tags", []),
-                     **({"highlight": True} if n.get("highlight") else {}), **({"opens": flow_of[n["opens"]]} if n.get("opens") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}),
+                     **({"highlight": True} if n.get("highlight") else {}), **({"opens": flow_of[n["opens"]]} if n.get("opens") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}), **({"status": n["status"]} if n.get("status") in LIFE_MARK else {}),
                      **({"risk": rs[0], "risks": len(rs)} if rs else {})}
     # a piece taken out of the source leaves the map, with its arrows; captures and diagrams are not pieces of the source and stay
     gone = {s["id"] for s in mp["screens"] if s["id"] not in ids and s.get("meta", {}).get("kind") == "piece" and s["meta"].get("type") in TYPES}
