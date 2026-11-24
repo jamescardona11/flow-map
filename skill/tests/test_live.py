@@ -1,5 +1,6 @@
 """Tests for the live map of a Claude Code session: the SessionStart hook finds the map of a session or starts it, and never disturbs."""
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -113,6 +114,21 @@ class DrainTest(HookCase):
         runner.prompts = []
         return runner
 
+    def read_delta(self, seen):
+        """A runner that leaves the new conversation text it was given in `seen`, and changes nothing."""
+        def runner(prompt, folder):
+            seen.append((self.map / "live-delta.md").read_text())
+            return True
+        return runner
+
+    def runs_log(self):
+        path = self.home / "live" / "runs.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def quiet(self):
+        """A moment when the session has been quiet long enough for a non-final notice to be due."""
+        return time.time() + live.IDLE_SECONDS + 1
+
     def test_the_title_of_the_map_is_the_name_the_person_gave_the_session_and_its_topic_and_needs_no_run(self):
         self.say({"type": "custom-title", "customTitle": "sagrado"}, {"type": "ai-title", "aiTitle": "Sagrado Corazón ER patients integration"})
         self.notice()
@@ -205,7 +221,7 @@ class DrainTest(HookCase):
         self.assertEqual(live.drain_once(runner), (0, False), "nothing new: nothing to do")
 
     def test_a_session_that_is_still_busy_waits_and_an_edit_the_builder_refuses_leaves_the_map_as_it_was(self):
-        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.say({"type": "user", "message": {"content": "Hello " + "x" * live.MIN_DELTA_CHARS}})
         self.notice()
         runner = self.edit(lambda src: None)
         self.assertEqual(live.drain_once(runner), (0, True))
@@ -380,7 +396,7 @@ class DrainTest(HookCase):
         self.assertEqual(([d["id"] for d in archive["decisions"]], [r["id"] for r in archive["risks"]]), (["old"], ["fixed"]))
 
     def test_the_last_update_of_a_session_asks_for_a_consolidation_and_a_normal_one_does_not(self):
-        self.say({"type": "user", "message": {"content": "One"}})
+        self.say({"type": "user", "message": {"content": "One " + "x" * live.MIN_DELTA_CHARS}})
         self.notice()
         normal = self.edit(lambda src: None)
         live.drain_once(normal, now=time.time() + live.IDLE_SECONDS + 1)
@@ -395,7 +411,7 @@ class DrainTest(HookCase):
         self.say({"type": "user", "message": {"content": "One"}})
         self.notice(final=True)
         live.drain_once(self.edit(lambda src: None))
-        self.say({"type": "user", "message": {"content": "Two"}})
+        self.say({"type": "user", "message": {"content": "Two " + "x" * live.MIN_DELTA_CHARS}})
         self.notice()
         later = self.edit(lambda src: None)
         self.assertEqual(live.drain_once(later), (0, True), "an ordinary notice waits for the quiet time")
@@ -491,6 +507,82 @@ class DrainTest(HookCase):
         queue = json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())
         self.assertEqual((queue["seq"], queue["final"], len(started)), (2, True, 1))
         with self.assertRaises(ValueError): live.request_update(str(self.base), "unknown", spawn=started.append)
+
+    def test_every_call_of_the_runner_leaves_a_record_that_tells_a_run_that_changed_the_map_from_one_that_did_not(self):
+        keys = {"at", "session", "final", "delta", "cost", "ok", "changed", "seconds", "attempt"}
+        unchanged = self.edit(lambda src: None)  # it writes the file again, in another format, with the same content
+        self.say({"type": "user", "message": {"content": "x" * 1500}})
+        self.notice(final=True)
+        live.drain_once(lambda prompt, folder: (unchanged(prompt, folder), 0.25))
+        self.say({"type": "user", "message": {"content": "y" * 1500}})
+        self.notice()
+        live.drain_once(self.edit(lambda src: src.update(title="Another title")), now=self.quiet())
+        self.say({"type": "user", "message": {"content": "z" * 1500}})
+        self.notice()
+        live.drain_once(self.edit(lambda src: src["edges"].append({"from": "session", "to": "nowhere"})), now=self.quiet())
+
+        records = self.runs_log()
+        self.assertEqual(len(records), 4, "one record for each call of the runner: two accepted runs and the two attempts the builder refused")
+        first, second, *refused = records
+        for record in (first, second, *refused): self.assertEqual(set(record), keys)
+        self.assertEqual((first["session"], first["final"], first["delta"], first["cost"], first["ok"], first["changed"], first["attempt"]),
+                         ("0a6b0073", True, 1508, 0.25, True, False, 1))
+        self.assertEqual((second["final"], second["delta"], second["cost"], second["ok"], second["changed"], second["attempt"]), (False, 1508, 0, True, True, 1))
+        self.assertTrue(all(isinstance(r["at"], str) and r["seconds"] >= 0 for r in (first, second, *refused)))
+        self.assertEqual([(r["attempt"], r["ok"], r["changed"]) for r in refused], [(1, False, True), (2, False, True)], "the builder refused both: two records, none accepted")
+
+    def test_a_thin_notice_is_held_without_losing_its_text_and_a_final_notice_runs_whatever_its_size(self):
+        seen = []
+        runner = self.read_delta(seen)
+        self.say({"type": "user", "message": {"content": "a" * 600}})
+        self.notice()
+        self.assertEqual(live.drain_once(runner, now=self.quiet())[1], False, "the notice is seen: the drainer can leave")
+        self.assertEqual((seen, self.registry()["done_seq"]), ([], 1))
+
+        self.say({"type": "user", "message": {"content": "b" * 600}})  # 600 alone is thin, with the first it is enough
+        self.notice()
+        live.drain_once(runner, now=self.quiet())
+        self.assertEqual(seen, [f"PERSON: {'a' * 600}\n\nPERSON: {'b' * 600}"], "one run reads all the text that was held")
+
+        self.say({"type": "user", "message": {"content": "c" * 50}})
+        self.notice(final=True)
+        live.drain_once(runner)
+        self.assertEqual(seen[1:], [f"PERSON: {'c' * 50}"], "a final notice runs even with a few characters")
+        self.assertEqual([(r.get("skipped"), r["delta"]) for r in self.runs_log()], [("thin", 608), (None, 1218), (None, 58)])
+
+    def test_a_session_at_its_cap_of_the_day_gets_no_run_for_a_notice_that_is_not_final_and_starts_again_the_next_day(self):
+        seen = []
+        runner = self.read_delta(seen)
+        text = lambda letter: {"type": "user", "message": {"content": letter * 1500}}
+        with mock.patch.object(live, "MAX_RUNS_PER_DAY", 2):
+            for letter in "ab":
+                self.say(text(letter))
+                self.notice()
+                live.drain_once(runner, now=self.quiet())
+            self.say(text("c"))
+            self.notice()
+            live.drain_once(runner, now=self.quiet())
+            self.assertEqual((len(seen), self.registry()["done_seq"]), (2, 3), "the third notice is seen and not run")
+
+            self.say(text("d"))
+            self.notice(final=True)
+            live.drain_once(runner)
+            self.assertEqual(seen[2], f"PERSON: {'c' * 1500}\n\nPERSON: {'d' * 1500}", "a final notice runs at the cap and reads what the cap held back")
+
+            self.say(text("e"))
+            self.notice()
+            live.drain_once(runner, now=self.quiet())
+            self.assertEqual(len(seen), 3)
+
+            tomorrow = datetime.date.today() + datetime.timedelta(days=1)
+            class Tomorrow(datetime.date):
+                today = classmethod(lambda cls: tomorrow)
+            with mock.patch.object(live.datetime, "date", Tomorrow):
+                self.say(text("f"))
+                self.notice()
+                live.drain_once(runner, now=self.quiet())
+            self.assertEqual(seen[3], f"PERSON: {'e' * 1500}\n\nPERSON: {'f' * 1500}", "a new day: the run happens and reads the text the cap held back")
+        self.assertEqual([r.get("skipped") for r in self.runs_log()], [None, None, "cap", None, "cap", None])
 
     def test_the_command_line_that_the_app_runs_for_an_update_reports_an_unknown_session_and_does_not_crash(self):
         err = io.StringIO()

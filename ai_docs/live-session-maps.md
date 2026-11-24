@@ -28,6 +28,14 @@ Every run reports its cost; `live/spend.json` keeps the day's total and the regi
 drainer stops for the day and writes one line in `drain.log`. One run is also limited by `--max-budget-usd 1`.
 When a local Claude login exists and no external route is enabled (`ANTHROPIC_BASE_URL`, Bedrock, Vertex, Foundry, Mantle or Anthropic AWS), the run does not get `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`: it uses the login, not a key left in the shell.
 
+Two gates keep the drainer from paying for runs that are not worth it. A notice that is not final, with less than `MIN_DELTA_CHARS` (1000) of new
+conversation, does not start a run, and neither does one for a session that already had `MAX_RUNS_PER_DAY` (60) calls of the runner today (the
+count is `runs_today` in the registry entry and starts again each day). The notice is marked seen but the offset stays, so the next update that runs
+reads all the text that was held. A final notice (session end, compaction, the "Update summary" button) always runs. Every call of the runner, and
+every notice that was held, adds one line to `live/runs.jsonl`: time, session (8 characters), `final`, `delta` (characters of new text), `cost`,
+`ok` (the update was accepted), `changed` (`pieces.json` has other content after the run), `seconds` and `attempt`; a held notice has `skipped`
+(`thin` or `cap`) instead of `cost`, `ok`, `changed`, `seconds` and `attempt`. Use it to decide the next limits.
+
 The map is a state, not a log: it answers what is being built now (`title` and the summary of the node `session`), which parts of the system
 it touches, what is decided and what is open. The model prunes as well as adds: a fixed risk is removed, a stale node is renamed, and an
 update that is the last of the session (SessionEnd, PreCompact or "update now") asks for a consolidation of the whole map. Whatever the

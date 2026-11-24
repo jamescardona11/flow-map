@@ -96,6 +96,8 @@ TURNS_BEFORE_RUN = 8  # or this many turns without an update, however busy
 POLL_SECONDS = 10
 MAX_FAILURES = 3  # after this many failed updates of the same part of the transcript, that part is skipped
 MAX_DELTA_CHARS = 40000
+MIN_DELTA_CHARS = 1000  # a notice that is not final, with less new conversation than this, waits: the text is kept for the next update
+MAX_RUNS_PER_DAY = 60  # per session; after this many calls of the runner in a day, only a final notice runs
 CHUNK_BYTES = 4_000_000  # a transcript is read in pieces: one of them can weigh hundreds of megabytes
 TAIL_BYTES = 150_000  # a session that was running before its map existed starts from this much of the end of its transcript
 RUN_TIMEOUT = 600
@@ -147,6 +149,29 @@ def _bump(sid, cost):
             registry[sid]["spent"] = round(registry[sid].get("spent", 0) + cost, 4)
             registry[sid]["runs"] = registry[sid].get("runs", 0) + 1
             _write_json_atomic(registry_path(), registry)
+
+
+def _runs_today(entry):
+    counter = entry.get("runs_today") or {}
+    return counter.get("n", 0) if counter.get("day") == datetime.date.today().isoformat() else 0
+
+
+def _count_run(sid):
+    """One more call of the runner for the session today. Not `runs`: that one counts only the runs that reported a cost."""
+    with _locked():
+        registry = _read(registry_path(), {})
+        if sid in registry:
+            registry[sid]["runs_today"] = {"day": datetime.date.today().isoformat(), "n": _runs_today(registry[sid]) + 1}
+            _write_json_atomic(registry_path(), registry)
+
+
+def _record_run(sid, **fields):
+    """One line of `live/runs.jsonl` for each call of the runner and for each notice that was not run, so that the next decisions use data."""
+    record = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "session": sid[:8], **fields}
+    try:
+        with open(os.path.join(data_dir(), "live", "runs.jsonl"), "a", encoding="utf-8") as log:
+            log.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except OSError: pass
 
 
 def _size(path):
@@ -523,10 +548,16 @@ def _update(sid, entry, q, runner):
     folder = entry["folder"]
     transcript = q.get("transcript") or entry.get("transcript", "")
     start = entry.get("offset")
-    delta, offset, more = condense(transcript, start if start is not None else start_offset(transcript))
+    if start is None: start = start_offset(transcript)
+    delta, offset, more = condense(transcript, start)
     unfinished = bool(delta) and more  # a long stretch of conversation takes several updates
     done = {"done_seq": q["seq"] - 1 if unfinished else q["seq"], "offset": offset, "failures": 0, "retry_at": 0}
     if not delta: return done
+    final = _final_pending(entry, q)
+    skipped = "" if final else "thin" if len(delta) < MIN_DELTA_CHARS else "cap" if _runs_today(entry) >= MAX_RUNS_PER_DAY else ""
+    if skipped:  # the notice is seen, the offset stays: the text is read by the next update that runs
+        _record_run(sid, final=False, delta=len(delta), skipped=skipped)
+        return {**done, "done_seq": q["seq"], "offset": start}
     path, delta_path = os.path.join(folder, "pieces.json"), os.path.join(folder, "live-delta.md")
     _recover(folder)
     source = json.loads(_text(path))
@@ -539,23 +570,30 @@ def _update(sid, entry, q, runner):
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
         for attempt in range(2):  # a refused edit gets one more run that is told why
             if attempt and budget_spent(read_control()): break  # the first attempt may have spent the day's budget
-            ok, cost, why = _outcome(runner(_prompt(folder, problems, _final_pending(entry, q)), folder))
-            _bump(sid, cost)
-            if why or not ok: break
-            try: source = _restore_pins(json.loads(_text(path)), pins)
-            except ValueError as error:
-                problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
-                with open(path, "w", encoding="utf-8") as f: f.write(before)
-                continue
-            moved = _removed(json.loads(before), source)
-            for kind, items in compact(sanitize(source)).items(): moved.setdefault(kind, []).extend(items)
-            with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
-            found = _size_problems(source) or _build_problems(folder)
-            if not found:
-                _archive(folder, moved)  # only when the update stands: a retry would archive the same items twice
-                generated = _without_name(entry.get("name", ""), source.get("title", entry.get("generated", "")))  # `_refresh_title` left `name · topic` there
-                return {**done, "generated": generated, "title": _compose(entry.get("name", ""), generated) or entry.get("title")}
-            problems = "\n".join(found)
+            was, started, cost, changed, accepted = _read(path, None), time.time(), 0.0, False, False
+            try:
+                ok, cost, why = _outcome(runner(_prompt(folder, problems, final), folder))
+                changed = _read(path, None) != was
+                _bump(sid, cost)
+                if why or not ok: break
+                try: source = _restore_pins(json.loads(_text(path)), pins)
+                except ValueError as error:
+                    problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
+                    with open(path, "w", encoding="utf-8") as f: f.write(before)
+                    continue
+                moved = _removed(json.loads(before), source)
+                for kind, items in compact(sanitize(source)).items(): moved.setdefault(kind, []).extend(items)
+                with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
+                found = _size_problems(source) or _build_problems(folder)
+                if not found:
+                    accepted = True
+                    _archive(folder, moved)  # only when the update stands: a retry would archive the same items twice
+                    generated = _without_name(entry.get("name", ""), source.get("title", entry.get("generated", "")))  # `_refresh_title` left `name · topic` there
+                    return {**done, "generated": generated, "title": _compose(entry.get("name", ""), generated) or entry.get("title")}
+                problems = "\n".join(found)
+            finally:  # also when the runner raises: the cost of that run is what the record is for
+                _count_run(sid)
+                _record_run(sid, final=final, delta=len(delta), cost=cost, ok=accepted, changed=changed, seconds=round(time.time() - started, 1), attempt=attempt + 1)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
         _log("drain.log", f"{sid[:8]}: update failed. {(why or problems)[:300]}")
     except BaseException:
