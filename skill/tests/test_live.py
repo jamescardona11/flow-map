@@ -138,6 +138,26 @@ class DrainTest(HookCase):
         self.notice()
         self.assertEqual(self.registry()["title"], "QUERY · Asistente de Cerebro: dinero por estancia")
 
+    def test_an_update_that_leaves_the_composed_title_in_the_map_keeps_the_topic_alone_and_the_name_once(self):
+        self.say({"type": "custom-title", "customTitle": "fflags"}, {"type": "ai-title", "aiTitle": "Resolver de flags"})
+        self.notice()
+        self.assertEqual(self.source()["title"], "fflags · Resolver de flags")  # the refresh puts the composed title in the map
+        self.say({"role": "user", "type": "user", "message": {"content": "una pregunta"}})
+        self.notice(final=True)
+        decision = {"id": "db", "title": "Use Postgres", "why": "Said so", "nodes": ["session"], "evidence": "deduced"}
+        live.drain_once(self.edit(lambda source: source.update(decisions=[decision])))  # the run does not touch `title`
+        entry = self.registry()
+        self.assertEqual((entry["generated"], entry["title"]), ("Resolver de flags", "fflags · Resolver de flags"))
+
+    def test_a_stored_topic_that_already_carries_the_name_shows_the_name_once_on_the_next_title_refresh(self):
+        live._save_entry(SESSION["session_id"], {"generated": "FFlags · fflags · Resolver de flags"})
+        self.say({"type": "custom-title", "customTitle": "fflags"})
+        self.notice()
+        title = "fflags · Resolver de flags"
+        self.assertEqual(self.registry()["title"], title)
+        self.assertEqual(self.source()["title"], title)
+        self.assertEqual(json.loads((self.map / "map.json").read_text())["title"], title)
+
     def test_a_notice_is_left_for_each_turn_and_the_drainer_starts_only_when_none_runs(self):
         self.assertEqual(len(self.notice()), 1)
         with open(self.home / "live" / "drain.lock", "a") as lock:  # a drainer is running

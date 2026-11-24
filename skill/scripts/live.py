@@ -313,9 +313,15 @@ def transcript_title(transcript, name=""):
     return name, topic
 
 
+def _without_name(name, text):
+    """`text` without the `name · ` that a composed title puts in front, however many times and in any case."""
+    return re.sub(rf"^(?:{re.escape(name)} · )+", "", text, flags=re.I) if name else text
+
+
 def _compose(name, topic):
     """`name · topic`, with no part twice."""
     topic = re.sub(r"\s*⑂.*$", "", topic).strip()  # a forked session's `ai-title` carries the start of its first prompt after ⑂
+    topic = _without_name(name, topic)
     if topic.lower() == name.lower(): topic = ""
     return " · ".join(part for part in (name, topic) if part)
 
@@ -547,7 +553,7 @@ def _update(sid, entry, q, runner):
             found = _size_problems(source) or _build_problems(folder)
             if not found:
                 _archive(folder, moved)  # only when the update stands: a retry would archive the same items twice
-                generated = source.get("title", entry.get("generated", ""))
+                generated = _without_name(entry.get("name", ""), source.get("title", entry.get("generated", "")))  # `_refresh_title` left `name · topic` there
                 return {**done, "generated": generated, "title": _compose(entry.get("name", ""), generated) or entry.get("title")}
             problems = "\n".join(found)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
