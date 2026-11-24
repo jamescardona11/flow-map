@@ -107,6 +107,7 @@ CLAUDE_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_
 EXTERNAL_ROUTES = ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS")
 # What a map keeps. The overflow is moved to pieces.archive.json, oldest first, so that the file the model reads (and is paid for) stays small.
 LIMITS = {"decisions": 15, "risks": 12, "glossary": 10, "cards": 10}
+DONE_KEEP_DAYS = 14  # a `done` or `outdated` decision or risk stays this many days after its `confirmed` date, then it goes to the archive
 SESSION_WALKTHROUGH = "sesion"  # the history of a session lives in the Changes view of the app: this walkthrough is not kept
 REMOVABLE = ("decisions", "risks", "glossary")  # what the model may remove to keep the map a state; nothing it removes is lost
 MAX_STEPS = 30  # milestones of a walkthrough
@@ -196,20 +197,21 @@ def _severity(item): return {"high": 0, "medium": 1, "low": 2}.get(item.get("sev
 
 
 def compact(source):
-    """Keeps each list within LIMITS. What goes is returned, to be archived. Replaced decisions go first. Then each item comes from the
-    subject (the first tag; no tag is one subject) that has most items, so a subject is not emptied while another keeps all: the oldest
-    of that subject, its low risks first. A tie goes to the subject with the oldest item. Pinned items stay.
+    """Keeps each list within LIMITS. What goes is returned, to be archived. The finished go first: decisions replaced, then done, then
+    outdated; risks done, then outdated; inside a group the oldest `confirmed` first (no date counts as the oldest). Then each item comes
+    from the subject (the first tag; no tag is one subject) that has most items, so a subject is not emptied while another keeps all: the
+    oldest of that subject, its low risks first. A tie goes to the subject with the oldest item. Pinned items stay.
     Glossary and cards go oldest first. Returns the dict of what was moved, by list."""
     moved = {}
 
     def subject(item): return (item.get("tags") or [""])[0]
 
-    def take(kind, order, by_subject=False, first=lambda item: False):
+    def take(kind, order, by_subject=False, finished=lambda item: None):
         items, limit = source.get(kind, []), LIMITS.get(kind)
         if limit is None or len(items) <= limit: return set()
         excess = len(items) - limit
         candidates = [i for i in order if not items[i].get("pinned")]
-        gone = [i for i in candidates if first(items[i])][:excess]
+        gone = sorted((i for i in candidates if finished(items[i]) is not None), key=lambda i: (finished(items[i]), str(items[i].get("confirmed") or "")))[:excess]
         left = [i for i in candidates if i not in gone]
         while len(gone) < excess and left:
             size = Counter(subject(x) for i, x in enumerate(items) if i not in gone)
@@ -222,7 +224,7 @@ def compact(source):
         return {items[i].get("id") for i in gone}
 
     decisions = source.get("decisions", [])
-    gone = take("decisions", range(len(decisions)), by_subject=True, first=lambda d: d.get("status") == "replaced")
+    gone = take("decisions", range(len(decisions)), by_subject=True, finished=lambda d: {"replaced": 0, "done": 1, "outdated": 2}.get(d.get("status")))
     again = [d for d in source.get("decisions", []) if d.get("replaced_by") in gone]  # a decision that was replaced by one that left goes with it
     if again:
         moved.setdefault("decisions", []).extend(again)
@@ -231,7 +233,7 @@ def compact(source):
     for r in source.get("risks", []):
         if r.get("decision") in gone: del r["decision"]
     risks = source.get("risks", [])
-    take("risks", sorted(range(len(risks)), key=lambda i: (-_severity(risks[i]), i)), by_subject=True)
+    take("risks", sorted(range(len(risks)), key=lambda i: (-_severity(risks[i]), i)), by_subject=True, finished=lambda r: {"done": 0, "outdated": 1}.get(r.get("status")))
     for kind in ("glossary", "cards"): take(kind, list(range(len(source.get(kind, [])))))
     kept = []
     for t in source.get("walkthroughs", []):
@@ -266,6 +268,50 @@ def _removed(before, after):
         lost = [x for x in before.get(kind, []) if isinstance(x, dict) and x.get("id") not in kept and not x.get("pinned")]
         if lost: gone[kind] = lost
     return gone
+
+
+def _date(value, today):
+    """The date of a `confirmed` value, or None when it is not a real YYYY-MM-DD date that is today or earlier."""
+    if not (isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)): return None
+    try: day = datetime.date.fromisoformat(value)
+    except ValueError: return None
+    return day if day <= today else None
+
+
+def _stamp(source, before, today):
+    """Keeps `confirmed` true by code: today on a node, decision or risk that is new or has other content than in `before`; on an unchanged one
+    the date it had (today if none), or a valid date that the run wrote on it to say it still holds. A malformed or future date goes back to the old one."""
+    for kind in ("nodes", "decisions", "risks"):
+        old = {x.get("id"): x for x in before.get(kind, []) if isinstance(x, dict)}
+        for item in source.get(kind, []):
+            if not isinstance(item, dict): continue
+            previous = old.get(item.get("id"))
+            content = lambda x: {k: v for k, v in x.items() if k != "confirmed"}
+            if previous is None or content(previous) != content(item): item["confirmed"] = today.isoformat()
+            elif not _date(item.get("confirmed"), today):
+                item["confirmed"] = previous["confirmed"] if _date(previous.get("confirmed"), today) else today.isoformat()
+    return source
+
+
+def _finished(source, today):
+    """Takes out the `done` and `outdated` decisions and risks that were confirmed more than DONE_KEEP_DAYS days ago. Not a pinned one, not a node,
+    and not a decision that another decision still points to with `replaced_by`. A risk that pointed at a decision that left loses that reference.
+    Returns what was taken, by list, to be archived."""
+    pointed = {d.get("replaced_by") for d in source.get("decisions", []) if isinstance(d, dict)}
+    moved = {}
+    for kind in ("decisions", "risks"):
+        def old(x):
+            day = _date(x.get("confirmed"), today)
+            return bool(day) and (today - day).days > DONE_KEEP_DAYS and x.get("status") in ("done", "outdated") and not x.get("pinned") and x.get("id") not in pointed
+        items = source.get(kind, [])
+        gone = [x for x in items if isinstance(x, dict) and old(x)]
+        if gone:
+            moved[kind] = gone
+            source[kind] = [x for x in items if not any(x is g for g in gone)]
+    left = {d.get("id") for d in moved.get("decisions", [])}
+    for r in source.get("risks", []):
+        if r.get("decision") in left: del r["decision"]
+    return moved
 
 
 def _archive(folder, moved):
@@ -461,7 +507,7 @@ def _restore_pins(source, pins):
 
 
 FINAL_NOTE = ("This is the final update of the session, or the person asked for one now. Besides the new text, read the whole map as a stranger "
-              "would: remove what is fixed or no longer true, rename what has another name now, merge what repeats, and rewrite `title` and the "
+              "would: set `status` to `done` on what is fixed or finished and to `outdated` on what is no longer true (do not remove it), rename what has another name now, merge what repeats, and rewrite `title` and the "
               "summary of the node `session` so they say what the session is doing at this moment, and bring its four `sections` up to date the same way.")
 
 
@@ -567,6 +613,7 @@ def _update(sid, entry, q, runner):
     _archive(folder, moved)
     _write_json_atomic(path, source)
     before = _text(path)
+    today = datetime.date.today()  # one date for the whole update
     pins, problems, why = _items(source), "", ""
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
@@ -583,7 +630,10 @@ def _update(sid, entry, q, runner):
                     problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
                     with open(path, "w", encoding="utf-8") as f: f.write(before)
                     continue
-                moved = _removed(json.loads(before), source)
+                baseline = json.loads(before)
+                _stamp(source, baseline, today)
+                moved = _removed(baseline, source)
+                for kind, items in _finished(source, today).items(): moved.setdefault(kind, []).extend(items)
                 for kind, items in compact(sanitize(source)).items(): moved.setdefault(kind, []).extend(items)
                 with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
                 found = _size_problems(source) or _build_problems(folder)

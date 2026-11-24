@@ -37,13 +37,17 @@ every notice that was held, adds one line to `live/runs.jsonl`: time, session (8
 (`thin` or `cap`) instead of `cost`, `ok`, `changed`, `seconds` and `attempt`. Use it to decide the next limits.
 
 The map is a state, not a log: it answers what is being built now (`title` and the summary of the node `session`), which parts of the system
-it touches, what is decided and what is open. The model prunes as well as adds: a fixed risk is removed, a stale node is renamed, and an
-update that is the last of the session (SessionEnd, PreCompact or "update now") asks for a consolidation of the whole map. Whatever the
-model removes goes to `pieces.archive.json`, so pruning loses nothing. The walkthrough "sesion" (a step per change) is not kept: the
+it touches, what is decided and what is open. The model prunes as well as adds: a fixed risk or a finished decision gets `status: done`, what is
+no longer true gets `status: outdated`, a stale node is renamed, and an update that is the last of the session (SessionEnd, PreCompact or
+"update now") asks for a consolidation of the whole map. Whatever the model removes goes to `pieces.archive.json`, so pruning loses nothing.
+The dates are kept by code, not by the model: after each accepted update every node, decision and risk that is new or changed gets today as
+`confirmed`, one that did not change keeps its date (or gets today if it had none), and a malformed or future date written by the run goes back
+to the old value. A `done` or `outdated` decision or risk whose `confirmed` is more than `DONE_KEEP_DAYS` (14) days old goes to the archive in
+the same update, unless it is pinned or another decision still points to it with `replaced_by`; a node never does. The walkthrough "sesion" (a step per change) is not kept: the
 Changes view already holds that history. A subject is a tag on a node, and `cambiado` marks a node the session changed.
 
-A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (replaced decisions
-first, low risks first, pinned items stay), so that the file the model reads and is paid for stays small. A code anchor with no pattern is
+A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (the finished
+first: replaced, done, then outdated decisions and done, then outdated risks, the oldest `confirmed` first; then low risks first; pinned items stay), so that the file the model reads and is paid for stays small. A code anchor with no pattern is
 dropped by code. If `pieces.json` is not valid JSON it is put back from `pieces.lock.json`, and an error during an update restores the file.
 A session that began before its map starts from the last 150 KB of its transcript, and the transcript is read in chunks.
 

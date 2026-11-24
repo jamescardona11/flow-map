@@ -24,8 +24,11 @@ into the map. Edit that one file and nothing else. Do not run commands.
 - A decision that changes: never delete the old one. Set `"status": "replaced"` and `"replaced_by": "<id of the new decision>"` on it,
   and add the new one.
 - `risks`: at most 8 that are still open, wrong or delicate (`severity` high, medium or low, and `why`). When the text says a risk
-  was fixed, remove its entry: the program keeps what you remove in an archive. When the session works on more than one subject,
-  put the subject as the first of its `tags`, as on a decision.
+  was fixed, set `"status": "done"` on it instead of removing it; when the text says a decision is finished, do the same. When
+  something is no longer true, set `"status": "outdated"`. The program archives a `done` or `outdated` item after two weeks. When the
+  session works on more than one subject, put the subject as the first of its `tags`, as on a decision.
+- `confirmed` is a date that the program keeps for every node, decision and risk: it sets it when you create or change an item. Never
+  write it, except to re-confirm an item that is still true and that you did not change.
 - `glossary`: a term only when the session coined it or used it in a way that needs defining. At most 8.
 - Do not add `walkthroughs`: the app already shows what changed, and a step for every change makes the map a log.
 

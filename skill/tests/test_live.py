@@ -129,6 +129,15 @@ class DrainTest(HookCase):
         """A moment when the session has been quiet long enough for a non-final notice to be due."""
         return time.time() + live.IDLE_SECONDS + 1
 
+    @contextlib.contextmanager
+    def frozen_today(self, day):
+        """`datetime.date.today()` answers `day` (a YYYY-MM-DD text). The builder reads the same module, so its check of future dates agrees."""
+        fixed = datetime.date.fromisoformat(day)
+
+        class Frozen(datetime.date):
+            today = classmethod(lambda cls: fixed)
+        with mock.patch.object(datetime, "date", Frozen): yield
+
     def test_the_title_of_the_map_is_the_name_the_person_gave_the_session_and_its_topic_and_needs_no_run(self):
         self.say({"type": "custom-title", "customTitle": "sagrado"}, {"type": "ai-title", "aiTitle": "Sagrado Corazón ER patients integration"})
         self.notice()
@@ -389,6 +398,26 @@ class DrainTest(HookCase):
         self.assertIn("u", [d["id"] for d in source["decisions"]], "what has no tag stays")
         self.assertEqual([r["id"] for r in moved["risks"]], ["rc5"], "inside the biggest subject the low risk goes first")
 
+    def test_when_a_list_is_over_its_limit_the_finished_go_before_the_active_oldest_confirmed_first_and_pinned_items_stay(self):
+        def item(id, **more): return {"id": id, "title": id, "why": "w", "nodes": ["session"], "evidence": "deduced", **more}
+        # the order they must leave in: replaced, then done (no date counts as oldest), then outdated; the oldest active one stays to the end
+        decisions = lambda: [item("a1", confirmed="2026-01-01"), item("a2", confirmed="2026-02-01"), item("a3", confirmed="2026-06-01"),
+                             item("C", status="done", confirmed="2026-05-01"), item("D", status="done", confirmed="2026-02-01"), item("U", status="done"),
+                             item("B", status="outdated", confirmed="2026-03-01"), item("R", status="replaced", replaced_by="a3", confirmed="2026-04-01"),
+                             item("P", status="done", confirmed="2025-01-01", pinned=True)]
+        for limit, gone in ((8, ["R"]), (7, ["R", "U"]), (6, ["R", "U", "D"]), (5, ["R", "U", "D", "C"]), (4, ["R", "U", "D", "C", "B"])):
+            with mock.patch.dict(live.LIMITS, {"decisions": limit}):
+                moved = live.compact({"decisions": decisions()})
+            self.assertEqual(sorted(d["id"] for d in moved["decisions"]), sorted(gone), f"limit {limit}")
+        # a risk: finished ones first whatever their severity, done before outdated, the active ones last
+        risks = [item("ah", severity="high", confirmed="2026-01-01"), item("al", severity="low", confirmed="2026-01-01"),
+                 item("O", severity="medium", status="outdated", confirmed="2026-02-01"), item("D1", severity="high", status="done", confirmed="2026-05-01"),
+                 item("D2", severity="low", status="done", confirmed="2026-03-01"), item("RP", severity="low", status="done", confirmed="2025-01-01", pinned=True)]
+        for limit, gone in ((5, ["D2"]), (4, ["D2", "D1"]), (3, ["D2", "D1", "O"])):
+            with mock.patch.dict(live.LIMITS, {"risks": limit}):
+                moved = live.compact({"risks": [dict(r) for r in risks]})
+            self.assertEqual(sorted(r["id"] for r in moved["risks"]), sorted(gone), f"limit {limit}")
+
     def test_the_session_walkthrough_is_not_kept_because_the_changes_view_holds_the_history(self):
         steps = [{"piece": "session", "title": "one", "note": ""}, {"piece": "session", "title": "two", "note": ""}]
         source = {"walkthroughs": [{"id": "sesion", "title": "Qué pasó", "steps": steps}, {"id": "other", "title": "O", "steps": steps}]}
@@ -411,6 +440,68 @@ class DrainTest(HookCase):
         self.assertEqual([r["id"] for r in self.source()["risks"]], ["mine"])
         archive = json.loads((self.map / "pieces.archive.json").read_text())
         self.assertEqual(([d["id"] for d in archive["decisions"]], [r["id"] for r in archive["risks"]]), (["old"], ["fixed"]))
+
+    def test_an_accepted_update_dates_what_is_new_or_changed_keeps_the_date_of_the_rest_and_replaces_a_date_the_run_got_wrong(self):
+        def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", **more}
+        def item(id, **more): return {"id": id, "title": id, "why": "w", "nodes": ["session"], "evidence": "deduced", **more}
+        before = "2026-05-01"
+        source = self.source()
+        source["nodes"] += [node("unchanged", confirmed=before), node("changed", confirmed=before)]
+        source["decisions"] = [item(i, confirmed=before) for i in ("kept", "reconfirmed", "malformed", "future", "changed-with-date")] + [item("undated")]
+        source["risks"] = [item(i, severity="low", confirmed=before) for i in ("risk-kept", "risk-changed", "risk-done")]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        self.say({"type": "user", "message": {"content": "Go on"}})
+        self.notice(final=True)
+
+        def change(src):
+            by = {x["id"]: x for kind in ("nodes", "decisions", "risks") for x in src[kind]}
+            by["changed"]["summary"] = "Now it does more"
+            by["reconfirmed"]["confirmed"] = "2026-06-10"  # the run says it still holds: nothing else changed
+            by["malformed"]["confirmed"] = "yesterday"
+            by["future"]["confirmed"] = "2999-01-01"
+            by["changed-with-date"].update(why="Another reason", confirmed="2026-06-01")
+            by["risk-changed"]["why"] = "Another reason"
+            by["risk-done"]["status"] = "done"
+            src["decisions"] += [item("new"), item("new-malformed", confirmed="soon")]
+        with self.frozen_today("2026-06-15"):
+            self.assertEqual(live.drain_once(self.edit(change)), (1, False))
+        today = "2026-06-15"
+        dates = {x["id"]: x.get("confirmed") for kind in ("nodes", "decisions", "risks") for x in self.source()[kind]}
+        self.assertEqual(dates, {
+            "session": today, "unchanged": before, "changed": today,  # a node with no date gets one the first time the program sees it
+            "kept": before, "reconfirmed": "2026-06-10", "malformed": before, "future": before, "changed-with-date": today, "undated": today,
+            "new": today, "new-malformed": today,
+            "risk-kept": before, "risk-changed": today, "risk-done": today})
+
+    def test_an_accepted_update_archives_the_done_and_outdated_that_nobody_confirmed_for_two_weeks_and_nothing_that_is_still_pointed_at(self):
+        def item(id, **more): return {"id": id, "title": id, "why": "w", "nodes": ["session"], "evidence": "deduced", **more}
+        source = self.source()
+        source["nodes"].append({"id": "legacy", "view": "Sesión", "type": "service", "title": "legacy", "summary": "s", "status": "outdated", "confirmed": "2026-03-07"})
+        source["decisions"] = [
+            item("old", status="done", confirmed="2026-05-31"),  # 15 days before 2026-06-15: leaves
+            item("edge", status="done", confirmed="2026-06-01"),  # 14 days: stays, it is "more than"
+            item("mine", status="done", confirmed="2026-03-07", pinned=True), item("active", confirmed="2026-03-07"),
+            item("nodate", status="done"),  # no date: gets today, so it is not old
+            item("target", status="done", confirmed="2026-05-16"), item("was", status="replaced", replaced_by="target", confirmed="2026-03-07"),
+            item("just-done", confirmed="2026-04-16")]  # the run finishes it now: it was confirmed long ago, but this update changed it
+        source["risks"] = [item("gone", severity="low", status="outdated", confirmed="2026-05-16"),
+                           item("points", severity="low", decision="old", confirmed="2026-06-10")]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        self.say({"type": "user", "message": {"content": "Go on"}})
+        self.notice(final=True)
+
+        def finish(src): next(d for d in src["decisions"] if d["id"] == "just-done")["status"] = "done"
+        with self.frozen_today("2026-06-15"):
+            self.assertEqual(live.drain_once(self.edit(finish)), (1, False))
+        kept = self.source()
+        self.assertEqual([d["id"] for d in kept["decisions"]], ["edge", "mine", "active", "nodate", "target", "was", "just-done"])
+        self.assertEqual([r["id"] for r in kept["risks"]], ["points"])
+        self.assertNotIn("decision", kept["risks"][0], "the risk does not point at a decision that left")
+        self.assertIn("legacy", [n["id"] for n in kept["nodes"]], "a node is never archived")
+        dates = {d["id"]: d["confirmed"] for d in kept["decisions"]}
+        self.assertEqual((dates["nodate"], dates["just-done"], dates["edge"]), ("2026-06-15", "2026-06-15", "2026-06-01"))
+        archive = json.loads((self.map / "pieces.archive.json").read_text())
+        self.assertEqual(({k: [x["id"] for x in v] for k, v in archive.items()}), {"decisions": ["old"], "risks": ["gone"]})
 
     def test_the_last_update_of_a_session_asks_for_a_consolidation_and_a_normal_one_does_not(self):
         self.say({"type": "user", "message": {"content": "One " + "x" * live.MIN_DELTA_CHARS}})
