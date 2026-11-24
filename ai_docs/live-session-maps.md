@@ -59,7 +59,7 @@ The dates are kept by code, not by the model: after each accepted update every n
 `confirmed`, one that did not change keeps its date (or gets today if it had none), and a malformed or future date written by the run goes back
 to the old value. A `done` or `outdated` decision or risk whose `confirmed` is more than `DONE_KEEP_DAYS` (14) days old goes to the archive in
 the same update, unless it is pinned or another decision still points to it with `replaced_by`; a node never does. The walkthrough "sesion" (a step per change) is not kept: the
-Changes view already holds that history. A subject is a tag on a node, and `cambiado` marks a node the session changed.
+Changes view already holds that history. The run may keep one walkthrough for each thread (its subject tag): at most 3, with at most 6 steps each, rewritten when the thread moves (a map made before this rule may hold longer ones, and the next accepted update archives their oldest steps). A subject is a tag on a node, and `cambiado` marks a node the session changed.
 
 Checkpoints (`skill/scripts/checkpoint.py`, pure functions) tell the run what to look at again, with no model and no cost. Before a run, up to 5
 lines go into the prompt as a "Checkpoint" block: first the items the previous accepted update left to revisit (`review` in the registry entry:
@@ -84,14 +84,14 @@ update into the review lines, so it covers the same-day case; `drift` is the cro
 After an accepted update, `review` is worked out again from the map as it was before the run and as it is after it.
 
 A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (the finished
-first: replaced, done, then outdated decisions and done, then outdated risks, the oldest `confirmed` first; then low risks first; pinned items stay), so that the file the model reads and is paid for stays small. A code anchor with no pattern is
+first: replaced, done, then outdated decisions and done, then outdated risks, the oldest `confirmed` first; then low risks first; pinned items stay), so that the file the model reads and is paid for stays small. Walkthroughs go the same way: past 3, the oldest go whole under the key `walkthroughs`, and past 6 steps in one, its oldest steps go under `steps`. A code anchor with no pattern is
 dropped by code. If `pieces.json` is not valid JSON it is put back from `pieces.lock.json`, and an error during an update restores the file.
 A session that began before its map starts from the last 150 KB of its transcript, and the transcript is read in chunks.
 
 Which limits the code checks. The rules in `references/live-session.md` ask for more than the code enforces:
 
 - Enforced by code: at most 40 nodes (`MAX_NODES`; an update with more is refused and the run is told to merge nodes); the list sizes above (15, 12, 10, 10; the
-  overflow goes to the archive, it is not refused); 30 steps for each walkthrough; at most 2 `lines` on a node card (the check of the builder).
+  overflow goes to the archive, it is not refused); 3 walkthroughs (`MAX_WALKTHROUGHS`) with 6 steps each (`MAX_STEPS_PER_WALKTHROUGH`), the overflow archived; at most 2 `lines` on a node card (the check of the builder).
 - A guide, not checked: a `title` of 60 characters, a text of 200 characters, 5 items in each `section` of the node `session`, "stay under 25" nodes, and the 10, 8 and 8
   decisions, risks and terms. Nothing in `live.py` or `pieces.py` measures them (`_size_problems` only counts nodes), so a run can exceed them and the update is still accepted.
 

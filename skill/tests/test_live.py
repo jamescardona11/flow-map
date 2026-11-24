@@ -79,6 +79,14 @@ class PromptTest(unittest.TestCase):
         self.assertIn("`session`", rule)
         self.assertIn("one sentence", rule)
 
+    def test_the_update_prompt_allows_one_walkthrough_for_each_thread_and_states_the_same_caps_as_the_code(self):
+        rule = next((line for line in live._prompt("/tmp/map").splitlines() if "walkthroughs" in line), "")
+        self.assertTrue(rule, "no line of the prompt speaks of walkthroughs")
+        self.assertNotIn("Do not add", rule)
+        self.assertIn("thread", rule)
+        self.assertRegex(rule, rf"at most {live.MAX_WALKTHROUGHS}\b")
+        self.assertIn(f"at most {live.MAX_STEPS_PER_WALKTHROUGH} steps", rule)
+
 
 class DrainTest(HookCase):
     def setUp(self):
@@ -388,8 +396,8 @@ class DrainTest(HookCase):
         self.assertIn("d0", kept, "pinned stays however old")
         self.assertNotIn("d3", kept)  # replaced ones go first
         self.assertNotIn("decision", source["risks"][0], "a reference to a decision that left is cleared")
-        self.assertEqual(len(source["walkthroughs"][0]["steps"]), live.MAX_STEPS)
-        self.assertEqual({k: len(v) for k, v in moved.items()}, {"decisions": 4, "steps": 10})
+        self.assertEqual(len(source["walkthroughs"][0]["steps"]), live.MAX_STEPS_PER_WALKTHROUGH)
+        self.assertEqual({k: len(v) for k, v in moved.items()}, {"decisions": 4, "steps": 34})
         live._archive(str(self.map), moved)
         self.assertEqual(len(json.loads((self.map / "pieces.archive.json").read_text())["decisions"]), 4)
 
@@ -437,6 +445,30 @@ class DrainTest(HookCase):
         moved = live.compact(source)
         self.assertEqual([t["id"] for t in source["walkthroughs"]], ["other"])
         self.assertEqual(moved["steps"], steps)
+
+    def test_a_map_keeps_the_three_newest_walkthroughs_and_six_newest_steps_in_each_and_archives_what_it_cuts(self):
+        def tour(id, count): return {"id": id, "title": id, "steps": [{"piece": "session", "title": f"{id}-{i}", "note": ""} for i in range(count)]}
+        cases = {  # name: (walkthroughs in, ids kept, the walkthroughs archived whole, the steps archived)
+            "more than 3 walkthroughs": ([tour(f"w{i}", 2) for i in range(1, 6)], ["w3", "w4", "w5"], ["w1", "w2"], []),
+            "more than 6 steps in one": ([tour("w", 10)], ["w"], [], ["w-0", "w-1", "w-2", "w-3"]),
+            "an old walkthrough with many steps goes whole, its steps are not counted twice": ([tour("a", 8), tour("b", 2), tour("c", 2), tour("d", 2)], ["b", "c", "d"], ["a"], []),
+            "the session walkthrough goes first and does not take a place": ([tour("sesion", 2), tour("x", 2), tour("y", 2), tour("z", 2)], ["x", "y", "z"], [], ["sesion-0", "sesion-1"]),
+            "within the caps": ([tour("p", 6), tour("q", 6), tour("r", 6)], ["p", "q", "r"], [], []),
+        }
+        for name, (given, kept, whole, steps) in cases.items():
+            with self.subTest(name):
+                (self.map / "pieces.archive.json").unlink(missing_ok=True)
+                source = {"walkthroughs": json.loads(json.dumps(given))}
+                moved = live.compact(source)
+                self.assertEqual([t["id"] for t in source["walkthroughs"]], kept)
+                self.assertTrue(all(len(t["steps"]) <= 6 for t in source["walkthroughs"]))
+                self.assertEqual([t["id"] for t in moved.get("walkthroughs", [])], whole)
+                self.assertEqual([s["title"] for s in moved.get("steps", [])], steps)
+                if name == "more than 6 steps in one": self.assertEqual([s["title"] for s in source["walkthroughs"][0]["steps"]], ["w-4", "w-5", "w-6", "w-7", "w-8", "w-9"])
+                if name == "within the caps": self.assertEqual((moved, source["walkthroughs"]), ({}, given))
+                live._archive(str(self.map), moved)
+                archived = json.loads((self.map / "pieces.archive.json").read_text()) if moved else {}
+                self.assertEqual(archived, moved)
 
     def test_what_the_model_removes_is_archived_and_a_pinned_item_is_put_back(self):
         source = self.source()

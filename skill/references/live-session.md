@@ -30,7 +30,7 @@ into the map. Edit that one file and nothing else. Do not run commands.
 - `confirmed` is a date that the program keeps for every node, decision and risk: it sets it when you create or change an item. Never
   write it, except to re-confirm an item that is still true and that you did not change.
 - `glossary`: a term only when the session coined it or used it in a way that needs defining. At most 8.
-- Do not add `walkthroughs`: the app already shows what changed, and a step for every change makes the map a log.
+- `walkthroughs`: at most 3, one for each thread of the session (its subject tag), at most 6 steps each. A step is one short sentence along a real edge of the map (`piece` and `from`), in this order: baseline, diagnosis, change, measurement, what is open. When a thread moves, rewrite its walkthrough; never append a step for every change, because that makes the map a log. Do not use the id `sesion`: the app already shows what changed.
 
 ## How to edit
 

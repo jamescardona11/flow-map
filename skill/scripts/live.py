@@ -111,7 +111,8 @@ LIMITS = {"decisions": 15, "risks": 12, "glossary": 10, "cards": 10}
 DONE_KEEP_DAYS = 14  # a `done` or `outdated` decision or risk stays this many days after its `confirmed` date, then it goes to the archive
 SESSION_WALKTHROUGH = "sesion"  # the history of a session lives in the Changes view of the app: this walkthrough is not kept
 REMOVABLE = ("decisions", "risks", "glossary")  # what the model may remove to keep the map a state; nothing it removes is lost
-MAX_STEPS = 30  # milestones of a walkthrough
+MAX_WALKTHROUGHS = 3  # one for each thread of the session; the oldest ones go to the archive whole
+MAX_STEPS_PER_WALKTHROUGH = 6  # the oldest steps of a walkthrough go to the archive
 MAX_NODES = 40
 REFERENCES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references")
 UNSAFE_FOR_RULES = set("*?[]()\\")  # a folder with these would need escaping in a permission rule: the run is not made
@@ -240,11 +241,14 @@ def compact(source):
     for t in source.get("walkthroughs", []):
         if t.get("id") == SESSION_WALKTHROUGH: moved.setdefault("steps", []).extend(t.get("steps", []))
         else: kept.append(t)
+    if len(kept) > MAX_WALKTHROUGHS:
+        moved["walkthroughs"] = kept[:-MAX_WALKTHROUGHS]
+        kept = kept[-MAX_WALKTHROUGHS:]
     if "walkthroughs" in source: source["walkthroughs"] = kept
     for t in kept:
-        if len(t.get("steps", [])) > MAX_STEPS:
-            moved.setdefault("steps", []).extend(t["steps"][:-MAX_STEPS])
-            t["steps"] = t["steps"][-MAX_STEPS:]
+        if len(t.get("steps", [])) > MAX_STEPS_PER_WALKTHROUGH:
+            moved.setdefault("steps", []).extend(t["steps"][:-MAX_STEPS_PER_WALKTHROUGH])
+            t["steps"] = t["steps"][-MAX_STEPS_PER_WALKTHROUGH:]
     return moved
 
 
