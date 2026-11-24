@@ -2615,6 +2615,70 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },
+  // The detail has a "Full screen" button: the capture goes up in a layer over the whole window, as large as fits; Esc and Close bring back the detail with the focus on the button
+  async fullScreenCapture() {
+    const w = await world([{ before: [init] }]);
+    try {
+      const map = JSON.parse(await readFile(join(w.folder, "map.json"), "utf8"));
+      await writeFile(join(w.folder, "screens", "tall.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="3000" viewBox="0 0 1600 3000"><rect width="1600" height="3000" fill="#345"/></svg>');
+      map.screens[0] = { ...map.screens[0], image: "screens/tall.svg", width: 1600, height: 3000, html: "screens-src/home.html" };
+      await mkdir(join(w.folder, "screens-src"), { recursive: true });
+      await writeFile(join(w.folder, "screens-src", "home.html"), "<body>Home</body>");
+      await writeFile(join(w.folder, "map.json"), JSON.stringify(map));
+      await new Promise((r) => setTimeout(r, 500));
+      await w.page.setViewportSize({ width: 1000, height: 700 });
+      await w.page.goto(w.base + "/#/s/a1-home");
+      await until("detail open", () => w.page.locator("#nav").isVisible());
+      const problems: string[] = [];
+      const layerOpen = () => w.page.locator("#fullLayer").isVisible();
+      const onFullButton = () => w.page.evaluate(() => document.activeElement === document.getElementById("fullBtn"));
+      const detailStays = async (title: string) => (await w.page.locator("#nav").isVisible()) && (await w.page.textContent("#stitle")) === title;
+
+      if (!(await w.page.locator("#fullBtn").isVisible())) throw new Error("the detail has no visible Full screen button (#fullBtn)");
+      if (await layerOpen()) problems.push("1: the layer is open before any click");
+      const title = (await w.page.textContent("#stitle")) ?? "";
+      const nav = await w.page.evaluate(() => { const r = document.getElementById("nav")!.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+
+      await w.page.click("#fullBtn");
+      if (!(await layerOpen())) throw new Error("1: Full screen did not open the layer (#fullLayer)");
+      const seen = await w.page.evaluate((point: { x: number; y: number }) => {
+        const layer = document.getElementById("fullLayer")!, img = layer.querySelector("img")!, box = layer.getBoundingClientRect(), r = img.getBoundingClientRect();
+        const topmost = (x: number, y: number) => layer.contains(document.elementFromPoint(x, y));
+        return {
+          role: layer.getAttribute("role"), modal: layer.getAttribute("aria-modal"), label: layer.getAttribute("aria-label"), focusInside: layer.contains(document.activeElement),
+          box: [box.left, box.top, box.width, box.height], covers: [topmost(5, 5), topmost(500, 10), topmost(point.x, point.y)],
+          sameFile: img.src === (document.getElementById("shot") as HTMLImageElement).src, w: r.width, h: r.height, winW: innerWidth, winH: innerHeight,
+        };
+      }, nav);
+      if (seen.role !== "dialog" || seen.modal !== "true" || !seen.label) problems.push(`1: the layer is not a labelled modal dialog: ${JSON.stringify({ role: seen.role, modal: seen.modal, label: seen.label })}`);
+      if (!seen.focusInside) problems.push("1: the focus did not move into the layer");
+      if (seen.box.join() !== "0,0,1000,700") problems.push(`1: the layer is ${seen.box.join(",")} (left, top, width, height), expected the whole window 0,0,1000,700`);
+      if (seen.covers.some((c) => !c)) problems.push(`1: something is above the layer at the corner, the header or the detail: ${JSON.stringify(seen.covers)}`);
+      if (!seen.sameFile) problems.push("1: the layer does not show the same image as the detail");
+      if (seen.w > seen.winW + 1 || seen.h > seen.winH + 1) problems.push(`1: the capture is ${Math.round(seen.w)}x${Math.round(seen.h)} in a window of ${seen.winW}x${seen.winH}, expected it not cropped`);
+      if (seen.h < seen.winH * 0.95) problems.push(`1: the capture is ${Math.round(seen.h)}px high in a window of ${seen.winH}px, expected the largest size that fits`);
+      if (Math.abs(seen.w / seen.h - 1600 / 3000) > 0.01) problems.push(`1: the capture is stretched: ${Math.round(seen.w)}x${Math.round(seen.h)}, expected the ratio 1600:3000`);
+
+      await w.page.keyboard.press("Escape");
+      if (await layerOpen()) problems.push("2: Esc did not close the layer");
+      if (!(await detailStays(title))) problems.push("2: Esc closed the detail too");
+      if (!(await onFullButton())) problems.push("2: after Esc the focus is not on the Full screen button");
+
+      await w.page.click("#fullBtn");
+      if (!(await layerOpen())) throw new Error("2: Full screen did not open the layer a second time");
+      await w.page.click("#fullClose");
+      if (await layerOpen()) problems.push("2: Close did not close the layer");
+      if (!(await detailStays(title))) problems.push("2: Close closed the detail too");
+      if (!(await onFullButton())) problems.push("2: after Close the focus is not on the Full screen button");
+
+      // the HTML view has no capture to enlarge
+      await w.page.click("#viewHtml");
+      const usable = await w.page.evaluate(() => { const b = document.getElementById("fullBtn") as HTMLButtonElement; return !b.hidden && !b.disabled && b.getClientRects().length > 0; });
+      if (usable) problems.push("3: the Full screen button works while the detail shows the HTML view");
+      if (problems.length) throw new Error(problems.join(" | "));
+      return "ok";
+    } finally { await w.close(); }
+  },
 };
 
 const wanted = process.argv.slice(2);

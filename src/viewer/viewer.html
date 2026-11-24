@@ -359,7 +359,11 @@
   #route { display:flex; align-items:center; gap:6px; overflow-x:auto; padding:12px 16px 0; }
   #tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 16px 0; }
   #tools svg.icon { width:16px; height:16px; }
-  #rcSend { display:inline-flex; align-items:center; gap:6px; }
+  #rcSend, #fullBtn { display:inline-flex; align-items:center; gap:6px; }
+  /* the capture over the whole window, as large as fits; the rest of the page is inert while it is open */
+  #fullLayer { position:fixed; inset:0; z-index:50; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); place-items:center; padding:8px; background:rgba(5,7,9,.94); }
+  #fullLayer img { max-width:100%; max-height:100%; object-fit:contain; }
+  #fullClose { position:absolute; top:12px; right:12px; }
   #moreWrap { position:relative; margin-left:auto; }
   #moreBtn { width:32px; height:32px; padding:0; display:grid; place-items:center; }
   #moreMenu { position:absolute; right:0; top:calc(100% + 6px); z-index:3; width:min(300px, calc(100vw - 48px)); padding:4px; background:var(--panel); border:1px solid var(--line2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
@@ -667,6 +671,7 @@
     </div>
     <div id="tools">
       <button id="rcSend" type="button" aria-expanded="false" aria-controls="recapture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M20 20v-6h-6M5.6 14A7 7 0 0018 16M18.4 10A7 7 0 006 8"/></svg><span>Re-capture</span></button>
+      <button id="fullBtn" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Full screen</span></button>
       <button id="cmpBtn" hidden>Compare <kbd>C</kbd></button>
       <button id="hotBtn" hidden>Hotspots <kbd>H</kbd></button>
       <div id="moreWrap">
@@ -737,6 +742,10 @@
     </details>
   </div>
 </aside>
+<div id="fullLayer" role="dialog" aria-modal="true" aria-label="Full-screen capture" tabindex="-1" hidden>
+  <img id="fullImg" alt="">
+  <button id="fullClose" type="button">Close</button>
+</div>
 
 <script>
 /*__FLOWMAP_DATA__*/
@@ -2014,6 +2023,7 @@ function renderViewMode() {
   $('viewHtml').setAttribute('aria-pressed', String(shown));
   $('viewHtml').disabled = annotating;
   $('shot').hidden = $('ann').hidden = shown;
+  $('fullBtn').disabled = shown;  // the HTML view has no capture to enlarge
   $('htmlBox').hidden = !shown || htmlFailed;
   $('htmlNote').hidden = !shown;
   if (shown) { void loadHtml(s); return; }
@@ -2080,6 +2090,28 @@ const menuItems = wireMenuKeys($('moreMenu'), $('moreBtn'), setMenu);
 $('moreBtn').onclick = () => { setMenu($('moreMenu').hidden); menuItems()[0]?.focus(); };
 $('moreMenu').onclick = e => { if (e.target.closest('[role=menuitem]')) { setMenu(false); $('moreBtn').focus(); } };
 addEventListener('pointerdown', e => { if (!$('moreMenu').hidden && !$('moreWrap').contains(e.target)) setMenu(false); });
+
+/** The capture shown full screen: a modal layer that copies what the detail shows. Esc and Close bring back the focus to "Full screen". */
+let pageMadeInert = [];
+function openFull() {
+  const layer = $('fullLayer');
+  $('fullImg').src = $('shot').src; $('fullImg').alt = $('shot').alt;
+  layer.setAttribute('aria-label', `Full-screen capture of “${byId[cur].title}”`);
+  layer.hidden = false;
+  pageMadeInert = [...document.body.children].filter(n => n !== layer && n.tagName !== 'SCRIPT');
+  pageMadeInert.forEach(n => { n.inert = true; });
+  $('fullClose').focus();
+}
+function closeFull(refocus = true) {
+  if ($('fullLayer').hidden) return;
+  $('fullLayer').hidden = true; $('fullImg').removeAttribute('src');
+  pageMadeInert.forEach(n => { n.inert = false; });
+  if (refocus) $('fullBtn').focus();
+}
+$('fullBtn').onclick = openFull;
+$('fullClose').onclick = () => closeFull();
+// no key reaches the map or the detail behind the layer (E, G, 0, +, -, arrows, Esc...)
+$('fullLayer').onkeydown = e => { if (e.key === 'Escape') closeFull(); e.stopPropagation(); };
 
 /** The note field and its send button, open for one screen only. A note typed and not sent goes away when it closes. */
 let recaptureFor = null;
@@ -2163,7 +2195,7 @@ function openNav(id, fresh, side = 'after') {
 }
 function closeNav() {
   if (histPick) { histPick = null; compare = showingBefore = false; }
-  setMenu(false); setRecapture(false);
+  setMenu(false); setRecapture(false); closeFull(false);
   $('nav').hidden = true; history.replaceState(null, '', location.pathname);  // the screen stays marked on the map
   updateTargetControls();
 }
