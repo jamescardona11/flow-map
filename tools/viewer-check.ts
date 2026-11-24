@@ -61,14 +61,26 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 const piece = (id: string, view: string, extra: object = {}) => ({ id, view, type: "service", title: id, lines: ["x"], summary: `Summary of ${id}.`, ...extra });
 async function buildPiecesMap(root: string, pieces: { nodes: object[]; edges: object[]; session?: object; walkthroughs?: object[]; glossary?: object[]; risks?: object[]; decisions?: object[] }): Promise<string> {
   const folder = join(root, "map");
-  const skill = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
-  const build = (args: string[]) => new Promise<void>((done, fail) => {
-    const p = spawn("python3", [skill, "pieces", folder, ...args], { stdio: "ignore" });
-    p.on("exit", (code) => (code === 0 ? done() : fail(new Error(`flowmap.py pieces ${args.join(" ")} exited ${code}`))));
-  });
+  const build = (args: string[]) => skillCli(["pieces", folder, ...args]);
   await build(["--new", "Scenario"]);
   await writeFile(join(folder, "pieces.json"), JSON.stringify({ title: "Scenario", walkthroughs: [], cards: [], risks: [], decisions: [], glossary: [], ...pieces }));
   await build([]);
+  return folder;
+}
+const skillCli = (args: string[]) => new Promise<void>((done, fail) => {
+  const p = spawn("python3", [join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py"), ...args], { stdio: "ignore" });
+  p.on("exit", (code) => (code === 0 ? done() : fail(new Error(`flowmap.py ${args.join(" ")} exited ${code}`))));
+});
+// A map of pieces with real captures: each gallery (flow title -> capture ids) is added with `flowmap.py add` before the pieces are built,
+// because a piece can only list a capture that is already in the map in its `media`. The captures carry no meta, as the ones the skill adds.
+async function buildGalleryMap(root: string, map: { nodes: object[]; edges: object[]; galleries: Record<string, string[]>; hide?: string[] }): Promise<string> {
+  const folder = join(root, "map"), image = join(root, "capture.png");
+  await writeFile(image, PNG);
+  await skillCli(["pieces", folder, "--new", "Scenario"]);
+  for (const [flow, ids] of Object.entries(map.galleries)) for (const id of ids) await skillCli(["add", folder, "--id", id, "--title", `Capture ${id}`, "--flow", flow, "--image", image]);
+  for (const flow of map.hide ?? []) await skillCli(["flow", folder, "--id", flow.toLowerCase().replace(/\s+/g, "-"), "--hide"]);
+  await writeFile(join(folder, "pieces.json"), JSON.stringify({ title: "Scenario", walkthroughs: [], cards: [], risks: [], decisions: [], glossary: [], nodes: map.nodes, edges: map.edges }));
+  await skillCli(["pieces", folder]);
   return folder;
 }
 const SESSION_ID = "11111111-2222-3333-4444-555555555555";
@@ -2171,6 +2183,131 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (!plain.ask) problems.push("C1: the reader of a piece of a map that is not a session map has no \"+ Ask for a capture or a diagram\"");
       if (plain.update) problems.push("C2: \"Update summary\" is shown on a map that is not a session map");
 
+      if (problems.length) throw new Error(problems.join(" | "));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // A piece that lists real captures shows the first one above its card, with "+N" for the rest; the thumbnail opens that capture, and the cards
+  // (with or without one) neither overlap nor lose their arrows: an arrow starts and ends on the card, not on the thumbnail
+  async piecesShowTheirFirstCaptureAboveTheCard() {
+    const root = await mkdtemp(join(tmpdir(), "fe-thumb-"));
+    const shot = (ref: string) => ({ kind: "screen", ref });
+    const folder = await buildGalleryMap(root, {
+      galleries: { Gallery: ["g1", "g2", "g3"] },
+      nodes: [piece("p1", "Main", { media: [shot("g1"), shot("g2")] }), piece("p2", "Main", { media: [shot("g3")] }), piece("p3", "Main"), piece("p4", "Main")],
+      edges: [{ from: "p1", to: "p3", label: "x", kind: "call" }] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => !!document.getElementById("node-p4")));
+      const problems: string[] = [];
+      const seen = await page.evaluate(() => Object.fromEntries(["p1", "p2", "p3", "p4"].map((id) => {
+        const img = document.querySelector<HTMLImageElement>(`#node-${id} .piece > img`);
+        return [id, { src: img?.getAttribute("src") ?? null, more: /\+\d+/.exec(document.querySelector(`#node-${id} .piece`)?.textContent ?? "")?.[0] ?? null }];
+      })));
+      if (!/\bg1\./.test(seen.p1.src ?? "")) problems.push(`G1 thumbnail: p1 shows ${JSON.stringify(seen.p1.src)} above its card, expected the capture g1 (the first it lists)`);
+      if (seen.p1.more !== "+1") problems.push(`G1 count: p1 lists 2 screens and shows ${JSON.stringify(seen.p1.more)}, expected "+1"`);
+      if (!/\bg3\./.test(seen.p2.src ?? "") || seen.p2.more) problems.push(`G1 count: p2 lists 1 screen and shows ${JSON.stringify(seen.p2)}, expected g3 with no count`);
+      for (const id of ["p3", "p4"] as const) if (seen[id].src) problems.push(`G1 none: ${id} lists no screens and shows a thumbnail ${JSON.stringify(seen[id].src)}`);
+
+      const overlaps = await page.evaluate(() => {
+        const boxes = Array.from(document.querySelectorAll(".node")).map((n) => ({ id: n.id, r: n.getBoundingClientRect() }));
+        return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1).map((b) => `${a.id} / ${b.id}`));
+      });
+      if (overlaps.length) problems.push(`G1 overlap: cards overlap in the board: ${overlaps.join(", ")}`);
+
+      // the arrow p1 -> p3 leaves the right edge of the card of p1 and reaches the left edge of the card of p3, at a height inside each card
+      const arrow = await page.evaluate(() => {
+        const line = document.querySelector<SVGPathElement>("#svg > path:not(.hit)");
+        if (!line) return null;
+        const canvas = document.getElementById("canvas")!.getBoundingClientRect();
+        const at = (length: number) => { const p = line.getPointAtLength(length); return { x: canvas.left + p.x * zoom, y: canvas.top + p.y * zoom }; };
+        // the card is the box of the piece below its thumbnail, when it has one
+        const card = (id: string) => {
+          const box = document.querySelector(`#node-${id} .piece`)!.getBoundingClientRect(), img = document.querySelector(`#node-${id} .piece > img`);
+          return { top: Math.max(box.top, img?.getBoundingClientRect().bottom ?? box.top), bottom: box.bottom };
+        };
+        const inside = (p: { y: number }, c: { top: number; bottom: number }) => p.y >= c.top - 4 && p.y <= c.bottom + 4;
+        const start = at(0), end = at(line.getTotalLength());
+        return { start: inside(start, card("p1")), end: inside(end, card("p3")), startY: Math.round(start.y), card1: [Math.round(card("p1").top), Math.round(card("p1").bottom)] };
+      });
+      if (!arrow) problems.push("G1 arrow: the arrow p1 -> p3 is not drawn");
+      else if (!arrow.start || !arrow.end) problems.push(`G1 arrow: the arrow p1 -> p3 ${arrow.start ? "ends" : "starts"} outside the card (the box below the thumbnail) (starts at y=${arrow.startY}, the card of p1 spans y=${arrow.card1.join("..")})`);
+
+      if (!seen.p1.src) problems.push("G1 click: p1 has no thumbnail to click");
+      else {
+        await page.click("#node-p1 .piece > img");
+        await until("the detail of the capture is open", async () => page.evaluate(() => document.getElementById("stitle")?.textContent === "Capture g1"), 3000)
+          .catch(async () => problems.push(`G1 click: the thumbnail of p1 opened ${JSON.stringify(await page.textContent("#stitle"))}, expected the detail "Capture g1"`));
+      }
+      if (problems.length) throw new Error(problems.join(" | "));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // The control "All | Screens | Map" next to the flow selector: All draws the pieces with their thumbnails, Map the pieces alone, Screens only the
+  // real-screen flows (hidden ones too). Each switch refits the view, and the choice survives a reload.
+  async captureModeSwitchesBetweenAllScreensAndMap() {
+    const root = await mkdtemp(join(tmpdir(), "fe-mode-"));
+    const shot = (ref: string) => ({ kind: "screen", ref });
+    const folder = await buildGalleryMap(root, {
+      galleries: { "Gallery A": ["g1", "g2", "g3"], "Gallery B": ["g4"] }, hide: ["Gallery B"],
+      nodes: [piece("p1", "Main", { media: [shot("g1"), shot("g2")] }), piece("p2", "Main", { media: [shot("g3")] }), piece("p3", "Main", { media: [shot("g4")] }), piece("p4", "Main")],
+      edges: [] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/");
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+      await page.goto(base + "/");
+      await until("pieces drawn", async () => page.evaluate(() => !!document.getElementById("node-p4")));
+      const drawn = () => page.evaluate(() => ({
+        ids: Array.from(document.querySelectorAll(".node")).map((n) => n.id.replace("node-", "")).sort(),
+        thumbs: Array.from(document.querySelectorAll(".node .piece > img")).length,
+      }));
+      const PIECES = ["p1", "p2", "p3", "p4"], CAPTURES = ["g1", "g2", "g3", "g4"];
+      const problems: string[] = [];
+      const check = (when: string, got: { ids: string[]; thumbs: number }, ids: string[], thumbs: boolean) => {
+        if (JSON.stringify(got.ids) !== JSON.stringify(ids)) problems.push(`${when}: draws ${JSON.stringify(got.ids)}, expected ${JSON.stringify(ids)}`);
+        if (thumbs ? got.thumbs !== 3 : got.thumbs !== 0) problems.push(`${when}: ${got.thumbs} thumbnails on the pieces, expected ${thumbs ? "3 (p1, p2, p3)" : "none"}`);
+      };
+      check("All by default", await drawn(), PIECES, true);
+
+      const control = (name: string) => page.evaluate((label: string) => {
+        const bar = document.getElementById("flowSel")!.parentElement!;
+        const b = Array.from(bar.querySelectorAll("button, label, [role=radio], [role=tab]")).find((x) => x.textContent?.trim() === label);
+        return !!b && b.checkVisibility();
+      }, name);
+      const missing = [];
+      for (const name of ["All", "Screens", "Map"]) if (!(await control(name))) missing.push(name);
+      if (missing.length) { problems.push(`G2 control: no visible ${missing.join(", ")} next to #flowSel in the top bar`); throw new Error(problems.join(" | ")); }
+      const choose = async (name: string) => {
+        await page.evaluate(() => { tx = -5000; ty = -5000; applyView(); });  // far from the board: only a refit brings it back
+        await page.evaluate((label: string) => (Array.from(document.getElementById("flowSel")!.parentElement!.querySelectorAll("button, label, [role=radio], [role=tab]")).find((x) => x.textContent?.trim() === label) as HTMLElement).click(), name);
+        await new Promise((r) => setTimeout(r, 900));  // the camera animates
+      };
+      const inView = () => page.evaluate(() => {
+        const v = document.getElementById("view")!.getBoundingClientRect();
+        return Array.from(document.querySelectorAll(".node")).every((n) => { const r = n.getBoundingClientRect(); return r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom; });
+      });
+      await choose("Map");
+      check("Map", await drawn(), PIECES, false);
+      if (!(await inView())) problems.push("Map: the view was not refitted, some pieces are outside the window");
+      await choose("Screens");
+      check("Screens", await drawn(), CAPTURES, false);
+      if (!(await inView())) problems.push("Screens: the view was not refitted, some captures are outside the window");
+      await page.reload();
+      await until("the board is drawn again", async () => page.evaluate(() => document.querySelectorAll(".node").length > 0));
+      check("Screens after a reload", await drawn(), CAPTURES, false);
+      await choose("All");
+      check("All again", await drawn(), PIECES, true);
+      if (!(await inView())) problems.push("All again: the view was not refitted, some pieces are outside the window");
       if (problems.length) throw new Error(problems.join(" | "));
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }

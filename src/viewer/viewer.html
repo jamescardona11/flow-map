@@ -187,10 +187,10 @@
   #canvas { position:absolute; left:0; top:0; transform-origin:0 0; }
   #canvas img { -webkit-user-drag:none; pointer-events:none; }
   #hint { position:absolute; right:16px; bottom:12px; max-width:300px; color:var(--muted); font-size:12px; pointer-events:none; background:rgba(11,13,16,.72); padding:4px 10px; border-radius:12px; }
-  #zoomGroup, #compareGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
-  #zoomGroup button, #compareGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
-  #zoomGroup button:hover:not(:disabled), #compareGroup button:hover:not(:disabled) { background:#202833; }
-  #compareGroup button.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
+  #zoomGroup, #compareGroup, #capGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
+  #zoomGroup button, #compareGroup button, #capGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
+  #zoomGroup button:hover:not(:disabled), #compareGroup button:hover:not(:disabled), #capGroup button:hover:not(:disabled) { background:#202833; }
+  #compareGroup button.active, #capGroup button.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
   #compareGroup button:disabled { opacity:.45; cursor:default; }
   #zlabel { align-self:stretch; display:flex; align-items:center; justify-content:center; min-width:42px; text-align:center; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
   #empty { position:absolute; left:calc((100% - var(--dock-right)) / 2); top:30%; transform:translate(-50%, -50%); width:min(560px, calc(100% - var(--dock-right) - 32px)); padding:24px; text-align:center; color:var(--muted); cursor:default; user-select:text; -webkit-user-select:text; }
@@ -233,6 +233,9 @@
   .node:hover .piece.hl, .node.cur .piece.hl { background:#232042; border-color:#b8abff; }
   .node .piece img { display:none; border:0; border-radius:0 0 10px 10px; width:100%; height:auto !important; background:var(--bg); }
   .node:hover .piece img, .node.cur .piece img { filter:none; box-shadow:none; }
+  /* the first real capture of a piece, above its card; it opens that capture, so it takes clicks (#canvas img does not) */
+  #canvas .node .piece > img.shot { display:block; height:110px !important; object-fit:cover; object-position:top; border-radius:10px 10px 0 0; border-bottom:1px solid var(--line2); pointer-events:auto; cursor:zoom-in; }
+  .node .piece .shotmore { position:absolute; top:8px; right:8px; padding:1px 8px; border-radius:999px; background:rgba(11,13,16,.8); color:var(--fg); font:600 12px system-ui; pointer-events:none; }
   .node .piece.t-screen { --t:#3d6f9e; }
   .node .piece.t-screen img { display:block; border-radius:10px 10px 0 0; border-bottom:1px solid var(--line2); }
   .node .piece.t-screen .card { padding:10px 14px; }
@@ -489,6 +492,9 @@
     <input id="q" type="search" placeholder="Search screens ( / )" aria-label="Search screens" autocomplete="off">
     <div id="viewSel" role="tablist" aria-label="What to look at" hidden></div>
     <select id="flowSel" aria-label="Jump to a flow"></select>
+    <div id="capGroup" role="group" aria-label="What the board draws" title="All: the pieces with their first real capture. Screens: only the real-screen flows. Map: only the pieces." hidden>
+      <button data-cap="all">All</button><button data-cap="screens">Screens</button><button data-cap="map">Map</button>
+    </div>
     <button id="studyBtn" hidden title="Question cards: answer, then see the piece that holds the answer ( S )">Cards</button>
     <button id="tourBtn" hidden title="Walk one path step by step ( T )">Tour</button>
     <div id="zoomGroup" role="group" aria-label="Zoom">
@@ -810,14 +816,27 @@ const hidden = new Set(DATA.flows.filter(f => f.hidden).map(f => f.id));
 let openFlow = null;  // { piece, ids: [screen id] }
 const FLOWMAP = { id: '__flowmap', color: '#3d9bd6' };
 const inOpenFlow = id => !!openFlow && openFlow.ids.includes(id);
-const shownScreens = () => screens.filter(s => !hidden.has(s.flow) || inOpenFlow(s.id));
+// The real captures of a piece: the screens its `meta.media` lists (kind screen) that are not the piece itself. A gallery flow is a flow made
+// only of captures that some piece lists. A map with pieces and a gallery lets the person choose what the board draws (`capMode`): the pieces
+// with the first capture above their card (all), only the galleries (screens) or only the pieces (map). It never changes `hidden`.
+// The "Screens" view of a map whose captures are pieces of type screen picks its own flows through `hidden`, so the mode does not apply there.
+const shotsOf = s => s.meta?.kind === 'piece' ? (s.meta.media || []).filter(x => x.kind === 'screen' && x.ref !== s.id && byId[x.ref]) : [];
+const listedShots = new Set(screens.flatMap(s => shotsOf(s).map(x => x.ref)));
+const galleryFlows = new Set(DATA.flows.filter(f => { const own = screens.filter(s => s.flow === f.id); return own.length > 0 && own.every(s => listedShots.has(s.id)); }).map(f => f.id));
+const HAS_SHOTS = galleryFlows.size > 0 && screens.some(s => s.meta?.kind === 'piece');
+const SHOT_H = 110;
+const CAPKEY = 'captures:' + DATA.title;
+let capMode = HAS_SHOTS && ['all', 'screens', 'map'].includes(store.get(CAPKEY)) ? store.get(CAPKEY) : 'all';
+const shotH = s => HAS_SHOTS && capMode === 'all' && shotsOf(s).length ? SHOT_H : 0;  // the room the capture takes above the card of a piece
+const flowDrawn = f => !HAS_SHOTS || view === 'screens' ? !hidden.has(f.id) : capMode === 'screens' ? galleryFlows.has(f.id) : !galleryFlows.has(f.id) && !hidden.has(f.id);
+const shownScreens = () => screens.filter(s => flowDrawn(flowOf[s.flow]) || inOpenFlow(s.id));
 // every band of the board: one for each visible view and, after the view of its piece, the open flow map
 const bandsOf = () => visibleFlows().flatMap(f => {
   const ids = screens.filter(s => s.flow === f.id && !inOpenFlow(s.id)).map(s => s.id);
   const own = [{ flow: f, ids }];
   return openFlow && byId[openFlow.piece].flow === f.id ? [...own, { flow: FLOWMAP, ids: openFlow.ids }] : own;
 }).filter(b => b.ids.length);
-const visibleFlows = () => DATA.flows.filter(f => !hidden.has(f.id));
+const visibleFlows = () => DATA.flows.filter(flowDrawn);
 // Only the counts that are not zero: "6 screens", then "2 unexplored branches" and "3 changed" when there are any.
 function updateLegend() {
   const hiddenCount = screens.length - shownScreens().length;
@@ -867,7 +886,7 @@ function layout() {
   const bands = bandsOf().map(({ flow, ids }) => {
     const inFlow = new Set(ids), depth = {};
     // a real screen is a taller card than a piece: its view needs more room between rows
-    const ROW_PITCH = ids.some(id => byId[id].meta?.type === 'screen') ? PITCH + 150 : PITCH;
+    const ROW_PITCH = (ids.some(id => byId[id].meta?.type === 'screen') ? PITCH + 150 : PITCH) + (ids.some(id => shotH(byId[id])) ? SHOT_H : 0);
     const roots = ids.filter(id => !inc[id].some(e => inFlow.has(e.from) && e.from !== id));
     const queue = roots.length ? roots.slice() : ids.slice(0, 1);
     queue.forEach(r => depth[r] = 0);
@@ -953,7 +972,7 @@ function drawFlowFrame() {
 }
 function drawFlowLink() {  // from the piece down to its flow map
   if (!openFlow || !pos[openFlow.piece]) return;
-  const a = pos[openFlow.piece], r = flowFrameBox(), sx = a.x + nodeW(byId[openFlow.piece]) / 2, sy = a.y + TAG_H + THUMB_H, tx = Math.max(r.x + 60, Math.min(sx, r.x + r.w - 60)), ty = r.y;
+  const a = pos[openFlow.piece], r = flowFrameBox(), sx = a.x + nodeW(byId[openFlow.piece]) / 2, sy = a.y + TAG_H + shotH(byId[openFlow.piece]) + THUMB_H, tx = Math.max(r.x + 60, Math.min(sx, r.x + r.w - 60)), ty = r.y;
   path(`M${sx},${sy} C${sx},${(sy + ty) / 2} ${tx},${(sy + ty) / 2} ${tx},${ty}`, { look: { stroke: FLOWMAP.color, width: 2.4, dash: '6 5', marker: 'ahf' } });
 }
 function setOpenFlow(next) {
@@ -1019,13 +1038,13 @@ function drawEdge(e) {
   if (e.from === e.to || !pos[e.from] || !pos[e.to] || crossFlowHidden(e)) return;
   const a = pos[e.from], b = pos[e.to], aw = nodeW(byId[e.from]), bw = nodeW(byId[e.to]);
   if (b.x > a.x) {
-    const sx = a.x + aw, sy = a.y + TAG_H + THUMB_H / 2, tx = b.x, ty = b.y + TAG_H + THUMB_H / 2;
+    const sx = a.x + aw, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H / 2, tx = b.x, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H / 2;
     const dx = Math.max(40, (tx - sx) / 2);
     path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to, look: edgeLook(e) });
     if (!labelHidden(e)) label((sx + tx) / 2, (sy + ty) / 2, e.action, '', e.to);
   } else {
     // a return or jump back: goes around below the thumbnails
-    const sx = a.x + aw / 2, sy = a.y + TAG_H + THUMB_H, tx = b.x + bw / 2, ty = b.y + TAG_H + THUMB_H;
+    const sx = a.x + aw / 2, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H, tx = b.x + bw / 2, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H;
     const yb = Math.max(sy, ty) + 55;
     path(`M${sx},${sy} C${sx},${yb} ${tx},${yb} ${tx},${ty}`, { dashed: true, to: e.to, look: edgeLook(e) });
     if (!labelHidden(e)) label((sx + tx) / 2, (sy + ty) / 8 + 0.75 * yb, `${e.action} → ${byId[e.to].title}`, '', e.to);  // the return lands far away: the destination goes in the label
@@ -1086,18 +1105,26 @@ function askFor(s) {
   showPanel($('tabChange'), { focus: true });
   $('askText').value = `For the piece "${s.title}" (${s.id}): add a diagram or a real capture that shows `;
 }
-function pieceBody(s, img) {
+// The first real capture of a piece, above its card, with "+N" for the others; it opens that capture like "Detail and traffic"
+function shotThumb(s) {
+  if (!shotH(s)) return {};
+  const list = shotsOf(s), first = byId[list[0].ref];
+  const img = Object.assign(thumbImg(thumbOf(first)), { alt: first.title, title: first.title, className: 'shot' });
+  img.onclick = e => { e.stopPropagation(); openNav(first.id, true); };
+  return { img, badge: list.length > 1 ? el('span', 'shotmore', '+' + (list.length - 1)) : null };
+}
+function pieceBody(s, img, badge = null) {
   const m = s.meta, type = PIECE_TYPES[m.type] ? m.type : 'service', media = mediaOf(s);
   const lines = (m.lines || []).slice(0, 2);
   const chips = el('span', 'chips'), viewer = el('span', 'viewer');
-  const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, ...(img ? [img] : []),
+  const box = el('span', 'piece t-' + type + (m.highlight ? ' hl' : ''), null, ...(img ? [img] : []), ...(badge ? [badge] : []),
     el('span', 'card', null, el('span', 'name', s.title), ...lines.slice(0, 2).map(x => el('span', 'line', x)),
       el('span', 'badges', null,
         ...(m.risk ? [Object.assign(el('span', 'badge risk-' + m.risk, (m.risks > 1 ? m.risks + ' critical points' : 'critical point') + ' · ' + m.risk), { title: 'Something delicate lives here. See the Critical view.' })] : []),
         ...(m.stale ? [el('span', 'badge stale', 'code changed')] : []),
         ...(m.tags || []).map(t => Object.assign(el('span', 'badge tag', t), { title: 'Show only the pieces tagged ' + t, onclick: e => { e.stopPropagation(); filterTag(t); } }))),
       chips), viewer);
-  box.style.minHeight = THUMB_H + 'px';
+  box.style.minHeight = THUMB_H + shotH(s) + 'px';
   box.dataset.tags = '|' + (m.tags || []).join('|') + '|';
   const chip = (text, cls, run) => { const c = el('span', 'chip ' + cls, text); c.onclick = e => { e.stopPropagation(); run(); }; return c; };
   const sync = () => {
@@ -1153,7 +1180,10 @@ function drawNodes() {
       const half = (cap, im) => { const h = el('span', 'half', null, el('span', 'cap', cap), im); h.dataset.side = cap.toLowerCase(); return h; };
       body = mode === 'both' ? el('span', 'pair', null, half('Before', before), half('After', img)) : half('Before', before);
     }
-    if (s.meta?.kind === 'piece') body = pieceBody(s, MEDIA_KINDS[s.meta.type] ? img : null);  // only a capture or a diagram shows its image: a piece has none to load
+    if (s.meta?.kind === 'piece') {  // only a capture or a diagram shows its own image; a piece shows the first capture it lists
+      const shot = MEDIA_KINDS[s.meta.type] ? {} : shotThumb(s);
+      body = pieceBody(s, MEDIA_KINDS[s.meta.type] ? img : shot.img, shot.badge);
+    }
     const b = el('button', 'node', null, tag, body);
     b.id = NODE_PREFIX + s.id;
     b.style.cssText = `left:${p.x}px;top:${p.y}px;width:${nodeW(s)}px;--c:${inOpenFlow(s.id) ? FLOWMAP.color : flowOf[s.flow].color}`;
@@ -1219,7 +1249,7 @@ function zoomAt(factor, cx, cy) {
   tx = cx - (cx - tx) * k; ty = cy - (cy - ty) * k; zoom = z; applyView();
 }
 const zoomCenter = factor => zoomAt(factor, visibleW() / 2, viewEl.clientHeight / 2);
-const screenBox = id => ({ x: pos[id].x, y: pos[id].y, w: nodeW(byId[id]), h: TAG_H + THUMB_H });
+const screenBox = id => ({ x: pos[id].x, y: pos[id].y, w: nodeW(byId[id]), h: TAG_H + shotH(byId[id]) + THUMB_H });
 function centerOn(id, z = zoom) {
   if (!pos[id]) return;
   const b = screenBox(id);
@@ -1693,6 +1723,14 @@ const syncCompare = () => document.querySelectorAll('#compareGroup button').forE
   b.title = b.disabled ? 'No screen has a "before" yet: add one with `flowmap.py add --before` or by re-capturing a changed screen' : '';
 });
 syncCompare();
+function syncCap() {
+  $('capGroup').hidden = !HAS_SHOTS;
+  document.querySelectorAll('#capGroup button').forEach(b => { b.classList.toggle('active', b.dataset.cap === capMode); b.setAttribute('aria-pressed', String(b.dataset.cap === capMode)); });
+}
+syncCap();
+document.querySelectorAll('#capGroup button').forEach(b => b.onclick = () => {
+  capMode = b.dataset.cap; openFlow = null; syncCap(); store.set(CAPKEY, capMode === 'all' ? null : capMode); rebuildMap(); fit();
+});
 $('compareGroup').hidden = !hasBefore;  // a map with no "before" has nothing to compare
 document.querySelectorAll('#compareGroup button').forEach(b => b.onclick = () => {
   mode = b.dataset.mode; syncCompare(); store.set('compare', mode); rebuildMap();
