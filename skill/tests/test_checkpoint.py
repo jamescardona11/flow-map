@@ -19,7 +19,7 @@ def edge(a, b): return {"from": a, "to": b, "label": "l", "kind": "call"}
 
 
 def source(nodes=(), edges=(), decisions=(), risks=()):
-    return {"title": "t", "nodes": [node("session"), *nodes], "edges": list(edges), "decisions": list(decisions), "risks": list(risks)}
+    return {"title": "t", "nodes": [node("session"), node("resumen"), *nodes], "edges": list(edges), "decisions": list(decisions), "risks": list(risks)}
 
 
 class CheckpointTest(unittest.TestCase):
@@ -50,7 +50,7 @@ class CheckpointTest(unittest.TestCase):
                     [item("r1", "Use Postgres")]),
              ["duplicate:decisions:d2", "duplicate:decisions:d3"]),
             ("a node with no edge is an orphan, except session, resumen and notes, and one that is only the end of an edge is not",
-             source([*linked, node("resumen"), node("a-note", type="note"), node("lone"), node("joined")], [*ring, edge("session", "joined")]),
+             source([*linked, node("a-note", type="note"), node("lone"), node("joined")], [*ring, edge("session", "joined")]),
              ["orphan:nodes:lone"]),
             ("a node on four of five edges is a hub",
              source([node("hubx"), node("c"), node("d"), *linked], [edge("hubx", "a"), edge("hubx", "b"), edge("hubx", "c"), edge("d", "hubx"), edge("a", "b")]),
@@ -70,6 +70,66 @@ class CheckpointTest(unittest.TestCase):
                     self.assertEqual(set(f), {"id", "kind", "list", "item", "why"})
                     self.assertEqual(f["id"], f"{f['kind']}:{f['list']}:{f['item']}")
                     self.assertTrue(f["why"])
+
+    def test_findings_reports_long_for_a_text_over_200_characters_of_an_active_item_and_only_in_a_session_map(self):
+        ok, over = "x" * 200, "x" * 201
+        with_section = source()
+        with_section["nodes"][0]["sections"] = [{"title": "Done", "items": ["short", over]}]
+        no_session = {"title": "t", "nodes": [node("resumen"), node("a", summary=over)], "edges": [edge("resumen", "a")], "decisions": [], "risks": []}
+        rows = [
+            ("200 characters are fine in every text field",
+             source([node("a", summary=ok)], [edge("session", "a")], [item("d", why=ok, rejected=ok, cost=ok)], [item("r", why=ok, mitigation=ok)]), []),
+            ("201 are long in a node summary, in the why, rejected and cost of a decision and in the why and mitigation of a risk",
+             source([node("n", summary=over)], [edge("session", "n")],
+                    [item("d-why", why=over), item("d-rej", rejected=over), item("d-cost", cost=over)], [item("r-why", why=over), item("r-mit", mitigation=over)]),
+             ["long:decisions:d-cost", "long:decisions:d-rej", "long:decisions:d-why", "long:nodes:n", "long:risks:r-mit", "long:risks:r-why"]),
+            ("an item of a section of the node session counts", with_section, ["long:nodes:session"]),
+            ("a finished item is not asked to be shortened", source([], [], [item("d-done", status="done", why=over)], [item("r-out", status="outdated", why=over)]), []),
+            ("a map with no node session is not a live session map", no_session, []),
+        ]
+        for name, given, expected in rows:
+            with self.subTest(name):
+                self.assertEqual(sorted(f["id"] for f in checkpoint.findings(given, TODAY)), expected)
+        found = checkpoint.findings(source([node("n", summary="x" * 614)], [edge("session", "n")]), TODAY)
+        self.assertEqual(len(found), 1)
+        self.assertIn("summary", found[0]["why"])
+        self.assertIn("614", found[0]["why"])
+
+    def test_findings_reports_missing_when_a_map_has_nodes_besides_session_and_none_with_the_id_resumen(self):
+        bare = {"title": "t", "nodes": [node("session")], "edges": [], "decisions": [], "risks": []}
+        rows = [
+            ("a map with only the node session is healthy", bare, []),
+            ("a node besides session and no resumen", {**bare, "nodes": [node("session"), node("a")], "edges": [edge("session", "a")]}, ["missing:nodes:resumen"]),
+            ("a map that has a resumen", source([node("a")], [edge("session", "a")]), []),
+            ("a map with no node session needs a resumen too", {**bare, "nodes": [node("t1"), node("t2")], "edges": [edge("t1", "t2")]}, ["missing:nodes:resumen"]),
+        ]
+        for name, given, expected in rows:
+            with self.subTest(name):
+                found = checkpoint.findings(given, TODAY)
+                self.assertEqual(sorted(f["id"] for f in found), expected)
+                for f in found:
+                    self.assertEqual((f["kind"], f["list"], f["item"]), ("missing", "nodes", "resumen"))
+                    for words in ("Resumen", "Qué es", "Cómo funciona", "Qué es delicado", "Qué falta"): self.assertIn(words, f["why"])
+
+    def test_findings_reports_untagged_for_an_active_item_with_no_subject_only_when_a_session_map_has_two_subjects(self):
+        links = lambda *ids: [edge("session", i) for i in ids]
+        no_session = {"title": "t", "edges": [edge("resumen", i) for i in ("x", "y", "z")], "decisions": [], "risks": [],
+                      "nodes": [node("resumen"), node("x", tags=["a"]), node("y", tags=["b"]), node("z")]}
+        rows = [
+            ("with two subjects, an item with no tags or only the mark cambiado is untagged; the first tag that is not cambiado is the subject; finished items, session and resumen are not",
+             source([node("nb", tags=["b"]), node("plain"), node("only-changed", tags=["cambiado"]), node("both", tags=["cambiado", "b"])], links("nb", "plain", "only-changed", "both"),
+                    [item("d-a", tags=["a"]), item("d-bare"), item("d-done", status="done")], [item("r-bare"), item("r-out", status="outdated")]),
+             ["untagged:decisions:d-bare", "untagged:nodes:only-changed", "untagged:nodes:plain", "untagged:risks:r-bare"]),
+            ("with one subject nothing is untagged, and cambiado is not a subject",
+             source([node("nb", tags=["b"]), node("changed", tags=["cambiado"]), node("plain")], links("nb", "changed", "plain"), [item("d", tags=["b"]), item("bare")]), []),
+            ("with no subject nothing is untagged", source([node("plain")], links("plain"), [item("bare")]), []),
+            ("a map with no node session is not a live session map", no_session, []),
+        ]
+        for name, given, expected in rows:
+            with self.subTest(name):
+                found = checkpoint.findings(given, TODAY)
+                self.assertEqual(sorted(f["id"] for f in found), expected)
+                for f in found: self.assertEqual(f["kind"], "untagged")
 
     def test_review_set_returns_up_to_five_neighbours_of_the_new_or_changed_nodes_oldest_confirmed_first_and_never_the_new_nodes(self):
         before = {"nodes": [node("chg", summary="old words", confirmed="2026-05-01"), node("redated", confirmed="2026-05-01"),

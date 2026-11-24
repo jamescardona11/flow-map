@@ -727,6 +727,7 @@ class DrainTest(HookCase):
 
         source = self.source()
         source["nodes"].append({"id": "lone", "view": "Sesión", "type": "service", "title": "lone", "summary": "s", "confirmed": "2026-06-10"})
+        source["nodes"].append({"id": "resumen", "view": "Sesión", "type": "note", "title": "Resumen", "summary": "s", "confirmed": "2026-06-10"})
         source["decisions"] = [item("old1", "Use Postgres", confirmed=old), item("old2", "use postgres", confirmed=old), item("old3", confirmed=old), item("undated1")]
         (self.map / "pieces.json").write_text(json.dumps(source))
         code, lines = self.lint()
@@ -755,7 +756,7 @@ class DrainTest(HookCase):
         def item(id, nodes, confirmed): return {"id": id, "title": id, "why": "w", "nodes": nodes, "evidence": "deduced", "confirmed": confirmed}
         source = self.source()
         source["nodes"][0]["confirmed"] = "2026-06-10"
-        source["nodes"] += [node("api"), node("db"), node("lone")]
+        source["nodes"] += [node("api"), node("db"), node("lone"), node("resumen")]
         source["edges"] = [{"from": "api", "to": "db", "label": "writes", "kind": "call"}]
         source["decisions"] = [item("old", ["api"], "2026-04-01")] + [item(f"stale{i}", ["session"], "2026-04-02") for i in range(1, 5)]
         (self.map / "pieces.json").write_text(json.dumps(source))
@@ -775,6 +776,34 @@ class DrainTest(HookCase):
         self.assertTrue("revisit" in block[1] and "nodes/db" in block[1], block)
         self.assertEqual(sum("decisions/old" in line for line in block), 1, "old is also stale, but an item has one line")
         self.assertEqual(self.registry()["review"], [], "an accepted update that changed nothing leaves nothing to revisit")
+
+    def test_the_update_prompt_tells_the_run_about_a_missing_resumen_untagged_and_long_items_after_the_review_lines_and_in_at_most_five_lines(self):
+        def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
+        link = lambda a, b: {"from": a, "to": b, "label": "touches", "kind": "ref"}
+        long_ones = [node(f"long{i}", summary="x" * 201) for i in range(1, 5)]
+        source = self.source()
+        source["nodes"][0]["confirmed"] = "2026-06-10"
+        source["nodes"] += [node("api"), node("db"), node("nb", tags=["b"]), *long_ones]
+        source["edges"] = [link("api", "db"), *(link("session", n["id"]) for n in [node("nb"), *long_ones])]
+        source["decisions"] = [{"id": "old", "title": "old", "why": "w", "nodes": ["api"], "evidence": "deduced", "confirmed": "2026-04-01", "tags": ["a"]}]
+        source["risks"] = [{"id": "r-bare", "title": "r-bare", "severity": "low", "why": "w", "nodes": ["session"], "evidence": "deduced", "confirmed": "2026-06-12"}]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        self.say({"type": "user", "message": {"content": "Change the api"}})
+        self.notice(final=True)
+        change = self.edit(lambda src: next(n for n in src["nodes"] if n["id"] == "api").update(summary="Now it caches"))
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(change), (1, False))
+        self.assertEqual(self.registry()["review"], ["decisions/old", "nodes/db"])
+
+        self.say({"type": "user", "message": {"content": "Go on"}})
+        self.notice(final=True)
+        nothing = self.edit(lambda src: None)
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(nothing), (1, False))
+        block = self.checkpoint_lines(nothing.prompts[0])
+        self.assertEqual(len(block), 5, "two review lines and one line of each new kind, though there are four long items and more untagged ones")
+        self.assertTrue("revisit" in block[0] and "decisions/old" in block[0], block)
+        self.assertTrue("revisit" in block[1] and "nodes/db" in block[1], block)
+        self.assertEqual([line.split()[1] for line in block[2:]], ["missing", "untagged", "long"])
+        self.assertEqual(self.runs_log()[-1]["unresolved"], 3, "the three finding lines still hold")
 
 
 if __name__ == "__main__":

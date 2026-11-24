@@ -11,6 +11,11 @@ HUB_SHARE = 0.8  # one node on this share of the edges (and at least HUB_MIN_EDG
 NOT_ORPHAN = ("session", "resumen")  # the root of a session map and its summary hold the map together without an edge
 REVIEW_MAX = 5
 LISTS = ("nodes", "decisions", "risks")
+TEXT_MAX = 200  # the limit of live-session.md: "keep each text short (a sentence, at most 200 characters)"
+TEXT_FIELDS = ("summary", "why", "rejected", "cost", "mitigation")
+MARK = "cambiado"  # a tag that says the session changed the node: it is not a subject
+MISSING_RESUMEN = ('no piece has the id resumen. Add one titled "Resumen" with the sections Qué es, Cómo funciona, '
+                   "Qué es delicado and Qué falta, each item one short sentence")
 
 
 def _items(source, kind):
@@ -37,7 +42,7 @@ def _finding(kind, list_name, item, why):
 
 
 def findings(source, today):
-    """What is weak in the map: stale, undated, duplicate and orphan items, and a hub. A healthy map gives []."""
+    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen, and in a live session map long and untagged items. A healthy map gives []."""
     found = []
     for kind in LISTS:
         for item in _items(source, kind):
@@ -60,6 +65,27 @@ def findings(source, today):
     if len(edges) >= HUB_MIN_EDGES and touching:
         node, count = touching.most_common(1)[0]
         if count >= HUB_SHARE * len(edges): found.append(_finding("hub", "nodes", node, f"it is on {count} of the {len(edges)} edges"))
+    nodes = _items(source, "nodes")
+    if any(n["id"] != "session" for n in nodes) and not any(n["id"] == "resumen" for n in nodes):
+        found.append(_finding("missing", "nodes", "resumen", MISSING_RESUMEN))
+    if any(n["id"] == "session" for n in nodes): found += _session_map_findings(source)  # the limits of live-session.md are those of a live session map
+    return found
+
+
+def _session_map_findings(source):
+    """The texts over TEXT_MAX and, when the map has two or more subjects, the items with none."""
+    found, active = [], [(kind, item) for kind in LISTS for item in _items(source, kind) if _active(item)]
+    for kind, item in active:
+        texts = [(field, item[field]) for field in TEXT_FIELDS if field in item]
+        for section in item.get("sections") or []: texts += [("a section item", text) for text in section.get("items") or []]
+        for field, text in texts:
+            if isinstance(text, str) and len(text) > TEXT_MAX:
+                found.append(_finding("long", kind, item["id"], f"{field} has {len(text)} characters, the limit is {TEXT_MAX}"))
+                break
+    subject = lambda item: next((tag for tag in item.get("tags") or [] if tag != MARK), None)
+    loose = [(kind, item) for kind, item in active if item["id"] not in NOT_ORPHAN or kind != "nodes"]
+    if len({subject(item) for _, item in loose} - {None}) >= 2:
+        found += [_finding("untagged", kind, item["id"], "it has no subject tag, and the map has more than one subject") for kind, item in loose if subject(item) is None]
     return found
 
 

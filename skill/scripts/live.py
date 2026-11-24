@@ -11,7 +11,7 @@ notice for the session (`live/queue/<session id>.json`) and start the drainer if
 new in the transcript, asks a headless `claude -p` to edit `pieces.json`, restores the items the person pinned, checks the result and
 builds the map. One run at a time, for every session.
 """
-import contextlib, datetime, fcntl, glob, json, os, re, shutil, subprocess, sys, time
+import contextlib, datetime, fcntl, glob, itertools, json, os, re, shutil, subprocess, sys, time
 from collections import Counter
 
 import checkpoint
@@ -512,7 +512,7 @@ FINAL_NOTE = ("This is the final update of the session, or the person asked for 
               "summary of the node `session` so they say what the session is doing at this moment, and bring its four `sections` up to date the same way.")
 
 
-CHECKPOINT_KINDS = ("stale", "duplicate", "orphan")  # what the run can fix; `undated` the stamp fixes, `hub` is only for the lint
+CHECKPOINT_KINDS = ("missing", "untagged", "long", "stale", "duplicate", "orphan")  # what the run can fix, in the order the block takes them; `undated` the stamp fixes, `hub` is only for the lint
 CHECKPOINT_LINES = 5
 CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the new text touches, "
                      "or re-confirm it with today's date in `confirmed` when it still holds):")
@@ -520,13 +520,17 @@ CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the ne
 
 def _checkpoint(source, review, today):
     """The lines of the Checkpoint block, as (text, (list, id), whether it is a finding): what the last update left to revisit, then the findings
-    the run can act on. One line for each item, at most CHECKPOINT_LINES."""
+    the run can act on, the first of each kind, then the second of each kind, and so on. One line for each item, at most CHECKPOINT_LINES."""
     held = {(k, x["id"]) for k in checkpoint.LISTS for x in source.get(k, []) if isinstance(x, dict) and "id" in x}
-    entries = [(f"revisit {ref}: it is joined to a piece that changed in the last update", tuple(ref.split("/", 1)), False) for ref in review]
-    entries += [(checkpoint.line(f), (f["list"], f["item"]), True) for f in checkpoint.findings(source, today) if f["kind"] in CHECKPOINT_KINDS]
     lines = {}
-    for text, key, is_finding in entries:
-        if key in held and key not in lines: lines[key] = (text, key, is_finding)
+    for ref in review:
+        key = tuple(ref.split("/", 1))
+        if key in held and key not in lines: lines[key] = (f"revisit {ref}: it is joined to a piece that changed in the last update", key, False)
+    found = checkpoint.findings(source, today)
+    by_kind = [[f for f in found if f["kind"] == kind and (f["list"], f["item"]) not in lines] for kind in CHECKPOINT_KINDS]
+    for f in (f for round_ in itertools.zip_longest(*by_kind) for f in round_ if f):
+        key = (f["list"], f["item"])
+        if key not in lines: lines[key] = (checkpoint.line(f), key, True)
     return list(lines.values())[:CHECKPOINT_LINES]
 
 
