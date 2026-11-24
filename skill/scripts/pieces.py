@@ -74,11 +74,11 @@ def _read_json(path):
 
 
 def _write_json(path, data, indent):
-    with open(path, "w", encoding="utf-8") as f: json.dump(data, f, ensure_ascii=False, indent=indent)
+    flowmap.write_atomic(path, json.dumps(data, ensure_ascii=False, indent=indent))
 
 
 def _write_text(path, text):
-    with open(path, "w", encoding="utf-8") as f: f.write(text)
+    flowmap.write_atomic(path, text)
 
 
 def _blank_png(path):
@@ -147,58 +147,82 @@ def _trace(folder, t):
 
 
 def problems(folder):
-    return check(with_traces(folder, load(folder)), flowmap._load(folder))
+    try:
+        return check(with_traces(folder, load(folder)), flowmap._load(folder))
+    except (KeyError, TypeError, AttributeError, ValueError) as error:  # a shape `check` does not name: still a problem to read, not a traceback
+        return [f"pieces.json is malformed: {type(error).__name__}: {error}"]
+
+
+def _is_text(value):
+    return isinstance(value, str) and bool(value)
+
+
+def _items(owner, name, label, bad, required=False):
+    """The list at `owner[name]`. A value that is not a list is a problem and counts as an empty list."""
+    value = owner.get(name, None if required else [])
+    if isinstance(value, list): return value
+    bad.append(f"{label}: {name} must be a list")
+    return []
 
 
 def check(arch, mp):
-    bad, nodes = [], {n["id"]: n for n in arch["nodes"]}
+    bad = []
+    node_list, edges = _items(arch, "nodes", "pieces.json", bad, required=True), _items(arch, "edges", "pieces.json", bad, required=True)
+    cards, glossary_terms, tours = (_items(arch, name, "pieces.json", bad) for name in ("cards", "glossary", "walkthroughs"))
+    nodes = {n["id"]: n for n in node_list}
     screens = {s["id"] for s in mp["screens"]}
-    if len(nodes) != len(arch["nodes"]): bad.append("two nodes share an id")
-    views = {n.get("view", DEFAULT_VIEW) for n in arch["nodes"]}
-    if views and not views - {n.get("opens") for n in arch["nodes"]}: bad.append("every view is the inside of a piece: one view must be the top of the map")
-    tour_ids = [t["id"] for t in arch.get("walkthroughs", [])]
+    if len(nodes) != len(node_list): bad.append("two nodes share an id")
+    views = {n.get("view", DEFAULT_VIEW) for n in node_list}
+    if views and not views - {n.get("opens") for n in node_list}: bad.append("every view is the inside of a piece: one view must be the top of the map")
+    tour_ids = [t["id"] for t in tours]
     if len(set(tour_ids)) != len(tour_ids): bad.append("two walkthroughs or traces share an id")
-    for n in arch["nodes"]:
+    for n in node_list:
         if not flowmap.ID_PATTERN.match(n["id"]): bad.append(f"{n['id']}: an id is lowercase letters, digits and hyphens")
         if n.get("type") not in TYPES: bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
+        if not _is_text(n.get("title")): bad.append(f"{n['id']}: needs a title (text)")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
-        if len(n.get("lines", [])) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
-        for a in n.get("code", []):
+        if len(_items(n, "lines", n["id"], bad)) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
+        for a in _items(n, "code", n["id"], bad):
             if not (isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("pattern"), str)): bad.append(f"{n['id']}: a code anchor needs a path and a pattern (text)")
             else:
                 try: re.compile(a["pattern"])
                 except re.error: bad.append(f"{n['id']}: the pattern {a['pattern']!r} of a code anchor is not a valid regular expression")
-        for f in n.get("facts", []):
+        for f in _items(n, "facts", n["id"], bad):
             if not (isinstance(f, dict) and "k" in f and "v" in f): bad.append(f"{n['id']}: a fact needs k and v")
         if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
-        if any("|" in t for t in n.get("tags", [])): bad.append(f"{n['id']}: a tag cannot hold the character |")
-        for m in n.get("media", []):
-            if m.get("kind") not in MEDIA_KINDS or m.get("ref") not in screens: bad.append(f"{n['id']}: media {m} is not a capture or diagram of this map")
+        if any("|" in t for t in _items(n, "tags", n["id"], bad)): bad.append(f"{n['id']}: a tag cannot hold the character |")
+        for m in _items(n, "media", n["id"], bad):
+            if not isinstance(m, dict) or m.get("kind") not in MEDIA_KINDS or m.get("ref") not in screens: bad.append(f"{n['id']}: media {m} is not a capture or diagram of this map")
     pairs = set()
-    for e in arch["edges"]:
+    for e in edges:
         if e["from"] not in nodes or e["to"] not in nodes: bad.append(f"edge {e['from']} → {e['to']}: both ends must be nodes")
         if e.get("kind", "call") not in EDGE_KINDS: bad.append(f"edge {e['from']} → {e['to']}: kind must be one of {sorted(EDGE_KINDS)}")
         pairs.add((e["from"], e["to"]))
-    for t in arch.get("walkthroughs", []):
-        for i, st in enumerate(t["steps"], 1):
+    for t in tours:
+        for i, st in enumerate(_items(t, "steps", f"walkthrough {t['id']}", bad, required=True), 1):
             if st["piece"] not in nodes: bad.append(f"walkthrough {t['id']} step {i}: unknown piece {st['piece']}")
             if st.get("from") and (st["from"], st["piece"]) not in pairs: bad.append(f"walkthrough {t['id']} step {i}: no arrow {st['from']} → {st['piece']}")
             if st.get("screen") and st["screen"] not in screens: bad.append(f"walkthrough {t['id']} step {i}: unknown screen {st['screen']}")
-    for c in arch.get("cards", []):
+    for c in cards:
         if c.get("piece") not in nodes: bad.append(f"card {c.get('id')}: unknown piece {c.get('piece')}")
-    for kind in ("decisions", "risks"):
-        for d in arch.get(kind, []):
+        if not (_is_text(c.get("q")) and _is_text(c.get("a"))): bad.append(f"card {c.get('id')}: needs q and a (text)")
+    for g in glossary_terms:
+        if not (_is_text(g.get("term")) and _is_text(g.get("def"))): bad.append(f"glossary {g.get('id')}: needs a term and a def (text)")
+    decisions, risks = _items(arch, "decisions", "pieces.json", bad), _items(arch, "risks", "pieces.json", bad)
+    for kind, items in (("decisions", decisions), ("risks", risks)):
+        for d in items:
+            if not _is_text(d.get("title")): bad.append(f"{kind} {d['id']}: needs a title (text)")
             if d.get("evidence") not in EVIDENCE: bad.append(f"{kind} {d['id']}: evidence must be one of {sorted(EVIDENCE)}")
             if not d.get("nodes"): bad.append(f"{kind} {d['id']}: name at least one piece")
-            if any("|" in t for t in d.get("tags", [])): bad.append(f"{kind} {d['id']}: a tag cannot hold the character |")
-            for n in d.get("nodes", []):
+            if any("|" in t for t in _items(d, "tags", f"{kind} {d['id']}", bad)): bad.append(f"{kind} {d['id']}: a tag cannot hold the character |")
+            for n in _items(d, "nodes", f"{kind} {d['id']}", bad):
                 if n not in nodes: bad.append(f"{kind} {d['id']}: unknown piece {n}")
-    for r in arch.get("risks", []):
+    for r in risks:
         if r.get("severity") not in SEVERITY: bad.append(f"risk {r['id']}: severity must be one of {SEVERITY}")
         if not r.get("why"): bad.append(f"risk {r['id']}: say why it matters")
-        if r.get("decision") and r["decision"] not in {d["id"] for d in arch.get("decisions", [])}: bad.append(f"risk {r['id']}: unknown decision {r['decision']}")
-    decided = {d["id"] for d in arch.get("decisions", [])}
-    for d in arch.get("decisions", []):
+        if r.get("decision") and r["decision"] not in {d["id"] for d in decisions}: bad.append(f"risk {r['id']}: unknown decision {r['decision']}")
+    decided = {d["id"] for d in decisions}
+    for d in decisions:
         if not d.get("why"): bad.append(f"decision {d['id']}: say why it was decided")
         if d.get("status") == "replaced" and d.get("replaced_by") not in decided - {d["id"]}: bad.append(f"decision {d['id']}: replaced_by must be another decision")
     return bad

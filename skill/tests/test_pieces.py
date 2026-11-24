@@ -1,9 +1,18 @@
 """Tests for a map of pieces: `pieces.json` is the source, `flowmap.py pieces` builds the map from it."""
+import contextlib
+import io
 import json
+import os
+import signal
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # no resource module on this platform: the failed-write test is skipped
+    resource = None
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -21,6 +30,18 @@ SOURCE = {
     "cards": [{"id": "c1", "q": "Where do orders live?", "a": "In db.", "piece": "db"}],
     "risks": [{"id": "r1", "title": "No backup", "severity": "high", "why": "An order can be lost.", "nodes": ["db"], "evidence": "deduced"}],
 }
+
+
+@contextlib.contextmanager
+def file_size_limit(nbytes):
+    """Every write of this process that would make a file longer than `nbytes` fails midway with OSError (a full disk, in small)."""
+    old_handler, old_limit = signal.signal(signal.SIGXFSZ, signal.SIG_IGN), resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (nbytes, old_limit[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, old_limit)
+        signal.signal(signal.SIGXFSZ, old_handler)
 
 
 class PiecesTest(unittest.TestCase):
@@ -167,13 +188,51 @@ class PiecesTest(unittest.TestCase):
             with self.assertRaises(flowmap.FlowMapError):
                 pieces.build(str(self.root), accept=False)
 
-    def test_a_code_anchor_without_a_pattern_or_with_a_bad_one_is_a_problem_not_a_crash(self):
-        for anchors in ([{"path": "a.py"}], [{"path": "a.py", "pattern": "("}], ["a.py"]):
-            nodes = [{**n, **({"code": anchors} if n["id"] == "api" else {})} for n in SOURCE["nodes"]]
-            self.write({**SOURCE, "nodes": nodes})
-            with self.assertRaises(flowmap.FlowMapError) as caught:
-                pieces.build(str(self.root), accept=False)
-            self.assertIn("code anchor", str(caught.exception))
+    def test_a_malformed_source_is_reported_as_problems_naming_the_item_and_the_field_never_a_crash(self):
+        def node(**fields): return {**SOURCE, "nodes": [{**SOURCE["nodes"][0], **fields}, SOURCE["nodes"][1]]}
+        without = lambda item, key: {k: v for k, v in item.items() if k != key}
+        decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced"}
+        rows = [
+            (node(code=[{"path": "a.py"}]), ("api", "code anchor")),
+            (node(code=[{"path": "a.py", "pattern": "("}]), ("api", "code anchor")),
+            (node(code=["a.py"]), ("api", "code anchor")),
+            ({**SOURCE, "nodes": [without(SOURCE["nodes"][0], "title"), SOURCE["nodes"][1]]}, ("api", "title")),
+            ({**SOURCE, "decisions": [without(decision, "title")]}, ("d1", "title")),
+            ({**SOURCE, "risks": [without(SOURCE["risks"][0], "title")]}, ("r1", "title")),
+            (node(tags=3), ("api", "tags")),
+            (node(media=["x"]), ("api", "media")),
+            ({**SOURCE, "cards": "x"}, ("cards",)),
+            ({**SOURCE, "cards": [without(SOURCE["cards"][0], "q")]}, ("c1", "q")),
+            ({**SOURCE, "glossary": [{"id": "g1", "def": "A thing."}]}, ("g1", "term")),
+            ({**SOURCE, "decisions": [{**decision, "status": "replaced", "replaced_by": "zz"}]}, ("d1", "replaced_by")),
+        ]
+        for source, named in rows:
+            with self.subTest(source=source, named=named):
+                self.write(source)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = flowmap.main(["pieces", str(self.root), "--check"])
+                self.assertEqual(code, 1)
+                self.assertTrue(any(all(word in line for word in named) for line in out.getvalue().splitlines()), out.getvalue())
+                with self.assertRaises(flowmap.FlowMapError) as refused:
+                    pieces.build(str(self.root), accept=False)
+                self.assertTrue(any(all(word in line for word in named) for line in str(refused.exception).splitlines()), str(refused.exception))
+
+    @unittest.skipIf(resource is None, "needs the resource module to make a write fail midway")
+    def test_saving_map_json_and_pieces_json_is_atomic_a_failed_write_leaves_the_old_file_and_no_temp_file(self):
+        writers = [("map.json", lambda path, data: flowmap._save(path.parent, data), '{\n  "k": "é"\n}\n'),
+                   ("pieces.json", lambda path, data: pieces._write_json(str(path), data, 1), '{\n "k": "é"\n}')]
+        for name, write, saved in writers:
+            with self.subTest(name):
+                folder = Path(self.tmp.name) / f"atomic-{name}"
+                folder.mkdir()
+                path = folder / name
+                write(path, {"k": "é"})
+                self.assertEqual(path.read_text(encoding="utf-8"), saved)  # the same bytes as before: indent, key order, trailing newline
+                with file_size_limit(100), self.assertRaises(OSError):
+                    write(path, {"k": ["x" * 50] * 50})
+                self.assertEqual(path.read_text(encoding="utf-8"), saved)
+                self.assertEqual(os.listdir(folder), [name])
 
 if __name__ == "__main__":
     unittest.main()

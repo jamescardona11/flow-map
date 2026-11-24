@@ -1,4 +1,6 @@
 """Tests for the flowmap CLI: JSON schema, recapture with change detection."""
+import contextlib
+import io
 import json
 import struct
 import subprocess
@@ -222,6 +224,20 @@ class FlowMapTest(unittest.TestCase):
         self.add("a")
         self.add("b", from_id="a", action="go")
         self.assertEqual(flowmap.check(self.root), [])
+
+    def test_check_reports_a_screen_without_flow_or_a_map_without_frontier_as_problems_and_exits_1(self):
+        self.add("a")
+        healthy = self.data()
+        for key, named in (("flow", ("'a'", "flow")), ("frontier", ("frontier",))):
+            with self.subTest(key):
+                data = json.loads(json.dumps(healthy))
+                (data["screens"][0] if key == "flow" else data).pop(key)
+                flowmap._save(self.root, data)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = flowmap.main(["check", str(self.root)])
+                self.assertEqual(code, 1)
+                self.assertTrue(any(all(word in line for word in named) for line in out.getvalue().splitlines()), out.getvalue())
 
     def test_cli_roundtrip(self):
         cli = [sys.executable, str(SCRIPTS / "flowmap.py")]

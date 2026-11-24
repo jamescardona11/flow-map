@@ -11,11 +11,14 @@ Schema and commands: references/schema.md
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
@@ -65,8 +68,23 @@ def _load(root):
     return json.loads(path.read_text())
 
 
+def write_atomic(path, text):
+    """Writes the whole file or none of it: the app watches the folder, so a reader never sees half a file."""
+    path = Path(path)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644  # a temp file is born 0600
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(temp, mode)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
 def _save(root, data):
-    (Path(root) / "map.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    write_atomic(Path(root) / "map.json", json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def _tree_path(root, screen_id):
@@ -487,7 +505,9 @@ def check(root):
     flows = {f["id"] for f in data["flows"]}
     problems = [f"duplicate id '{i}'" for i, n in sorted(Counter(ids).items()) if n > 1]
     for s in data["screens"]:
-        if s["flow"] not in flows:
+        if "flow" not in s:
+            problems.append(f"screen '{s['id']}' has no flow")
+        elif s["flow"] not in flows:
             problems.append(f"screen '{s['id']}' uses the nonexistent flow '{s['flow']}'")
         if not (root / s["image"]).exists():
             problems.append(f"missing image of '{s['id']}': {s['image']}")
@@ -507,7 +527,9 @@ def check(root):
         for end in ("from", "to"):
             if e[end] not in ids:
                 problems.append(f"edge '{e['action']}' points to '{e[end]}', which does not exist")
-    for f in data["frontier"]:
+    if "frontier" not in data:
+        problems.append("map.json has no 'frontier' list")
+    for f in data.get("frontier", []):
         if f["from"] not in ids:
             problems.append(f"unexplored branch '{f['action']}' leaves '{f['from']}', which does not exist")
     if data["entry"] not in ids and ids:
