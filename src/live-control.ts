@@ -16,7 +16,7 @@ export type LiveSession = { id: string; title: string; folder: string; follow: b
 export type LiveState = { paused: boolean; budgetUsd: number; spentToday: number; sessions: LiveSession[] };
 export type ControlPatch = { paused?: boolean; budgetUsd?: number; follow?: { id: string; value: boolean } };
 
-export const DEFAULT_BUDGET_USD = 10;
+export const DEFAULT_BUDGET_USD = 0; // 0 is no limit: a subscription has no dollar limit
 
 async function readJson<T>(path: string, fallback: T): Promise<T> {
   try {

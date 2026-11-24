@@ -217,6 +217,32 @@ class DrainTest(HookCase):
         allowed = argv[argv.index("--allowedTools") + 1:][:2]
         self.assertEqual(allowed, [f"Read(/{self.map}/**)", f"Edit(/{self.map}/**)"])
 
+    def test_the_headless_run_drops_the_anthropic_credentials_only_when_a_local_login_exists_and_no_external_route_is_enabled(self):
+        keys = {"ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "CLAUDE_CODE_OAUTH_TOKEN": "o"}
+        login = mock.Mock(returncode=0, stdout=json.dumps({"loggedIn": True, "authMethod": "claude.ai"}), stderr="")
+        no_login = mock.Mock(returncode=1, stdout=json.dumps({"loggedIn": False}), stderr="")
+        not_json = mock.Mock(returncode=0, stdout="not json", stderr="")
+        for name, status, route, dropped in (
+            ("a login and no route", login, {}, True),
+            ("a login and a gateway", login, {"ANTHROPIC_BASE_URL": "https://gateway.example"}, False),
+            ("a login and a route that is switched off", login, {"CLAUDE_CODE_USE_BEDROCK": "0"}, True),
+            ("no login", no_login, {}, False),
+            ("a login that cannot be read", not_json, {}, False),
+        ):
+            with self.subTest(name):
+                calls = []
+                def fake(argv, **kwargs):
+                    calls.append((argv, kwargs["env"]))
+                    return status if argv[1:3] == ["auth", "status"] else mock.Mock(returncode=0, stdout=json.dumps({"result": "ok"}), stderr="")
+                with mock.patch.dict(os.environ, {**keys, **route, "FLOW_MAP_LIVE_CLAUDE": "/bin/claude-fake", "EXTRA": "kept"}), mock.patch("subprocess.run", side_effect=fake):
+                    live.run_claude("update the map", str(self.map))
+                env = calls[-1][1]
+                self.assertEqual(calls[-1][0][1], "-p")
+                self.assertEqual([k for k in keys if k in env], [] if dropped else list(keys))
+                self.assertEqual(env["EXTRA"], "kept")
+                for argv, asked_env in calls[:-1]:
+                    self.assertEqual([k for k in keys if k in asked_env], [], "the check of the login must not see the keys: it would report them and not the login")
+
     def test_a_run_that_fails_leaves_the_map_and_tries_again_later(self):
         self.say({"type": "user", "message": {"content": "Hello"}})
         self.notice(final=True)
@@ -236,7 +262,7 @@ class DrainTest(HookCase):
                 self.notice(final=True)
                 with mock.patch("subprocess.run", return_value=done) as run:
                     for later in range(1, 5): live.drain_once(live.run_claude, now=time.time() + 1000 * later)
-                self.assertEqual(run.call_count, 1, "the same cause would stop the next run too: no second attempt, no retry")
+                self.assertEqual(len([c for c in run.call_args_list if c.args[0][1] == "-p"]), 1, "the same cause would stop the next run too: no second attempt, no retry")
                 seq = json.loads((self.home / "live" / "queue" / f"{SESSION['session_id']}.json").read_text())["seq"]
                 entry = self.registry()
                 self.assertEqual((entry["done_seq"], entry.get("failures", 0), entry.get("retry_at", 0)), (seq, 0, 0))
@@ -250,6 +276,11 @@ class DrainTest(HookCase):
         costly = lambda prompt, folder: (broken(prompt, folder), 1.0)  # the builder refuses the edit; the run cost all of the day's budget
         live.drain_once(costly)
         self.assertEqual(len(broken.prompts), 1, "the budget of the day is reached: the run that is told what was wrong does not start")
+
+        (self.home / "live" / "control.json").unlink()  # no budget chosen: nothing stops the run that is told what was wrong
+        very_costly = lambda prompt, folder: (broken(prompt, folder), 12.0)  # more than the old default of US$10
+        live.drain_once(very_costly, now=time.time() + 1000)
+        self.assertEqual(len(broken.prompts), 3)
 
     def test_a_map_that_is_not_valid_json_is_put_back_from_its_last_build_and_an_error_never_leaves_it_broken(self):
         good = (self.map / "pieces.json").read_text()
@@ -397,6 +428,13 @@ class DrainTest(HookCase):
         self.assertEqual(live.drain_once(costly), (0, False), "US$1.2 spent of US$1: no more runs today")
         entry = self.registry()
         self.assertEqual((live.spend_today()["usd"], entry["spent"], entry["runs"]), (1.2, 1.2, 2))
+
+        (self.home / "live" / "control.json").write_text("{}")  # no budget chosen: the spend of the day stops nothing
+        very_costly = lambda prompt, folder: (runner(prompt, folder), 12.0)  # more than the old default of US$10
+        for text in ("No limit", "Still no limit"):
+            self.say({"type": "user", "message": {"content": text}})
+            self.notice(final=True)
+            self.assertEqual(live.drain_once(very_costly), (1, False))
 
     def test_a_long_stretch_of_conversation_takes_more_than_one_update_and_ends_when_it_is_read(self):
         self.say(*[{"type": "user", "message": {"content": "y" * 2400}} for _ in range(30)])  # 72,000 characters: over the limit of one update

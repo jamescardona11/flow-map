@@ -22,10 +22,11 @@ A decision that changes is not deleted: it gets `status: replaced` and `replaced
 ## Control, cost and size
 
 The **Sessions** menu of the top bar (any map) is where the person decides. It writes `live/control.json`, which the drainer reads before each
-round: `paused`, `budget_usd` (default 10 per day, all sessions) and `follow` (a session set to `false` is not followed). A paused or unfollowed
+round: `paused`, `budget_usd` (per day, all sessions; default 0, which is no limit) and `follow` (a session set to `false` is not followed). A paused or unfollowed
 session is not read: its offset moves to the end of the transcript, so following it again starts from there and not from a backlog.
-Every run reports its cost; `live/spend.json` keeps the day's total and the registry keeps `spent` and `runs` for each session. At the budget the
+Every run reports its cost; `live/spend.json` keeps the day's total and the registry keeps `spent` and `runs` for each session. At a budget the person set, the
 drainer stops for the day and writes one line in `drain.log`. One run is also limited by `--max-budget-usd 1`.
+When a local Claude login exists and no external route is enabled (`ANTHROPIC_BASE_URL`, Bedrock, Vertex, Foundry, Mantle or Anthropic AWS), the run does not get `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`: it uses the login, not a key left in the shell.
 
 The map is a state, not a log: it answers what is being built now (`title` and the summary of the node `session`), which parts of the system
 it touches, what is decided and what is open. The model prunes as well as adds: a fixed risk is removed, a stale node is renamed, and an

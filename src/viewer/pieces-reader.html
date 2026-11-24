@@ -257,7 +257,7 @@ document.body.classList.toggle('live', !!meta.live);
     summary.replaceChildren(el('i', 'dot'), el('span', '', 'Sessions' + (state.paused ? ' · paused' : spent() ? ' · budget spent' : '')));
     if (!root.open) return;  // the menu is built when it is open: nobody sees it before
     const pause = el('button', '', state.paused ? 'Resume' : 'Pause all'); pause.onclick = () => change('/__flowmap-app/live/control', { paused: !state.paused });
-    const budget = Object.assign(el('input'), { type: 'number', min: 0, step: 1, value: state.budgetUsd, title: 'Budget of the day, in US dollars' });
+    const budget = Object.assign(el('input'), { type: 'number', min: 0, step: 1, value: state.budgetUsd, title: 'Budget of the day, in US dollars (0 means no limit)' });
     budget.onchange = () => change('/__flowmap-app/live/control', { budgetUsd: Number(budget.value) });
     const rows = state.sessions.map(x => {
       const follow = Object.assign(el('input'), { type: 'checkbox', checked: x.follow, title: 'Follow this session: its map is updated as it goes' });

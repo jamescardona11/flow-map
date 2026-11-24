@@ -100,7 +100,9 @@ CHUNK_BYTES = 4_000_000  # a transcript is read in pieces: one of them can weigh
 TAIL_BYTES = 150_000  # a session that was running before its map existed starts from this much of the end of its transcript
 RUN_TIMEOUT = 600
 RUN_BUDGET_USD = 1.0  # one headless run stops at this cost
-DEFAULT_BUDGET_USD = 10.0  # per day, all sessions together; the person changes it in the app
+DEFAULT_BUDGET_USD = 0  # per day, all sessions together; 0 is no limit: a subscription has no dollar limit, but the person may set one in the app
+CLAUDE_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")  # they win over the login of the person, and bill their own account
+EXTERNAL_ROUTES = ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_ANTHROPIC_AWS")
 # What a map keeps. The overflow is moved to pieces.archive.json, oldest first, so that the file the model reads (and is paid for) stays small.
 LIMITS = {"decisions": 15, "risks": 12, "glossary": 10, "cards": 10}
 SESSION_WALKTHROUGH = "sesion"  # the history of a session lives in the Changes view of the app: this walkthrough is not kept
@@ -113,6 +115,10 @@ UNSAFE_FOR_RULES = set("*?[]()\\")  # a folder with these would need escaping in
 
 def control_path(): return os.path.join(data_dir(), "live", "control.json")
 def spend_path(): return os.path.join(data_dir(), "live", "spend.json")
+
+
+def budget_spent(control):
+    return control["budget_usd"] > 0 and spend_today()["usd"] >= control["budget_usd"]
 
 
 def read_control():
@@ -436,12 +442,33 @@ def _prompt(folder, problems="", final=False):
         *([f"Your last edit of pieces.json was refused. Fix these problems:\n{problems}"] if problems else [])])
 
 
+def _external_route(env):
+    return any((env.get(key) or "").strip().lower() not in ("", "0", "false") for key in EXTERNAL_ROUTES)
+
+
+def claude_environment(env, local_login):
+    """The environment of a headless run: with a login of the person and no external route, the inherited keys are dropped, so that the run uses the login (the subscription) and not a key left in a shell profile."""
+    if not local_login or _external_route(env): return env
+    return {k: v for k, v in env.items() if k not in CLAUDE_CREDENTIALS}
+
+
+def has_local_login(claude, env):
+    """Whether `claude auth status` finds a login with an account of claude.ai once the keys are removed. Not knowing counts as no login."""
+    if _external_route(env) or not any(key in env for key in CLAUDE_CREDENTIALS): return False  # nothing to drop: the run needs no answer
+    try:
+        done = subprocess.run([claude, "auth", "status"], env=claude_environment(env, True), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+        status = json.loads(done.stdout)
+        return status.get("loggedIn") is True and status.get("authMethod") == "claude.ai"
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError): return False
+
+
 def run_claude(prompt, folder):
     """One headless Claude run that may only read and edit inside the map folder. Returns (ended well, cost in US dollars, why a new run would end the same way: "" when it could end otherwise)."""
     if UNSAFE_FOR_RULES & set(folder): raise ValueError(f"{folder} holds a character that a permission rule cannot hold")
     claude = os.environ.get("FLOW_MAP_LIVE_CLAUDE") or shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     pattern = f"/{folder}/**"
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_MESSAGING_SOCKET")}
+    env = claude_environment(env, has_local_login(claude, env))
     env[GUARD] = "1"  # the hooks of this run do nothing, or each run would start more runs
     done = subprocess.run([claude, "-p", prompt, "--model", "sonnet", "--output-format", "json", "--max-budget-usd", str(RUN_BUDGET_USD),
                            "--tools", "Read,Edit", "--strict-mcp-config", "--allowedTools", f"Read({pattern})", f"Edit({pattern})"],
@@ -505,7 +532,7 @@ def _update(sid, entry, q, runner):
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
         for attempt in range(2):  # a refused edit gets one more run that is told why
-            if attempt and spend_today()["usd"] >= read_control()["budget_usd"]: break  # the first attempt may have spent the day's budget
+            if attempt and budget_spent(read_control()): break  # the first attempt may have spent the day's budget
             ok, cost, why = _outcome(runner(_prompt(folder, problems, _final_pending(entry, q)), folder))
             _bump(sid, cost)
             if why or not ok: break
@@ -564,7 +591,7 @@ def drain_once(runner=run_claude, now=None):
         if control["paused"] or control["follow"].get(sid) is False:
             _save_entry(sid, {"done_seq": q["seq"], "offset": _size(q.get("transcript") or entry.get("transcript", ""))})
             continue
-        if spend_today()["usd"] >= control["budget_usd"]:
+        if budget_spent(control):
             if not _read(spend_path(), {}).get("hit"):
                 _log("drain.log", f"the budget of the day (US${control['budget_usd']:g}) is spent: no map is updated until tomorrow or a higher budget")
                 with _locked(): _write_json_atomic(spend_path(), {**spend_today(), "hit": True})

@@ -50,7 +50,7 @@ it("tells what the drainer is doing: the sessions with their cost and what waits
   await setup();
   const { status, body } = await json("GET", "/__flowmap-app/live");
   expect(status).toBe(200);
-  expect(body).toMatchObject({ paused: false, budgetUsd: 10, spentToday: 2.5 });
+  expect(body).toMatchObject({ paused: false, budgetUsd: 0, spentToday: 2.5 });
   expect(body.sessions.map((s: { id: string; follow: boolean; pending: boolean; spent: number }) => [s.id, s.follow, s.pending, s.spent])).toEqual([
     ["s2", true, true, 0],
     ["s1", true, false, 1.5],
