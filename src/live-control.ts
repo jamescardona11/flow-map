@@ -3,13 +3,13 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createQueue, isMissing, lstatOrUndefined, writeFileAtomic } from "./fs-util.ts";
+import { readRegistry } from "./live-registry.ts";
 
 const run = promisify(execFile);
 const MAX_SESSIONS = 40;
 const MAX_BUDGET_USD = 1000;
 const inOrder = createQueue();
 
-type RegistryEntry = { folder: string; title: string; created: number; last_seen?: number; spent?: number; runs?: number; done_seq?: number };
 type Control = { paused?: boolean; budget_usd?: number; follow?: Record<string, boolean> };
 
 export type LiveSession = { id: string; title: string; folder: string; follow: boolean; spent: number; runs: number; lastSeen: number; pending: boolean };
@@ -34,26 +34,23 @@ const liveFile = (dataDir: string, name: string) => join(dataDir, "live", name);
  * (`spend.json`) and each session that has a map (`index.json`). All three are written by `flowmap.py live`, except `control.json`.
  */
 export async function readLiveState(dataDir: string): Promise<LiveState> {
-  const registry = await readJson<Record<string, RegistryEntry>>(liveFile(dataDir, "index.json"), {});
+  const entries = (await readRegistry(dataDir)).slice(0, MAX_SESSIONS);
   const control = await readJson<Control>(liveFile(dataDir, "control.json"), {});
   const spend = await readJson<{ day?: string; usd?: number }>(liveFile(dataDir, "spend.json"), {});
   const today = new Date().toLocaleDateString("sv"); // yyyy-mm-dd in local time, as the drainer writes it
-  const entries = Object.entries(registry)
-    .sort(([, a], [, b]) => (b.last_seen ?? b.created) - (a.last_seen ?? a.created))
-    .slice(0, MAX_SESSIONS);
-  const present = await Promise.all(entries.map(([, entry]) => lstatOrUndefined(join(entry.folder, "map.json"))));
-  const queued = await Promise.all(entries.map(([id]) => readJson<{ seq?: number }>(join(liveFile(dataDir, "queue"), `${id}.json`), {})));
-  const sessions = entries.flatMap(([id, entry], index): LiveSession[] =>
+  const present = await Promise.all(entries.map((entry) => lstatOrUndefined(join(entry.folder, "map.json"))));
+  const queued = await Promise.all(entries.map(({ id }) => readJson<{ seq?: number }>(join(liveFile(dataDir, "queue"), `${id}.json`), {})));
+  const sessions = entries.flatMap((entry, index): LiveSession[] =>
     present[index]
       ? [{
-          id,
+          id: entry.id,
           title: entry.title,
           folder: entry.folder,
-          follow: control.follow?.[id] !== false,
-          spent: entry.spent ?? 0,
-          runs: entry.runs ?? 0,
-          lastSeen: entry.last_seen ?? entry.created,
-          pending: (queued[index]?.seq ?? 0) > (entry.done_seq ?? 0),
+          follow: control.follow?.[entry.id] !== false,
+          spent: entry.spent,
+          runs: entry.runs,
+          lastSeen: entry.lastSeen,
+          pending: (queued[index]?.seq ?? 0) > entry.doneSeq,
         }]
       : [],
   );
