@@ -92,6 +92,13 @@ never a judgement of the model. Limits: a session with no task list has no secti
 again means the session began a new list, and the ledger then keeps only the new one; a task made inside a subagent is not counted; the subject of a task is
 copied as the session wrote it, cut at 200 characters.
 
+An update that the person asks for (`flowmap.py live <folder> --update <session id>`, the "Update summary" button) also runs when nothing new was said: it is how
+a map made under older rules is put in order. `request_update` writes `tidy_seq` in the notice; such a run gets `live-delta.md` with one line that says nothing is
+new, the final note, and one line for each section of the node `session` that is over 5 items or holds a text over 200 characters ("Over the limits", counted by
+code). A session end or a compaction with nothing new still pays for no run. Measured once, on a copy of the largest map (291 KB): US$0.93 and 5 minutes; three
+sections went from 17, 21 and 17 items to 5 each, the fourth kept its 20 items (one of 8,250 characters) and no decision or risk was closed. Replacing a long
+text costs the run the whole old text, so one tidy-up does not finish a map of that size.
+
 A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (the finished
 first: replaced, done, then outdated decisions and done, then outdated risks, the oldest `confirmed` first; then low risks first; pinned items stay), so that the file the model reads and is paid for stays small. Walkthroughs go the same way: past 3, the oldest go whole under the key `walkthroughs`, and past 6 steps in one, its oldest steps go under `steps`. A code anchor with no pattern is
 dropped by code. If `pieces.json` is not valid JSON it is put back from `pieces.lock.json`, and an error during an update restores the file.

@@ -271,6 +271,29 @@ class DrainTest(HookCase):
         self.assertEqual(session["sections"], [{"title": "Pedido", "items": ["Arreglar el login"]}, {"title": "Tareas (1 de 1 hechas)", "items": ["✓ Fix login"]}])
         self.assertIn("<li>✓ Fix login</li>", (self.map / "screens-src" / "session.html").read_text())
 
+    def test_an_update_the_person_asks_for_tidies_the_map_with_nothing_new_said_and_a_session_end_does_not(self):
+        self.say({"type": "user", "message": {"content": "Let us use Postgres"}})
+        self.notice(final=True)
+
+        def grow(src):
+            session = next(n for n in src["nodes"] if n["id"] == "session")
+            session["sections"] = [{"title": "Abierto", "items": [f"item {i}" for i in range(6)] + ["x" * 300]}]
+        self.assertEqual(live.drain_once(self.edit(grow)), (1, False))
+        self.notice(final=True)  # the session ends and nothing new was said
+        runner = self.edit(lambda src: None)
+        self.assertEqual(live.drain_once(runner), (1, False))
+        self.assertEqual(runner.prompts, [], "a session end with nothing new pays for no run")
+        live.request_update(str(self.base), SESSION["session_id"], spawn=lambda base: None)
+        seen = []
+        self.assertEqual(live.drain_once(self.read_delta(seen)), (1, False))
+        self.assertEqual(len(seen), 1)
+        self.assertIn("Nothing new", seen[0])
+        prompts = self.edit(lambda src: None)
+        live.request_update(str(self.base), SESSION["session_id"], spawn=lambda base: None)
+        live.drain_once(prompts)
+        self.assertIn("section «Abierto» of the node `session` has 7 items (the limit is 5) and 1 of more than 200 characters", prompts.prompts[0])
+        self.assertEqual(live.drain_once(prompts), (0, False), "the request is served once")
+
     def test_a_session_that_is_still_busy_waits_and_an_edit_the_builder_refuses_leaves_the_map_as_it_was(self):
         self.say({"type": "user", "message": {"content": "Hello " + "x" * live.MIN_DELTA_CHARS}})
         self.notice()

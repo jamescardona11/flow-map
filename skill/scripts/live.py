@@ -517,6 +517,12 @@ FINAL_NOTE = ("This is the final update of the session, or the person asked for 
               "summary of the node `session` so they say what the session is doing at this moment, and bring its four `sections` up to date the same way.")
 
 
+NOTHING_NEW = "Nothing new was said since the last update. The person asked for the map to be put in order as it is."
+SECTION_ITEMS = 5  # the limit of live-session.md for each section of the node `session`
+OVER_HEADER = ("Over the limits (counted by code). Rewrite each of these sections as at most 5 items of one short sentence that say what is true now: "
+               "merge what repeats and drop what is finished or is a detail. Keep what is still open:")
+
+
 CHECKPOINT_KINDS = ("missing", "untagged", "drift", "long", "stale", "duplicate", "orphan")  # what the run can fix, in the order the block takes them; `undated` the stamp fixes, `hub` is only for the lint
 CHECKPOINT_LINES = 5
 CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the new text touches, "
@@ -545,7 +551,19 @@ def _unresolved(block, source, today):
     return sum(1 for _, key, is_finding in block if is_finding and key in open_items)
 
 
-def _prompt(folder, problems="", final=False, checkpoint=(), task_list=()):
+def _over_limits(source):
+    """The sections of the node `session` that are over the limits of live-session.md, one line each: what a tidy-up must cut first."""
+    node = next((n for n in source.get("nodes", []) if isinstance(n, dict) and n.get("id") == "session"), {})
+    lines = []
+    for section in node.get("sections") or []:
+        items = [i for i in section.get("items") or [] if isinstance(i, str)]
+        long = sum(len(i) > checkpoint.TEXT_MAX for i in items)
+        if str(section.get("title", "")).startswith(tasks.TITLE) or not (len(items) > SECTION_ITEMS or long): continue
+        lines.append(f"section «{section.get('title')}» of the node `session` has {len(items)} items (the limit is {SECTION_ITEMS}) and {long} of more than {checkpoint.TEXT_MAX} characters")
+    return lines
+
+
+def _prompt(folder, problems="", final=False, checkpoint=(), task_list=(), over=()):
     def ref(name):
         with open(os.path.join(REFERENCES, name), encoding="utf-8") as f: return f.read()
     return "\n\n".join([
@@ -553,7 +571,8 @@ def _prompt(folder, problems="", final=False, checkpoint=(), task_list=()):
         "pieces.json, then edit pieces.json as the rules below say. Edit nothing else and run no command.",
         ref("live-session.md"), *([FINAL_NOTE] if final else []),
         *(["\n".join([CHECKPOINT_HEADER, *(f"- {text}" for text in checkpoint)])] if checkpoint else []),
-        *([tasks.prompt_block(task_list)] if task_list else []), "The shapes of pieces.json:", ref("pieces.md"),
+        *([tasks.prompt_block(task_list)] if task_list else []),
+        *(["\n".join([OVER_HEADER, *(f"- {line}" for line in over)])] if over else []), "The shapes of pieces.json:", ref("pieces.md"),
         *([f"Your last edit of pieces.json was refused. Fix these problems:\n{problems}"] if problems else [])])
 
 
@@ -637,7 +656,8 @@ def _update(sid, entry, q, runner):
     delta, offset, more = condense(transcript, start)
     unfinished = bool(delta) and more  # a long stretch of conversation takes several updates
     done = {"done_seq": q["seq"] - 1 if unfinished else q["seq"], "offset": offset, "failures": 0, "retry_at": 0}
-    if not delta: return done
+    tidy = q.get("tidy_seq", 0) > entry.get("done_seq", 0)  # the person asked for an update: it runs with nothing new said, to put the map in order
+    if not delta and not tidy: return done
     final = _final_pending(entry, q)
     skipped = "" if final else "thin" if len(delta) < MIN_DELTA_CHARS else "cap" if _runs_today(entry) >= MAX_RUNS_PER_DAY else ""
     if skipped:  # the notice is seen, the offset stays: the text is read by the next update that runs
@@ -656,12 +676,12 @@ def _update(sid, entry, q, runner):
     pins, problems, why = _items(source), "", ""
     block = _checkpoint(source, entry.get("review") or [], today)
     try:
-        with open(delta_path, "w", encoding="utf-8") as f: f.write(delta)
+        with open(delta_path, "w", encoding="utf-8") as f: f.write(delta or NOTHING_NEW)
         for attempt in range(2):  # a refused edit gets one more run that is told why
             if attempt and budget_spent(read_control()): break  # the first attempt may have spent the day's budget
             was, started, cost, changed, accepted, extra = _read(path, None), time.time(), 0.0, False, False, {}
             try:
-                ok, cost, why = _outcome(runner(_prompt(folder, problems, final, [text for text, _, _ in block], task_list), folder))
+                ok, cost, why = _outcome(runner(_prompt(folder, problems, final, [text for text, _, _ in block], task_list, _over_limits(source) if tidy else ()), folder))
                 changed = _read(path, None) != was
                 _bump(sid, cost)
                 if why or not ok: break
@@ -755,7 +775,7 @@ def request_update(base, sid, spawn=_spawn_drainer):
         q = _read(queue_path(sid), {})
         if not q: raise ValueError(f"no session {sid} is known")
         seq = q.get("seq", 0) + 1
-        q.update(seq=seq, last=time.time(), final=True, final_seq=seq)
+        q.update(seq=seq, last=time.time(), final=True, final_seq=seq, tidy_seq=seq)
         _write_json_atomic(queue_path(sid), q)
     if not _drainer_running(): spawn(base)
 
