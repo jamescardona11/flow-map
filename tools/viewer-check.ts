@@ -54,6 +54,7 @@ interface Page {
   evaluate<A, T>(fn: (arg: A) => T, arg: A): Promise<T>;
   addInitScript(fn: () => void): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
+  mouse: { click(x: number, y: number): Promise<void> };
   frames(): Frame[];
   route(url: string, handler: (route: Route) => void | Promise<void>): Promise<void>;
   unroute(url: string): Promise<void>;
@@ -2706,6 +2707,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       const map = JSON.parse(await readFile(join(w.folder, "map.json"), "utf8"));
       await writeFile(join(w.folder, "screens", "tall.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="3000" viewBox="0 0 1600 3000"><rect width="1600" height="3000" fill="#345"/></svg>');
       map.screens[0] = { ...map.screens[0], image: "screens/tall.svg", width: 1600, height: 3000, html: "screens-src/home.html" };
+      map.screens.push({ ...map.screens[0], id: "a2-next", title: "Next" });
+      map.edges = [{ from: "a1-home", to: "a2-next", action: "tap", at: { x: 0, y: 0, w: 1, h: 0.3 } }];
       await mkdir(join(w.folder, "screens-src"), { recursive: true });
       await writeFile(join(w.folder, "screens-src", "home.html"), "<body>Home</body>");
       await writeFile(join(w.folder, "map.json"), JSON.stringify(map));
@@ -2754,6 +2757,47 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (await layerOpen()) problems.push("2: Close did not close the layer");
       if (!(await detailStays(title))) problems.push("2: Close closed the detail too");
       if (!(await onFullButton())) problems.push("2: after Close the focus is not on the Full screen button");
+
+      // coordinate clicks: a click on the capture is covered by the marking overlay or a clickable area in some cases, and page.click waits for the target to be free
+      const pointIn = (selector: string, fx: number, fy: number) => w.page.evaluate((a: { selector: string; fx: number; fy: number }) => {
+        const r = document.querySelector(a.selector)!.getBoundingClientRect();
+        return { x: r.left + r.width * a.fx, y: r.top + r.height * a.fy };
+      }, { selector, fx, fy });
+      const clickIn = async (selector: string, fx: number, fy: number) => { const p = await pointIn(selector, fx, fy); await w.page.mouse.click(p.x, p.y); };
+
+      // 4: a click on the capture, away from the clickable area (top 30%), opens the layer; the capture shows a zoom-in cursor
+      const cursor = await w.page.evaluate(() => getComputedStyle(document.getElementById("shot")!).cursor);
+      if (cursor !== "zoom-in") problems.push(`4: the capture shows the cursor "${cursor}", expected "zoom-in"`);
+      await clickIn("#shot", 0.5, 0.9);
+      if (!(await layerOpen())) problems.push("4: a click on the capture did not open the layer");
+      else await w.page.keyboard.press("Escape");
+
+      // 4: not while marking an area
+      await w.page.click("#annBtn");
+      if (!(await w.page.evaluate(() => document.getElementById("ann")!.classList.contains("on")))) problems.push("4: Mark area did not turn the marking overlay on");
+      await clickIn("#shot", 0.5, 0.9);
+      if (await layerOpen()) { problems.push("4: a click on the capture opened the layer while marking an area"); await w.page.keyboard.press("Escape"); }
+      await w.page.click("#annBtn");
+
+      // 5: a click on the dark area outside the image closes the layer; a click on the image does not
+      await w.page.click("#fullBtn");
+      if (!(await layerOpen())) throw new Error("5: Full screen did not open the layer for the outside click");
+      await clickIn("#fullImg", 0.5, 0.5);
+      if (!(await layerOpen())) problems.push("5: a click on the enlarged image closed the layer");
+      else {
+        await w.page.mouse.click(20, 350);
+        if (await layerOpen()) { problems.push("5: a click outside the image did not close the layer"); await w.page.keyboard.press("Escape"); }
+        else {
+          if (!(await detailStays(title))) problems.push("5: the outside click closed the detail too");
+          if (!(await onFullButton())) problems.push("5: after the outside click the focus is not on the Full screen button");
+        }
+      }
+
+      // 4: a click on a clickable area still goes to the other screen and does not open the layer
+      await w.page.evaluate(() => document.querySelector("#ann .hot")!.scrollIntoView({ block: "center" }));  // marking an area scrolled the stage down
+      await clickIn("#ann .hot", 0.5, 0.5);
+      if ((await w.page.textContent("#stitle")) !== "Next") problems.push("4: a click on the clickable area did not go to the screen Next");
+      if (await layerOpen()) { problems.push("4: a click on the clickable area opened the layer"); await w.page.keyboard.press("Escape"); }
 
       // the HTML view has no capture to enlarge
       await w.page.click("#viewHtml");
