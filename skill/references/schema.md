@@ -8,6 +8,7 @@ This folder is the contract between the skill (which writes it) and the Flow Map
 ├── pieces.json     only a map of pieces: its source; `flowmap.py pieces` builds `map.json` from it (shapes in `pieces.md`)
 ├── pieces.lock.json  only a map of pieces: written by the build, never by hand (see below)
 ├── pieces.archive.json  only a live session map: what the live updater took out of `pieces.json` (see below)
+├── tasks.json      only a live session map whose session keeps a task list: that list, read by code from the transcript
 ├── screens/<id>.png  (the suffix is that of the captured file: it may be .jpg)
 ├── thumbs/<id>.jpg 560 px tall thumbnail for the map (only if the capture is taller and `sips` is available, macOS)
 ├── history/<id>.png  the «before» of a changed screen, until `ack` is run

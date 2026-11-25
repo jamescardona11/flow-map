@@ -83,6 +83,15 @@ An item with no valid `confirmed` date is not drift (it is `undated`), and a nod
 update into the review lines, so it covers the same-day case; `drift` is the cross-day complement, and it does not fire when the node and the item have the same date. A `drift` line counts in `unresolved` while the item still has it.
 After an accepted update, `review` is worked out again from the map as it was before the run and as it is after it.
 
+The task list of the session is kept by code too (`skill/scripts/tasks.py`). A session that uses `TaskCreate` and `TaskUpdate` leaves every change of its
+task list in the transcript; before each run the updater reads what is new of them into `tasks.json` of the map folder (from the start of the transcript, with
+its own offset; 1.3 GB took 3.4 s the first time) and writes the list as the last section of the node `session`, «Tareas (N de M hechas)»: the open tasks (at most
+15, those in progress first), then the last 5 done, marked `✓`. The run gets the same list in its prompt, with the request to set `done` on a risk or decision
+that a done task closes, and after the run the code writes the section again, so the run cannot change it. What is pending and what is done in that section is
+never a judgement of the model. Limits: a session with no task list has no section (10 of the 52 sessions of the first days had one); a task number that comes
+again means the session began a new list, and the ledger then keeps only the new one; a task made inside a subagent is not counted; the subject of a task is
+copied as the session wrote it, cut at 200 characters.
+
 A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (the finished
 first: replaced, done, then outdated decisions and done, then outdated risks, the oldest `confirmed` first; then low risks first; pinned items stay), so that the file the model reads and is paid for stays small. Walkthroughs go the same way: past 3, the oldest go whole under the key `walkthroughs`, and past 6 steps in one, its oldest steps go under `steps`. A code anchor with no pattern is
 dropped by code. If `pieces.json` is not valid JSON it is put back from `pieces.lock.json`, and an error during an update restores the file.
@@ -151,6 +160,7 @@ A map folder holds:
 | `pieces.json` | the source of a map of pieces (the live updater edits it) |
 | `pieces.lock.json` | the state of the last build: accepted code, last accepted source, change log |
 | `pieces.archive.json` | what the live updater took out of `pieces.json`; only appended to, nothing reads it back |
+| `tasks.json` | the task list of the session and the place of the transcript it was read up to (live maps whose session keeps a task list) |
 | `screens/`, `trees/` | captures and their accessibility trees |
 | `history/` | the "before" of a changed screen and every replaced capture |
 | `temp/` | annotations written by the app (`annotations.json` and crops) |

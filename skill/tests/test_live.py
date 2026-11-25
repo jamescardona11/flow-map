@@ -254,6 +254,23 @@ class DrainTest(HookCase):
         self.assertIn("pinned", runner.prompts[0])
         self.assertEqual(live.drain_once(runner), (0, False), "nothing new: nothing to do")
 
+    def test_an_update_writes_the_task_list_of_the_session_on_its_node_and_tells_the_run(self):
+        self.say({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "a", "name": "TaskCreate", "input": {"subject": "Fix login"}}]}},
+                 {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": "Task #1 created successfully: Fix login"}]}},
+                 {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "b", "name": "TaskUpdate", "input": {"taskId": "1", "status": "completed"}}]}},
+                 {"type": "user", "message": {"content": "Login is fixed, thanks"}})
+        self.notice(final=True)
+
+        def change(src):  # the run may not touch the section that the code keeps
+            session = next(n for n in src["nodes"] if n["id"] == "session")
+            session["sections"] = [{"title": "Pedido", "items": ["Arreglar el login"]}, {"title": "Tareas (0 de 9 hechas)", "items": ["made up"]}]
+        runner = self.edit(change)
+        self.assertEqual(live.drain_once(runner), (1, False))
+        self.assertIn("- done: Fix login", runner.prompts[0])
+        session = next(n for n in self.source()["nodes"] if n["id"] == "session")
+        self.assertEqual(session["sections"], [{"title": "Pedido", "items": ["Arreglar el login"]}, {"title": "Tareas (1 de 1 hechas)", "items": ["✓ Fix login"]}])
+        self.assertIn("<li>✓ Fix login</li>", (self.map / "screens-src" / "session.html").read_text())
+
     def test_a_session_that_is_still_busy_waits_and_an_edit_the_builder_refuses_leaves_the_map_as_it_was(self):
         self.say({"type": "user", "message": {"content": "Hello " + "x" * live.MIN_DELTA_CHARS}})
         self.notice()

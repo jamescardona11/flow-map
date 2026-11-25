@@ -17,6 +17,7 @@ from collections import Counter
 import checkpoint
 import flowmap
 import pieces
+import tasks
 
 # The headless Claude run that a later step starts to fill the map sets this, so that its own hooks do nothing.
 GUARD = "FLOW_MAP_LIVE"
@@ -544,14 +545,15 @@ def _unresolved(block, source, today):
     return sum(1 for _, key, is_finding in block if is_finding and key in open_items)
 
 
-def _prompt(folder, problems="", final=False, checkpoint=()):
+def _prompt(folder, problems="", final=False, checkpoint=(), task_list=()):
     def ref(name):
         with open(os.path.join(REFERENCES, name), encoding="utf-8") as f: return f.read()
     return "\n\n".join([
         f"You keep the map of a Claude Code session, in the folder {folder}. Read live-delta.md (what was said since the last update) and "
         "pieces.json, then edit pieces.json as the rules below say. Edit nothing else and run no command.",
         ref("live-session.md"), *([FINAL_NOTE] if final else []),
-        *(["\n".join([CHECKPOINT_HEADER, *(f"- {text}" for text in checkpoint)])] if checkpoint else []), "The shapes of pieces.json:", ref("pieces.md"),
+        *(["\n".join([CHECKPOINT_HEADER, *(f"- {text}" for text in checkpoint)])] if checkpoint else []),
+        *([tasks.prompt_block(task_list)] if task_list else []), "The shapes of pieces.json:", ref("pieces.md"),
         *([f"Your last edit of pieces.json was refused. Fix these problems:\n{problems}"] if problems else [])])
 
 
@@ -646,6 +648,8 @@ def _update(sid, entry, q, runner):
     source = json.loads(_text(path))
     moved = compact(sanitize(source))
     _archive(folder, moved)
+    task_list = tasks.advance(folder, transcript)
+    tasks.put_section(source, task_list)
     _write_json_atomic(path, source)
     before = _text(path)
     today = datetime.date.today()  # one date for the whole update
@@ -657,7 +661,7 @@ def _update(sid, entry, q, runner):
             if attempt and budget_spent(read_control()): break  # the first attempt may have spent the day's budget
             was, started, cost, changed, accepted, extra = _read(path, None), time.time(), 0.0, False, False, {}
             try:
-                ok, cost, why = _outcome(runner(_prompt(folder, problems, final, [text for text, _, _ in block]), folder))
+                ok, cost, why = _outcome(runner(_prompt(folder, problems, final, [text for text, _, _ in block], task_list), folder))
                 changed = _read(path, None) != was
                 _bump(sid, cost)
                 if why or not ok: break
@@ -666,6 +670,7 @@ def _update(sid, entry, q, runner):
                     problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
                     with open(path, "w", encoding="utf-8") as f: f.write(before)
                     continue
+                tasks.put_section(source, task_list)
                 baseline = json.loads(before)
                 _stamp(source, baseline, today)
                 moved = _removed(baseline, source)
