@@ -398,6 +398,24 @@ class DrainTest(HookCase):
                 for argv, asked_env in calls[:-1]:
                     self.assertEqual([k for k in keys if k in asked_env], [], "the check of the login must not see the keys: it would report them and not the login")
 
+    def test_a_run_that_exits_with_an_error_logs_why_from_stderr_or_from_the_json_on_stdout_and_never_the_prompt(self):
+        error = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "result": "Credit balance is too low", "total_cost_usd": 0})
+        for name, done, logged in (
+            ("stderr", mock.Mock(returncode=1, stdout=error, stderr="boom\n"), "claude exited 1: boom"),
+            ("an error in the json", mock.Mock(returncode=1, stdout=error, stderr=""), "claude exited 1: error_during_execution: Credit balance is too low"),
+            ("a list of errors", mock.Mock(returncode=1, stdout=json.dumps({"subtype": "error_during_execution", "errors": ["no tokens"]}), stderr=""),
+             'claude exited 1: error_during_execution: ["no tokens"]'),
+            ("no json", mock.Mock(returncode=1, stdout="x" * 500, stderr=""), "claude exited 1: " + "x" * 300),
+        ):
+            with self.subTest(name):
+                log = self.home / "live" / "drain.log"
+                log.unlink(missing_ok=True)
+                with mock.patch("subprocess.run", return_value=done):
+                    live.run_claude("SECRET PROMPT", str(self.map))
+                line = log.read_text().strip().split(" ", 1)[1]
+                self.assertEqual(line, logged)
+                self.assertNotIn("SECRET PROMPT", line)
+
     def test_a_run_that_fails_leaves_the_map_and_tries_again_later(self):
         self.say({"type": "user", "message": {"content": "Hello"}})
         self.notice(final=True)

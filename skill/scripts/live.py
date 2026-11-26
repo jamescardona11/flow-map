@@ -625,10 +625,21 @@ def run_claude(prompt, folder):
     done = subprocess.run([claude, "-p", prompt, "--model", "sonnet", "--output-format", "json", "--max-budget-usd", str(RUN_BUDGET_USD),
                            "--tools", "Read,Edit", "--strict-mcp-config", *no_transcript, "--allowedTools", f"Read({pattern})", f"Edit({pattern})"],
                           cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=RUN_TIMEOUT)
-    if done.returncode: _log("drain.log", f"claude exited {done.returncode}: {done.stderr.strip()[:300]}")
+    if done.returncode: _log("drain.log", f"claude exited {done.returncode}: {_failure_reason(done)}")
     refused = _refused(done.stdout)
     why = f"claude was refused: {refused}" if refused else f"claude stopped at its budget of US${RUN_BUDGET_USD:g} (error_max_budget_usd)" if _stopped_at_budget(done.stdout) else ""
     return done.returncode == 0 and not why, _cost(done.stdout), why
+
+
+def _failure_reason(done):
+    """Why a run exited with an error, in at most 300 characters: its stderr, else what the JSON on its stdout says (with `--output-format json` the CLI writes the error there), else the start of stdout."""
+    if done.stderr.strip(): return done.stderr.strip()[:300]
+    try: out = json.loads(done.stdout)
+    except ValueError: out = None
+    if not isinstance(out, dict): return done.stdout.strip()[:300]
+    detail = out.get("result") or out.get("error") or out.get("errors") or ""
+    parts = [out.get("subtype") if out.get("subtype") != "success" else "", detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)]
+    return (": ".join(p for p in parts if p) or done.stdout.strip())[:300]
 
 
 def _cost(output):

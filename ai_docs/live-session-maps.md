@@ -190,6 +190,8 @@ the folder has `pieces.json`, and `screens` otherwise.
   hooks, and those would start more runs.
 - A refused edit ends a `claude -p` run with exit code 0. The run asks for JSON output and any `permission_denials` count as a failure.
   Claude Code treats `~/.claude/` as sensitive and refuses edits there: keep the maps outside it (they live in `~/.flow-map/`).
+- A run that exits with an error logs why in `drain.log`, in at most 300 characters: its stderr when it has text, else what the JSON on its stdout says (`subtype` and
+  `result`, `error` or `errors`: with `--output-format json` the CLI writes the error there and stderr stays empty), else the start of stdout. The prompt is never logged.
 - A failed update puts `pieces.json` back as it was and tries again later; after 3 failures that part of the transcript is skipped.
 - A hook error goes to `<data folder>/live/hook.log`, never to the screen: what a `SessionStart` hook prints enters the context of the
   session.
