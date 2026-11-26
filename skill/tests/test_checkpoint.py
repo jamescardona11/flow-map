@@ -191,7 +191,8 @@ class CheckpointTest(unittest.TestCase):
         for words in ("«a»", "6 pieces", "walkthrough", "at most 6 steps", "`piece`", "`from`", "existing edge", "baseline, diagnosis, change, measurement, what is open"):
             self.assertIn(words, found[0]["why"])
         loose = [f for f in checkpoint.findings(build(threads("x", 6, tags=False)), TODAY) if f["kind"] == "unexplained"]
-        self.assertIn("no subject tag", loose[0]["why"])
+        self.assertTrue(loose[0]["why"].startswith("the 6 pieces with no subject tag have no walkthrough: add one"), loose[0]["why"])
+        self.assertTrue(found[0]["why"].startswith("the thread «a» has 6 pieces and no walkthrough: add one"), found[0]["why"])
 
     def test_review_set_returns_up_to_five_neighbours_of_the_new_or_changed_nodes_oldest_confirmed_first_and_never_the_new_nodes(self):
         before = {"nodes": [node("chg", summary="old words", confirmed="2026-05-01"), node("redated", confirmed="2026-05-01"),

@@ -934,12 +934,12 @@ class DrainTest(HookCase):
             self.assertEqual(live.drain_once(nothing), (1, False))
         block = self.checkpoint_lines(nothing.prompts[0])
         self.assertEqual(len(block), 5)
-        self.assertTrue("revisit" in block[0] and "decisions/old" in block[0], block)
-        self.assertTrue("revisit" in block[1] and "nodes/db" in block[1], block)
-        self.assertEqual(sum("decisions/old" in line for line in block), 1, "old is also stale, but an item has one line")
+        self.assertTrue("revisit" in block[0] and "nodes/db" in block[0], block)
+        self.assertTrue("drift" in block[1] and "decisions/old" in block[1], "old is also stale, but an item has one line, and the finding wins over the revisit line")
+        self.assertEqual(sum("decisions/old" in line for line in block), 1)
         self.assertEqual(self.registry()["review"], [], "an accepted update that changed nothing leaves nothing to revisit")
 
-    def test_the_update_prompt_tells_the_run_about_untagged_drift_and_long_items_after_the_review_lines_and_in_at_most_five_lines(self):
+    def test_the_update_prompt_tells_the_run_about_untagged_drift_and_long_items_in_at_most_five_lines_and_an_item_to_revisit_that_has_a_finding_gets_the_finding_line(self):
         def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
         link = lambda a, b: {"from": a, "to": b, "label": "touches", "kind": "ref"}
         long_ones = [node(f"long{i}", summary="x" * 201) for i in range(1, 5)]
@@ -963,11 +963,11 @@ class DrainTest(HookCase):
         with self.frozen_today("2026-06-15"), mock.patch.object(live, "CHECKPOINT_LINES_FINAL", live.CHECKPOINT_LINES):  # the notice is final only to make the update run
             self.assertEqual(live.drain_once(nothing), (1, False))
         block = self.checkpoint_lines(nothing.prompts[0])
-        self.assertEqual(len(block), 5, "two review lines and three finding lines, though there are four long items and more untagged ones; a session map is not asked for a resumen")
-        self.assertTrue("revisit" in block[0] and "decisions/old" in block[0], block)
-        self.assertTrue("revisit" in block[1] and "nodes/db" in block[1], block)
-        self.assertEqual([line.split()[1] for line in block[2:]], ["untagged", "drift", "long"])
-        self.assertEqual(self.runs_log()[-1]["unresolved"], 3, "the three finding lines still hold")
+        self.assertEqual(len(block), 5, "five finding lines, though there are four long items and more untagged ones; a session map is not asked for a resumen")
+        self.assertEqual([line.split()[1] for line in block], ["untagged", "drift", "long", "untagged", "drift"])
+        self.assertFalse(any(line.startswith("- revisit") for line in block), "decisions/old and nodes/db are to revisit, but both have a finding")
+        self.assertTrue(block[1].startswith("- drift decisions/old:") and block[3].startswith("- untagged nodes/db:"), block)
+        self.assertEqual(self.runs_log()[-1]["unresolved"], 5, "the five finding lines still hold")
 
     def test_the_update_prompt_asks_for_a_walkthrough_of_a_thread_with_six_pieces_and_none_and_the_line_counts_in_unresolved_until_a_step_names_one_of_them(self):
         def node(id): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", "tags": ["perf"]}
@@ -993,6 +993,26 @@ class DrainTest(HookCase):
         with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(explained), (1, False))
         self.assertEqual(self.runs_log()[-1]["unresolved"], 0, "a step on a piece of the thread resolved the finding")
 
+    def test_an_unexplained_thread_whose_first_piece_is_to_revisit_still_gets_its_unexplained_line_and_counts_in_unresolved(self):
+        def node(id): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", "tags": ["perf"]}
+        source = self.source()
+        source["nodes"][0]["confirmed"] = "2026-06-10"
+        source["nodes"] += [node(f"p{i}") for i in range(6)]
+        source["edges"] = [{"from": "session", "to": f"p{i}", "label": "touches", "kind": "ref"} for i in range(6)]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        index = self.home / "live" / "index.json"
+        registry = json.loads(index.read_text())
+        registry[SESSION["session_id"]]["review"] = ["nodes/p0"]
+        index.write_text(json.dumps(registry))
+        self.say({"type": "user", "message": {"content": "Go on"}})
+        self.notice(final=True)
+        nothing = self.edit(lambda src: None)
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(nothing), (1, False))
+        block = self.checkpoint_lines(nothing.prompts[0])
+        self.assertEqual(len(block), 1, block)
+        self.assertTrue(block[0].startswith("- unexplained nodes/p0: "), block)
+        self.assertEqual(self.runs_log()[-1]["unresolved"], 1)
+
     def test_the_checkpoint_block_keeps_three_lines_for_findings_whatever_is_left_to_revisit_and_a_final_update_gets_a_longer_block(self):
         today = datetime.date(2026, 6, 15)
         def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
@@ -1001,9 +1021,22 @@ class DrainTest(HookCase):
         review = [f"nodes/n{i}" for i in range(5)]
         kinds = lambda block: ["finding" if is_finding else "revisit" for _, _, is_finding in block]
         self.assertEqual(kinds(live._checkpoint(source, review, today)), ["revisit"] * 2 + ["finding"] * 3)
-        self.assertEqual(kinds(live._checkpoint({**source, "nodes": source["nodes"][:7]}, review, today)), ["revisit"] * 4 + ["finding"], "a line that no finding needs goes to the review")
+        self.assertEqual(kinds(live._checkpoint({**source, "nodes": source["nodes"][:7]}, review, today)), ["revisit"] * 3 + ["finding"] * 2, "n0 has the unexplained finding, so it has no revisit line; a line that no finding needs goes to the review")
         final = live._checkpoint(source, review, today, final=True)
-        self.assertEqual((len(final), kinds(final)[:5]), (live.CHECKPOINT_LINES_FINAL, ["revisit"] * 5))
+        self.assertEqual((len(final), kinds(final)[:5]), (live.CHECKPOINT_LINES_FINAL, ["revisit"] * 4 + ["finding"]))
+
+    def test_an_item_that_is_to_revisit_and_has_a_finding_gets_the_line_of_the_finding_and_with_several_findings_the_kind_that_comes_first(self):
+        today = datetime.date(2026, 6, 15)
+        def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
+        source = {"nodes": [node("session"), node("a", tags=["x"]), node("b", tags=["y"]), node("n0", tags=["x"]), node("n1", tags=["x"]), node("long0", tags=["x"], summary="x" * 201), node("both", summary="x" * 201)]}
+        source["edges"] = [{"from": "session", "to": n["id"], "label": "touches", "kind": "ref"} for n in source["nodes"][1:]]
+        review = ["nodes/n0", "nodes/long0", "nodes/both", "nodes/n1"]
+        texts = [text.split(":")[0] for text, _, _ in live._checkpoint(source, review, today)]
+        self.assertEqual(texts[:2], ["revisit nodes/n0", "revisit nodes/n1"], "the review items with a finding leave their slot to the next one")
+        self.assertIn("long nodes/long0", texts)
+        self.assertIn("untagged nodes/both", texts, "untagged comes before long in CHECKPOINT_KINDS")
+        self.assertNotIn("long nodes/both", texts)
+        self.assertFalse(any(t.startswith("revisit") and t.endswith(("long0", "both")) for t in texts), texts)
 
 
 

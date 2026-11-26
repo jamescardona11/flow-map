@@ -72,7 +72,10 @@ findings, one line for each item. The findings come first of each kind, then the
 An accepted update that had a block adds `unresolved` to its line of `runs.jsonl`: how many of the finding lines still hold. Nothing is forced on the run.
 The block is the line "Checkpoint (found by code in this map; fix each one the new text touches, or re-confirm it with today's date in `confirmed` when it still holds):"
 followed by one `- ` line for each item, at most 5 (`CHECKPOINT_LINES`; 12 in a final update). A line from `review` reads `revisit <list>/<id>: it is joined to a piece that changed in the last update`;
-a finding reads `<kind> <list>/<id>: <why>` (the kinds above). A `review` item that no longer exists is left out, and an item gets one line only.
+a finding reads `<kind> <list>/<id>: <why>` (the kinds above). A `review` item that no longer exists is left out, and an item gets one line only: when an item to revisit also has a finding, the finding line is the one shown and
+the revisit line is left out (its slot goes to the next item of `review`), because a revisit line only says the item is joined to a piece that changed, and a finding says what is
+wrong and what to do. An item with findings of several kinds gets the line of the kind that comes first in the order above. Before this, a revisit line hid the finding of its item: in a real run a thread of 8
+pieces with no walkthrough was shown as `revisit` only, and `unresolved` was 0 though the finding held.
 The five kinds that keep a live session map readable and true:
 `missing` (a map with no node `session`, so not a live session map: there the node `session` is the summary): it has a node and no node with the id `resumen`; the line is `missing nodes/resumen` and its text says to add a piece
 titled "Resumen" with four sections. `long` (a map with the node `session`): a node, decision or risk that is active and has a `summary`, `why`, `rejected`,
@@ -85,7 +88,7 @@ An item with no valid `confirmed` date is not drift (it is `undated`), and a nod
 update into the review lines, so it covers the same-day case; `drift` is the cross-day complement, and it does not fire when the node and the item have the same date. A `drift` line counts in `unresolved` while the item still has it.
 `unexplained` (a map with the node `session`): a thread is the set of active nodes that share a subject (the first tag that is not `cambiado`); the untagged nodes form one thread together, and `session` and `resumen` belong to none.
 A thread of 6 nodes or more (`THREAD_MIN_NODES`) that no walkthrough step names (`steps[].piece`) is unexplained, and the map gets one line for the largest of them (the first in the map on a tie), on the first node of the thread, so one thread at a time and the block is not crowded.
-The line names the subject (or says the pieces have no subject tag) and the number of pieces, and asks for one walkthrough of at most 6 steps along real edges (`piece` and `from` joined by an existing edge), in the order of `live-session.md`: baseline, diagnosis, change, measurement, what is open.
+The line reads `the thread «<subject>» has N pieces and no walkthrough` (or `the N pieces with no subject tag have no walkthrough`), and asks for one walkthrough of at most 6 steps along real edges (`piece` and `from` joined by an existing edge), in the order of `live-session.md`: baseline, diagnosis, change, measurement, what is open.
 It resolves when a step names any node of the thread, and there is none when the map already holds 3 walkthroughs (`MAX_WALKTHROUGHS`, kept in `checkpoint.py` and read by `live.py`, which imports it). Why: across 48 real maps there were 5 walkthroughs and 526 nodes; the rule allowed them and nothing said when one was missing. An `unexplained` line counts in `unresolved` while it holds.
 After an accepted update, `review` is worked out again from the map as it was before the run and as it is after it.
 

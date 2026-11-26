@@ -125,8 +125,8 @@ def _unexplained_findings(source):
     open_threads = [(subject, ids) for subject, ids in threads.items() if len(ids) >= THREAD_MIN_NODES and not explained & set(ids)]
     if not open_threads: return []
     subject, ids = max(open_threads, key=lambda thread: len(thread[1]))
-    of = f"the thread «{subject}»" if subject else "the pieces with no subject tag"
-    return [_finding("unexplained", "nodes", ids[0], f"{of} has {len(ids)} pieces and no walkthrough: add one of at most {MAX_STEPS_PER_WALKTHROUGH} steps, each a `piece` and a `from` "
+    who = f"the thread «{subject}» has {len(ids)} pieces and no walkthrough" if subject else f"the {len(ids)} pieces with no subject tag have no walkthrough"
+    return [_finding("unexplained", "nodes", ids[0], f"{who}: add one of at most {MAX_STEPS_PER_WALKTHROUGH} steps, each a `piece` and a `from` "
                      "joined by an existing edge of the map, in this order: baseline, diagnosis, change, measurement, what is open")]
 
 

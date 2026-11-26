@@ -535,21 +535,22 @@ CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the ne
 def _checkpoint(source, review, today, final=False):
     """The lines of the Checkpoint block, as (text, (list, id), whether it is a finding): what the last update left to revisit, then the findings
     the run can act on, the first of each kind, then the second of each kind, and so on. One line for each item, at most CHECKPOINT_LINES
-    (CHECKPOINT_LINES_FINAL in a final update). The findings keep FINDING_LINES of them when there are that many: the review does not crowd them out."""
+    (CHECKPOINT_LINES_FINAL in a final update). An item that has a finding gets the line of its finding (of the kind that comes first in CHECKPOINT_KINDS),
+    not a revisit line: the finding says what is wrong. The findings keep FINDING_LINES of the lines when there are that many: the review does not crowd them out."""
     limit = CHECKPOINT_LINES_FINAL if final else CHECKPOINT_LINES
     held = {(k, x["id"]) for k in checkpoint.LISTS for x in source.get(k, []) if isinstance(x, dict) and "id" in x}
+    found = [f for f in checkpoint.findings(source, today) if f["kind"] in CHECKPOINT_KINDS]
+    with_finding = {(f["list"], f["item"]) for f in found}
     revisit = {}
     for ref in review:
         key = tuple(ref.split("/", 1))
-        if key in held and key not in revisit: revisit[key] = (f"revisit {ref}: it is joined to a piece that changed in the last update", key, False)
-    found = [f for f in checkpoint.findings(source, today) if f["kind"] in CHECKPOINT_KINDS]
-    kept = dict(list(revisit.items())[:limit - FINDING_LINES])
-    kept = dict(list(revisit.items())[:limit - min(FINDING_LINES, len({(f["list"], f["item"]) for f in found} - set(kept)))])
-    by_kind = [[f for f in found if f["kind"] == kind and (f["list"], f["item"]) not in kept] for kind in CHECKPOINT_KINDS]
+        if key in held and key not in with_finding and key not in revisit: revisit[key] = (f"revisit {ref}: it is joined to a piece that changed in the last update", key, False)
+    kept = list(revisit.values())[:limit - min(FINDING_LINES, len(with_finding))]
+    by_kind = [[f for f in found if f["kind"] == kind] for kind in CHECKPOINT_KINDS]
     finds = {}
     for f in (f for round_ in itertools.zip_longest(*by_kind) for f in round_ if f):
         finds.setdefault((f["list"], f["item"]), (checkpoint.line(f), (f["list"], f["item"]), True))
-    return (list(kept.values()) + list(finds.values()))[:limit]
+    return (kept + list(finds.values()))[:limit]
 
 
 def _unresolved(block, source, today):
