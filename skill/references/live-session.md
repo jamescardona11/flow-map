@@ -9,7 +9,7 @@ into the map. Edit that one file and nothing else. Do not run commands.
 
 - What is being built now: `title` (at most 60 characters) and the `summary` of the node `session` ("Esta sesión"), one sentence each.
   Rewrite both whenever the goal of the session changes, so they never describe how the session began.
-- The node `session` also keeps four `sections`, in this order: asked, done, decided, open (the titles in the language of the session), each a list of at most 5 items, each item one short sentence, and `summary` stays one sentence. They are the summary of the session that a person reads on its page.
+- The node `session` also keeps four `sections`, in this order: asked, done, decided, open (the titles in the language of the session), each a list of at most 5 items, each item one short sentence, and `summary` stays one sentence. They are the summary of the session that a person reads on its page. The program refuses an edit of a section that leaves it with more than 5 items or an item over 200 characters; a section you do not edit is not checked.
 - A fifth section whose title starts with «Tareas (» is the task list of the session. The program writes it from the transcript: never edit it, and do not repeat a task in another section.
 - `nodes`: the parts of the system the session works on: an area of the code, a service, a store, an external system, a ticket or a
   pull request. Not the steps of your own method and not internals of tools that are not the subject. Keep `session` and draw the

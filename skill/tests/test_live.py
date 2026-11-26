@@ -272,14 +272,14 @@ class DrainTest(HookCase):
         self.assertIn("<li>✓ Fix login</li>", (self.map / "screens-src" / "session.html").read_text())
 
     def grown_map(self):
-        """A map whose section «Abierto» is over its limits, with nothing new said since."""
+        """A map whose section «Abierto» is over its limits (made as an older version left them), with nothing new said since."""
         self.say({"type": "user", "message": {"content": "Let us use Postgres"}})
         self.notice(final=True)
-
-        def grow(src):
-            session = next(n for n in src["nodes"] if n["id"] == "session")
-            session["sections"] = [{"title": "Pedido", "items": ["short"]}, {"title": "Abierto", "items": [f"item {i}" for i in range(6)] + ["x" * 300]}]
-        self.assertEqual(live.drain_once(self.edit(grow)), (1, False))
+        self.assertEqual(live.drain_once(self.edit(lambda src: None)), (1, False))
+        source = self.source()
+        session = next(n for n in source["nodes"] if n["id"] == "session")
+        session["sections"] = [{"title": "Pedido", "items": ["short"]}, {"title": "Abierto", "items": [f"item {i}" for i in range(6)] + ["x" * 300]}]
+        (self.map / "pieces.json").write_text(json.dumps(source))
 
     def sections(self):
         return {s["title"]: s["items"] for s in next(n for n in self.source()["nodes"] if n["id"] == "session")["sections"]}
@@ -325,6 +325,29 @@ class DrainTest(HookCase):
         live.drain_once(wordy, now=time.time() + 3600)  # past the wait that follows a failed update
         self.assertIn("section «Abierto» of the node `session` has 6 items, the limit is 5", wordy.prompts[1])
         self.assertEqual(self.sections(), before)
+
+    def test_a_run_that_writes_a_section_over_the_limits_is_told_once_and_then_the_map_goes_back_as_it_was(self):
+        self.say({"type": "user", "message": {"content": "Let us use Postgres"}})
+        self.notice(final=True)
+        before = (self.map / "pieces.json").read_text()
+        for turn, (name, items, problem) in enumerate((("six items", [f"item {i}" for i in range(6)], "has 6 items, the limit is 5"),
+                                                       ("a long item", ["x" * 201], "has an item of 201 characters, the limit is 200"))):
+            with self.subTest(name):
+                runner = self.edit(lambda src: next(n for n in src["nodes"] if n["id"] == "session").update(sections=[{"title": "Abierto", "items": items}]))
+                live.drain_once(runner, now=time.time() + 3600 * (turn + 1))  # past the wait that follows a failed update
+                self.assertEqual(len(runner.prompts), 2)
+                self.assertIn(f"section «Abierto» of the node `session` {problem}", runner.prompts[1])
+                self.assertEqual((self.map / "pieces.json").read_text(), before)
+
+    def test_a_section_over_the_limits_that_the_run_leaves_alone_does_not_stop_an_update_that_changes_something_else(self):
+        self.grown_map()
+        self.say({"type": "user", "message": {"content": "Hello " + "x" * live.MIN_DELTA_CHARS}})
+        self.notice(final=True)
+        runner = self.edit(lambda src: src.update(title="Another title"))
+        self.assertEqual(live.drain_once(runner), (1, False))
+        self.assertEqual(len(runner.prompts), 1)
+        self.assertEqual(self.source()["title"], "Another title")
+        self.assertEqual(len(self.sections()["Abierto"]), 7, "only a tidy-up puts an old section in order")
 
     def test_a_session_that_is_still_busy_waits_and_an_edit_the_builder_refuses_leaves_the_map_as_it_was(self):
         self.say({"type": "user", "message": {"content": "Hello " + "x" * live.MIN_DELTA_CHARS}})

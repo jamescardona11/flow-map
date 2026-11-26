@@ -571,13 +571,26 @@ def _set_aside(source):
     return aside
 
 
-def _aside_problems(source, aside):
-    """A section that was set aside must come back from the run with 1 to SECTION_ITEMS items."""
+def _session_sections(source):
+    """The sections of the node `session` as {title: items}, without the task list, which the program writes."""
     node = next((n for n in source.get("nodes", []) if isinstance(n, dict) and n.get("id") == "session"), {})
-    now = {s.get("title"): s.get("items") or [] for s in node.get("sections") or [] if isinstance(s, dict)}
+    return {s.get("title"): [i for i in s.get("items") or [] if isinstance(i, str)] for s in node.get("sections") or []
+            if isinstance(s, dict) and not str(s.get("title", "")).startswith(tasks.TITLE)}
+
+
+def _section_problems(source, given, aside):
+    """The limits of live-session.md for the sections of the node `session` that the run wrote, that is, whose items differ from `given` (the map
+    as the run found it): at most SECTION_ITEMS items of at most checkpoint.TEXT_MAX characters. A section that was set aside must also come back
+    with an item. One the run left as it was is never a problem, so an old map over the limits keeps updating and a tidy-up is what fixes it."""
+    now, was = _session_sections(source), _session_sections(given)
     where = lambda title: f"section «{title}» of the node `session`"
-    return [f"{where(title)} is empty: write it again from its old items in live-delta.md, at most {SECTION_ITEMS} items of one short sentence" if not now.get(title)
-            else f"{where(title)} has {len(now[title])} items, the limit is {SECTION_ITEMS}" for title, _ in aside if not 0 < len(now.get(title) or []) <= SECTION_ITEMS]
+    problems = [f"{where(title)} is empty: write it again from its old items in live-delta.md, at most {SECTION_ITEMS} items of one short sentence" for title, _ in aside if not now.get(title)]
+    for title, items in now.items():
+        if items == was.get(title): continue
+        if len(items) > SECTION_ITEMS: problems.append(f"{where(title)} has {len(items)} items, the limit is {SECTION_ITEMS}")
+        if any(len(item) > checkpoint.TEXT_MAX for item in items):
+            problems.append(f"{where(title)} has an item of {max(map(len, items))} characters, the limit is {checkpoint.TEXT_MAX}")
+    return problems
 
 
 def _prompt(folder, problems="", final=False, checkpoint=(), task_list=(), aside=()):
@@ -729,7 +742,7 @@ def _update(sid, entry, q, runner):
                 for kind, items in _finished(source, today).items(): moved.setdefault(kind, []).extend(items)
                 for kind, items in compact(sanitize(source)).items(): moved.setdefault(kind, []).extend(items)
                 with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
-                found = _aside_problems(source, aside) or _size_problems(source) or _build_problems(folder)
+                found = _section_problems(source, json.loads(given), aside) or _size_problems(source) or _build_problems(folder)
                 if not found:
                     accepted = True
                     if block: extra["unresolved"] = _unresolved(block, source, today)

@@ -98,7 +98,7 @@ An update that the person asks for (`flowmap.py live <folder> --update <session 
 a map made under older rules is put in order. `request_update` writes `tidy_seq` in the notice. A session end or a compaction with nothing new still pays for no run.
 Before such a run the code empties every section of the node `session` that is over 5 items or holds a text over 200 characters (not the task list) and puts the old
 items at the end of `live-delta.md`, under "Old items of «title»". The run is told which sections were emptied and writes each again; it does not have to quote a long
-text to replace it, which is what made a tidy-up dear. A section that comes back empty or with more than 5 items is a problem the run is told once; if it fails again
+text to replace it, which is what made a tidy-up dear. A section that comes back empty is a problem the run is told once (one over the limits is one too, in every update: see below); if it fails again
 the map goes back as it was. When the update stands, the old items go to `pieces.archive.json` under `sections`. Measured on a copy of the largest map (291 KB,
 sections of 17, 21, 17 and 20 items, one item of 8,250 characters): without this step US$0.93 and 5 minutes, and the worst section stayed as it was; with it
 US$0.59 and 2 minutes, four sections of 5 items under 165 characters, and 2 decisions set to `done`.
@@ -111,9 +111,12 @@ A session that began before its map starts from the last 150 KB of its transcrip
 Which limits the code checks. The rules in `references/live-session.md` ask for more than the code enforces:
 
 - Enforced by code: at most 40 nodes (`MAX_NODES`; an update with more is refused and the run is told to merge nodes); the list sizes above (15, 12, 10, 10; the
-  overflow goes to the archive, it is not refused); 3 walkthroughs (`MAX_WALKTHROUGHS`) with 6 steps each (`MAX_STEPS_PER_WALKTHROUGH`), the overflow archived; at most 2 `lines` on a node card (the check of the builder).
-- A guide, not checked: a `title` of 60 characters, a text of 200 characters, 5 items in each `section` of the node `session`, "stay under 25" nodes, and the 10, 8 and 8
-  decisions, risks and terms. Nothing in `live.py` or `pieces.py` measures them (`_size_problems` only counts nodes), so a run can exceed them and the update is still accepted.
+  overflow goes to the archive, it is not refused); 3 walkthroughs (`MAX_WALKTHROUGHS`) with 6 steps each (`MAX_STEPS_PER_WALKTHROUGH`), the overflow archived; at most 2 `lines` on a node card (the check of the builder);
+  at most 5 items (`SECTION_ITEMS`) of at most 200 characters (`checkpoint.TEXT_MAX`) in each section of the node `session` that the run wrote (`_section_problems`): a section whose items
+  differ from what the run was given, other than the task list, is a problem if it breaks either limit, and it is reported like any other (one retry, then the map goes back as it was). A section the run
+  left as it was is never a problem, even over the limits: a map made under older rules keeps updating, and a tidy-up is what puts it in order.
+- A guide, not checked: a `title` of 60 characters, a text of 200 characters anywhere else (nodes, decisions, risks: the checkpoint block only reports them), "stay under 25" nodes, and the 10, 8 and 8
+  decisions, risks and terms.
 
 ## What was measured
 
