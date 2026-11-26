@@ -62,14 +62,16 @@ the same update, unless it is pinned or another decision still points to it with
 Changes view already holds that history. The run may keep one walkthrough for each thread (its subject tag): at most 3, with at most 6 steps each, rewritten when the thread moves (a map made before this rule may hold longer ones, and the next accepted update archives their oldest steps). A subject is a tag on a node, and `cambiado` marks a node the session changed.
 
 Checkpoints (`skill/scripts/checkpoint.py`, pure functions) tell the run what to look at again, with no model and no cost. Before a run, up to 5
-lines go into the prompt as a "Checkpoint" block: first the items the previous accepted update left to revisit (`review` in the registry entry:
+lines (12 in a final update, `CHECKPOINT_LINES_FINAL`) go into the prompt as a "Checkpoint" block. The findings keep 3 of the lines (`FINDING_LINES`) when there
+are that many, and a change of the node `session` leaves nothing to revisit: before this, in 21 of 49 maps the block was 5 `revisit` lines and the run was told 63
+of 628 findings, none of the 40 `drift`. The block holds: first the items the previous accepted update left to revisit (`review` in the registry entry:
 the pieces joined by an edge to a node that update added or changed, and the decisions and risks that name one, oldest `confirmed` first), then the
 findings, one line for each item. The findings come first of each kind, then the second of each kind, and so on, in this order of kinds: `missing`,
 `untagged`, `drift`, `long`, `stale`, `duplicate`, `orphan`. So a map with many long texts still tells the run about its untagged items. No block when there is nothing to say. `undated` and `hub` are only for
 `flowmap.py pieces <folder> --lint`, which a person runs: the stamp dates every item, and a session map is a hub of the node `session` by design.
 An accepted update that had a block adds `unresolved` to its line of `runs.jsonl`: how many of the finding lines still hold. Nothing is forced on the run.
 The block is the line "Checkpoint (found by code in this map; fix each one the new text touches, or re-confirm it with today's date in `confirmed` when it still holds):"
-followed by one `- ` line for each item, at most 5 (`CHECKPOINT_LINES`). A line from `review` reads `revisit <list>/<id>: it is joined to a piece that changed in the last update`;
+followed by one `- ` line for each item, at most 5 (`CHECKPOINT_LINES`; 12 in a final update). A line from `review` reads `revisit <list>/<id>: it is joined to a piece that changed in the last update`;
 a finding reads `<kind> <list>/<id>: <why>` (the kinds above). A `review` item that no longer exists is left out, and an item gets one line only.
 The four kinds that keep a live session map readable and true:
 `missing` (a map with no node `session`, so not a live session map: there the node `session` is the summary): it has a node and no node with the id `resumen`; the line is `missing nodes/resumen` and its text says to add a piece
@@ -93,11 +95,13 @@ again means the session began a new list, and the ledger then keeps only the new
 copied as the session wrote it, cut at 200 characters.
 
 An update that the person asks for (`flowmap.py live <folder> --update <session id>`, the "Update summary" button) also runs when nothing new was said: it is how
-a map made under older rules is put in order. `request_update` writes `tidy_seq` in the notice; such a run gets `live-delta.md` with one line that says nothing is
-new, the final note, and one line for each section of the node `session` that is over 5 items or holds a text over 200 characters ("Over the limits", counted by
-code). A session end or a compaction with nothing new still pays for no run. Measured once, on a copy of the largest map (291 KB): US$0.93 and 5 minutes; three
-sections went from 17, 21 and 17 items to 5 each, the fourth kept its 20 items (one of 8,250 characters) and no decision or risk was closed. Replacing a long
-text costs the run the whole old text, so one tidy-up does not finish a map of that size.
+a map made under older rules is put in order. `request_update` writes `tidy_seq` in the notice. A session end or a compaction with nothing new still pays for no run.
+Before such a run the code empties every section of the node `session` that is over 5 items or holds a text over 200 characters (not the task list) and puts the old
+items at the end of `live-delta.md`, under "Old items of «title»". The run is told which sections were emptied and writes each again; it does not have to quote a long
+text to replace it, which is what made a tidy-up dear. A section that comes back empty or with more than 5 items is a problem the run is told once; if it fails again
+the map goes back as it was. When the update stands, the old items go to `pieces.archive.json` under `sections`. Measured on a copy of the largest map (291 KB,
+sections of 17, 21, 17 and 20 items, one item of 8,250 characters): without this step US$0.93 and 5 minutes, and the worst section stayed as it was; with it
+US$0.59 and 2 minutes, four sections of 5 items under 165 characters, and 2 decisions set to `done`.
 
 A map keeps 15 decisions, 12 risks, 10 terms and 10 cards; the rules ask the model for 10, 8 and 8. The overflow goes to `pieces.archive.json` (the finished
 first: replaced, done, then outdated decisions and done, then outdated risks, the oldest `confirmed` first; then low risks first; pinned items stay), so that the file the model reads and is paid for stays small. Walkthroughs go the same way: past 3, the oldest go whole under the key `walkthroughs`, and past 6 steps in one, its oldest steps go under `steps`. A code anchor with no pattern is

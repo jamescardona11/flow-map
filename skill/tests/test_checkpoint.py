@@ -171,6 +171,12 @@ class CheckpointTest(unittest.TestCase):
         self.assertEqual(checkpoint.review_set(after, before, TODAY), [
             ("decisions", "d-undated"), ("decisions", "d-old"), ("decisions", "d-new"), ("risks", "r-mid"), ("nodes", "n-b")])
 
+    def test_review_set_does_not_count_a_change_of_the_node_session_which_changes_in_every_update_and_touches_everything(self):
+        before = {"nodes": [node("session", summary="old"), node("resumen"), node("api"), node("db")]}
+        after = source([node("api"), node("db")], [edge("session", "api"), edge("session", "db")], [item("d", nodes=["session"])])
+        self.assertEqual(checkpoint.review_set(after, before, TODAY), [])
+
+
 
 if __name__ == "__main__":
     unittest.main()

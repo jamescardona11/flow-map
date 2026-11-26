@@ -271,28 +271,60 @@ class DrainTest(HookCase):
         self.assertEqual(session["sections"], [{"title": "Pedido", "items": ["Arreglar el login"]}, {"title": "Tareas (1 de 1 hechas)", "items": ["✓ Fix login"]}])
         self.assertIn("<li>✓ Fix login</li>", (self.map / "screens-src" / "session.html").read_text())
 
-    def test_an_update_the_person_asks_for_tidies_the_map_with_nothing_new_said_and_a_session_end_does_not(self):
+    def grown_map(self):
+        """A map whose section «Abierto» is over its limits, with nothing new said since."""
         self.say({"type": "user", "message": {"content": "Let us use Postgres"}})
         self.notice(final=True)
 
         def grow(src):
             session = next(n for n in src["nodes"] if n["id"] == "session")
-            session["sections"] = [{"title": "Abierto", "items": [f"item {i}" for i in range(6)] + ["x" * 300]}]
+            session["sections"] = [{"title": "Pedido", "items": ["short"]}, {"title": "Abierto", "items": [f"item {i}" for i in range(6)] + ["x" * 300]}]
         self.assertEqual(live.drain_once(self.edit(grow)), (1, False))
+
+    def sections(self):
+        return {s["title"]: s["items"] for s in next(n for n in self.source()["nodes"] if n["id"] == "session")["sections"]}
+
+    def ask_for_update(self):
+        live.request_update(str(self.base), SESSION["session_id"], spawn=lambda base: None)
+
+    def test_an_update_the_person_asks_for_runs_with_nothing_new_said_and_a_session_end_does_not(self):
+        self.grown_map()
         self.notice(final=True)  # the session ends and nothing new was said
         runner = self.edit(lambda src: None)
         self.assertEqual(live.drain_once(runner), (1, False))
         self.assertEqual(runner.prompts, [], "a session end with nothing new pays for no run")
-        live.request_update(str(self.base), SESSION["session_id"], spawn=lambda base: None)
-        seen = []
-        self.assertEqual(live.drain_once(self.read_delta(seen)), (1, False))
-        self.assertEqual(len(seen), 1)
-        self.assertIn("Nothing new", seen[0])
-        prompts = self.edit(lambda src: None)
-        live.request_update(str(self.base), SESSION["session_id"], spawn=lambda base: None)
-        live.drain_once(prompts)
-        self.assertIn("section «Abierto» of the node `session` has 7 items (the limit is 5) and 1 of more than 200 characters", prompts.prompts[0])
-        self.assertEqual(live.drain_once(prompts), (0, False), "the request is served once")
+        self.ask_for_update()
+        seen = {}
+
+        def tidy(src):
+            seen.update(delta=(self.map / "live-delta.md").read_text(), sections=self.sections())
+            next(n for n in src["nodes"] if n["id"] == "session")["sections"][1]["items"] = ["Falta desplegar", "Falta medir"]
+        runner = self.edit(tidy)
+        self.assertEqual(live.drain_once(runner), (1, False))
+        self.assertEqual(seen["sections"], {"Pedido": ["short"], "Abierto": []}, "the run finds the section over its limits empty")
+        self.assertIn("Nothing new", seen["delta"])
+        self.assertIn("Old items of «Abierto»", seen["delta"])
+        self.assertIn("- item 5\n- " + "x" * 300, seen["delta"])
+        self.assertIn("«Abierto» (it had 7 items)", runner.prompts[0])
+        self.assertEqual(self.sections(), {"Pedido": ["short"], "Abierto": ["Falta desplegar", "Falta medir"]})
+        archived = json.loads((self.map / "pieces.archive.json").read_text())["sections"]
+        self.assertEqual([(s["title"], len(s["items"])) for s in archived], [("Abierto", 7)], "the old items are kept")
+        self.assertEqual(live.drain_once(runner), (0, False), "the request is served once")
+
+    def test_a_tidy_up_that_leaves_a_section_empty_or_over_five_items_is_told_once_and_then_the_map_goes_back_as_it_was(self):
+        self.grown_map()
+        before = self.sections()
+        self.ask_for_update()
+        lazy = self.edit(lambda src: None)
+        live.drain_once(lazy)
+        self.assertEqual(len(lazy.prompts), 2)
+        self.assertIn("section «Abierto» of the node `session` is empty", lazy.prompts[1])
+        self.assertEqual(self.sections(), before, "nothing is lost when the run does not write the section again")
+        self.ask_for_update()
+        wordy = self.edit(lambda src: next(n for n in src["nodes"] if n["id"] == "session")["sections"][1].update(items=[f"i{i}" for i in range(6)]))
+        live.drain_once(wordy, now=time.time() + 3600)  # past the wait that follows a failed update
+        self.assertIn("section «Abierto» of the node `session` has 6 items, the limit is 5", wordy.prompts[1])
+        self.assertEqual(self.sections(), before)
 
     def test_a_session_that_is_still_busy_waits_and_an_edit_the_builder_refuses_leaves_the_map_as_it_was(self):
         self.say({"type": "user", "message": {"content": "Hello " + "x" * live.MIN_DELTA_CHARS}})
@@ -857,7 +889,8 @@ class DrainTest(HookCase):
         self.say({"type": "user", "message": {"content": "Go on"}})
         self.notice(final=True)
         nothing = self.edit(lambda src: None)
-        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(nothing), (1, False))
+        with self.frozen_today("2026-06-15"), mock.patch.object(live, "CHECKPOINT_LINES_FINAL", live.CHECKPOINT_LINES):  # the notice is final only to make the update run
+            self.assertEqual(live.drain_once(nothing), (1, False))
         block = self.checkpoint_lines(nothing.prompts[0])
         self.assertEqual(len(block), 5)
         self.assertTrue("revisit" in block[0] and "decisions/old" in block[0], block)
@@ -886,13 +919,27 @@ class DrainTest(HookCase):
         self.say({"type": "user", "message": {"content": "Go on"}})
         self.notice(final=True)
         nothing = self.edit(lambda src: None)
-        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(nothing), (1, False))
+        with self.frozen_today("2026-06-15"), mock.patch.object(live, "CHECKPOINT_LINES_FINAL", live.CHECKPOINT_LINES):  # the notice is final only to make the update run
+            self.assertEqual(live.drain_once(nothing), (1, False))
         block = self.checkpoint_lines(nothing.prompts[0])
         self.assertEqual(len(block), 5, "two review lines and three finding lines, though there are four long items and more untagged ones; a session map is not asked for a resumen")
         self.assertTrue("revisit" in block[0] and "decisions/old" in block[0], block)
         self.assertTrue("revisit" in block[1] and "nodes/db" in block[1], block)
         self.assertEqual([line.split()[1] for line in block[2:]], ["untagged", "drift", "long"])
         self.assertEqual(self.runs_log()[-1]["unresolved"], 3, "the three finding lines still hold")
+
+    def test_the_checkpoint_block_keeps_three_lines_for_findings_whatever_is_left_to_revisit_and_a_final_update_gets_a_longer_block(self):
+        today = datetime.date(2026, 6, 15)
+        def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
+        source = {"nodes": [node("session"), *(node(f"n{i}") for i in range(5)), *(node(f"long{i}", summary="x" * 201) for i in range(9))]}
+        source["edges"] = [{"from": "session", "to": n["id"], "label": "touches", "kind": "ref"} for n in source["nodes"][1:]]
+        review = [f"nodes/n{i}" for i in range(5)]
+        kinds = lambda block: ["finding" if is_finding else "revisit" for _, _, is_finding in block]
+        self.assertEqual(kinds(live._checkpoint(source, review, today)), ["revisit"] * 2 + ["finding"] * 3)
+        self.assertEqual(kinds(live._checkpoint({**source, "nodes": source["nodes"][:7]}, review, today)), ["revisit"] * 4 + ["finding"], "a line that no finding needs goes to the review")
+        final = live._checkpoint(source, review, today, final=True)
+        self.assertEqual((len(final), kinds(final)[:5]), (live.CHECKPOINT_LINES_FINAL, ["revisit"] * 5))
+
 
 
 if __name__ == "__main__":

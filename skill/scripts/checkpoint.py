@@ -112,12 +112,12 @@ def line(finding):
 
 def review_set(source, before, today):
     """Up to REVIEW_MAX items to look at again after an update, as (list, id): the nodes joined by an edge to a node that is new or changed
-    compared with `before`, and the decisions and risks that name one. Not the new nodes themselves. The oldest `confirmed` first;
+    compared with `before`, and the decisions and risks that name one. Not the new nodes themselves, and a change of `session` or `resumen` does not count. The oldest `confirmed` first;
     no date counts as the oldest. `today` is part of the signature of every checkpoint function; this one has no use for it yet."""
     content = lambda x: {k: v for k, v in x.items() if k != "confirmed"}
     old = {n["id"]: content(n) for n in _items(before, "nodes")}
     new = {n["id"] for n in _items(source, "nodes") if n["id"] not in old}
-    changed = new | {n["id"] for n in _items(source, "nodes") if n["id"] in old and content(n) != old[n["id"]]}
+    changed = (new | {n["id"] for n in _items(source, "nodes") if n["id"] in old and content(n) != old[n["id"]]}) - set(NOT_ORPHAN)  # `session` changes in every update and is joined to everything
     near = {end for e in source.get("edges", []) if isinstance(e, dict) for a, end in ((e.get("from"), e.get("to")), (e.get("to"), e.get("from"))) if a in changed}
     known = {n["id"]: n for n in _items(source, "nodes")}
     candidates = [("nodes", known[i]) for i in known if i in near and i not in new]

@@ -519,8 +519,11 @@ FINAL_NOTE = ("This is the final update of the session, or the person asked for 
 
 NOTHING_NEW = "Nothing new was said since the last update. The person asked for the map to be put in order as it is."
 SECTION_ITEMS = 5  # the limit of live-session.md for each section of the node `session`
-OVER_HEADER = ("Over the limits (counted by code). Rewrite each of these sections as at most 5 items of one short sentence that say what is true now: "
-               "merge what repeats and drop what is finished or is a detail. Keep what is still open:")
+OVER_HEADER = ("These sections of the node `session` were over their limits. The program emptied them and put their old items at the end of live-delta.md. Write each "
+               "again as at most 5 items of one short sentence (200 characters) that say what is true now: merge what repeats and drop what is finished or is a "
+               "detail. A point that is still open and needs more than a sentence belongs in a risk or in a node of type `note`, not in the section:")
+FINDING_LINES = 3  # lines of the block that the findings keep, whatever is left to revisit
+CHECKPOINT_LINES_FINAL = 12  # a final update reads the whole map: it gets a longer block
 
 
 CHECKPOINT_KINDS = ("missing", "untagged", "drift", "long", "stale", "duplicate", "orphan")  # what the run can fix, in the order the block takes them; `undated` the stamp fixes, `hub` is only for the lint
@@ -529,20 +532,24 @@ CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the ne
                      "or re-confirm it with today's date in `confirmed` when it still holds):")
 
 
-def _checkpoint(source, review, today):
+def _checkpoint(source, review, today, final=False):
     """The lines of the Checkpoint block, as (text, (list, id), whether it is a finding): what the last update left to revisit, then the findings
-    the run can act on, the first of each kind, then the second of each kind, and so on. One line for each item, at most CHECKPOINT_LINES."""
+    the run can act on, the first of each kind, then the second of each kind, and so on. One line for each item, at most CHECKPOINT_LINES
+    (CHECKPOINT_LINES_FINAL in a final update). The findings keep FINDING_LINES of them when there are that many: the review does not crowd them out."""
+    limit = CHECKPOINT_LINES_FINAL if final else CHECKPOINT_LINES
     held = {(k, x["id"]) for k in checkpoint.LISTS for x in source.get(k, []) if isinstance(x, dict) and "id" in x}
-    lines = {}
+    revisit = {}
     for ref in review:
         key = tuple(ref.split("/", 1))
-        if key in held and key not in lines: lines[key] = (f"revisit {ref}: it is joined to a piece that changed in the last update", key, False)
-    found = checkpoint.findings(source, today)
-    by_kind = [[f for f in found if f["kind"] == kind and (f["list"], f["item"]) not in lines] for kind in CHECKPOINT_KINDS]
+        if key in held and key not in revisit: revisit[key] = (f"revisit {ref}: it is joined to a piece that changed in the last update", key, False)
+    found = [f for f in checkpoint.findings(source, today) if f["kind"] in CHECKPOINT_KINDS]
+    kept = dict(list(revisit.items())[:limit - FINDING_LINES])
+    kept = dict(list(revisit.items())[:limit - min(FINDING_LINES, len({(f["list"], f["item"]) for f in found} - set(kept)))])
+    by_kind = [[f for f in found if f["kind"] == kind and (f["list"], f["item"]) not in kept] for kind in CHECKPOINT_KINDS]
+    finds = {}
     for f in (f for round_ in itertools.zip_longest(*by_kind) for f in round_ if f):
-        key = (f["list"], f["item"])
-        if key not in lines: lines[key] = (checkpoint.line(f), key, True)
-    return list(lines.values())[:CHECKPOINT_LINES]
+        finds.setdefault((f["list"], f["item"]), (checkpoint.line(f), (f["list"], f["item"]), True))
+    return (list(kept.values()) + list(finds.values()))[:limit]
 
 
 def _unresolved(block, source, today):
@@ -551,19 +558,29 @@ def _unresolved(block, source, today):
     return sum(1 for _, key, is_finding in block if is_finding and key in open_items)
 
 
-def _over_limits(source):
-    """The sections of the node `session` that are over the limits of live-session.md, one line each: what a tidy-up must cut first."""
+def _set_aside(source):
+    """Empties the sections of the node `session` that are over the limits of live-session.md and returns them as [(title, items)]. A tidy-up gives
+    the old items to the run as text to read, so the run writes a few short items and does not pay to quote the long ones it replaces."""
     node = next((n for n in source.get("nodes", []) if isinstance(n, dict) and n.get("id") == "session"), {})
-    lines = []
+    aside = []
     for section in node.get("sections") or []:
         items = [i for i in section.get("items") or [] if isinstance(i, str)]
-        long = sum(len(i) > checkpoint.TEXT_MAX for i in items)
-        if str(section.get("title", "")).startswith(tasks.TITLE) or not (len(items) > SECTION_ITEMS or long): continue
-        lines.append(f"section «{section.get('title')}» of the node `session` has {len(items)} items (the limit is {SECTION_ITEMS}) and {long} of more than {checkpoint.TEXT_MAX} characters")
-    return lines
+        if str(section.get("title", "")).startswith(tasks.TITLE) or not (len(items) > SECTION_ITEMS or any(len(i) > checkpoint.TEXT_MAX for i in items)): continue
+        aside.append((section["title"], items))
+        section["items"] = []
+    return aside
 
 
-def _prompt(folder, problems="", final=False, checkpoint=(), task_list=(), over=()):
+def _aside_problems(source, aside):
+    """A section that was set aside must come back from the run with 1 to SECTION_ITEMS items."""
+    node = next((n for n in source.get("nodes", []) if isinstance(n, dict) and n.get("id") == "session"), {})
+    now = {s.get("title"): s.get("items") or [] for s in node.get("sections") or [] if isinstance(s, dict)}
+    where = lambda title: f"section «{title}» of the node `session`"
+    return [f"{where(title)} is empty: write it again from its old items in live-delta.md, at most {SECTION_ITEMS} items of one short sentence" if not now.get(title)
+            else f"{where(title)} has {len(now[title])} items, the limit is {SECTION_ITEMS}" for title, _ in aside if not 0 < len(now.get(title) or []) <= SECTION_ITEMS]
+
+
+def _prompt(folder, problems="", final=False, checkpoint=(), task_list=(), aside=()):
     def ref(name):
         with open(os.path.join(REFERENCES, name), encoding="utf-8") as f: return f.read()
     return "\n\n".join([
@@ -572,7 +589,7 @@ def _prompt(folder, problems="", final=False, checkpoint=(), task_list=(), over=
         ref("live-session.md"), *([FINAL_NOTE] if final else []),
         *(["\n".join([CHECKPOINT_HEADER, *(f"- {text}" for text in checkpoint)])] if checkpoint else []),
         *([tasks.prompt_block(task_list)] if task_list else []),
-        *(["\n".join([OVER_HEADER, *(f"- {line}" for line in over)])] if over else []), "The shapes of pieces.json:", ref("pieces.md"),
+        *(["\n".join([OVER_HEADER, *(f"- «{title}» (it had {len(items)} items)" for title, items in aside)])] if aside else []), "The shapes of pieces.json:", ref("pieces.md"),
         *([f"Your last edit of pieces.json was refused. Fix these problems:\n{problems}"] if problems else [])])
 
 
@@ -672,23 +689,27 @@ def _update(sid, entry, q, runner):
     tasks.put_section(source, task_list)
     _write_json_atomic(path, source)
     before = _text(path)
+    aside = _set_aside(source) if tidy else []
+    if aside: _write_json_atomic(path, source)
+    given = _text(path)  # what the run finds: `before`, or `before` with the sections over their limits emptied
+    old_items = "".join(f"\n\n## Old items of «{title}»\n" + "\n".join(f"- {item}" for item in items) for title, items in aside)
     today = datetime.date.today()  # one date for the whole update
     pins, problems, why = _items(source), "", ""
-    block = _checkpoint(source, entry.get("review") or [], today)
+    block = _checkpoint(json.loads(before), entry.get("review") or [], today, final)
     try:
-        with open(delta_path, "w", encoding="utf-8") as f: f.write(delta or NOTHING_NEW)
+        with open(delta_path, "w", encoding="utf-8") as f: f.write((delta or NOTHING_NEW) + old_items)
         for attempt in range(2):  # a refused edit gets one more run that is told why
             if attempt and budget_spent(read_control()): break  # the first attempt may have spent the day's budget
             was, started, cost, changed, accepted, extra = _read(path, None), time.time(), 0.0, False, False, {}
             try:
-                ok, cost, why = _outcome(runner(_prompt(folder, problems, final, [text for text, _, _ in block], task_list, _over_limits(source) if tidy else ()), folder))
+                ok, cost, why = _outcome(runner(_prompt(folder, problems, final, [text for text, _, _ in block], task_list, aside), folder))
                 changed = _read(path, None) != was
                 _bump(sid, cost)
                 if why or not ok: break
                 try: source = _restore_pins(json.loads(_text(path)), pins)
                 except ValueError as error:
                     problems = f"pieces.json was not valid JSON ({error}) and was put back as it was. Make small edits with the Edit tool; never rewrite the whole file."
-                    with open(path, "w", encoding="utf-8") as f: f.write(before)
+                    with open(path, "w", encoding="utf-8") as f: f.write(given)
                     continue
                 tasks.put_section(source, task_list)
                 baseline = json.loads(before)
@@ -697,10 +718,11 @@ def _update(sid, entry, q, runner):
                 for kind, items in _finished(source, today).items(): moved.setdefault(kind, []).extend(items)
                 for kind, items in compact(sanitize(source)).items(): moved.setdefault(kind, []).extend(items)
                 with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
-                found = _size_problems(source) or _build_problems(folder)
+                found = _aside_problems(source, aside) or _size_problems(source) or _build_problems(folder)
                 if not found:
                     accepted = True
                     if block: extra["unresolved"] = _unresolved(block, source, today)
+                    if aside: moved["sections"] = [{"title": title, "items": items} for title, items in aside]
                     _archive(folder, moved)  # only when the update stands: a retry would archive the same items twice
                     generated = _without_name(entry.get("name", ""), source.get("title", entry.get("generated", "")))  # `_refresh_title` left `name · topic` there
                     review = [f"{kind}/{ident}" for kind, ident in checkpoint.review_set(source, baseline, today)]
