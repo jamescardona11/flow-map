@@ -112,8 +112,8 @@ LIMITS = {"decisions": 15, "risks": 12, "glossary": 10, "cards": 10}
 DONE_KEEP_DAYS = 14  # a `done` or `outdated` decision or risk stays this many days after its `confirmed` date, then it goes to the archive
 SESSION_WALKTHROUGH = "sesion"  # the history of a session lives in the Changes view of the app: this walkthrough is not kept
 REMOVABLE = ("decisions", "risks", "glossary")  # what the model may remove to keep the map a state; nothing it removes is lost
-MAX_WALKTHROUGHS = 3  # one for each thread of the session; the oldest ones go to the archive whole
-MAX_STEPS_PER_WALKTHROUGH = 6  # the oldest steps of a walkthrough go to the archive
+MAX_WALKTHROUGHS = checkpoint.MAX_WALKTHROUGHS  # the oldest ones go to the archive whole
+MAX_STEPS_PER_WALKTHROUGH = checkpoint.MAX_STEPS_PER_WALKTHROUGH  # the oldest steps of a walkthrough go to the archive
 MAX_NODES = 40
 REFERENCES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references")
 UNSAFE_FOR_RULES = set("*?[]()\\")  # a folder with these would need escaping in a permission rule: the run is not made
@@ -526,7 +526,7 @@ FINDING_LINES = 3  # lines of the block that the findings keep, whatever is left
 CHECKPOINT_LINES_FINAL = 12  # a final update reads the whole map: it gets a longer block
 
 
-CHECKPOINT_KINDS = ("missing", "untagged", "drift", "long", "stale", "duplicate", "orphan")  # what the run can fix, in the order the block takes them; `undated` the stamp fixes, `hub` is only for the lint
+CHECKPOINT_KINDS = ("missing", "untagged", "drift", "unexplained", "long", "stale", "duplicate", "orphan")  # what the run can fix, in the order the block takes them; `undated` the stamp fixes, `hub` is only for the lint
 CHECKPOINT_LINES = 5
 CHECKPOINT_HEADER = ("Checkpoint (found by code in this map; fix each one the new text touches, "
                      "or re-confirm it with today's date in `confirmed` when it still holds):")

@@ -159,6 +159,40 @@ class CheckpointTest(unittest.TestCase):
         self.assertEqual([f["why"] for f in found if f["kind"] == "drift"],
                          ["node m changed on 2026-06-12 after this was last confirmed on 2026-06-01: is it still true? set status outdated or replaced, or confirm it with today's date"])
 
+    def test_findings_reports_unexplained_once_for_the_largest_thread_of_six_or_more_nodes_with_no_walkthrough_step_and_only_in_a_session_map(self):
+        threads = lambda subject, count, tags=True: [node(f"{subject}{i}", **({"tags": [subject]} if tags else {})) for i in range(count)]
+        links = lambda nodes: [edge("session", n["id"]) for n in nodes]
+        walk = lambda *pieces: {"id": "w", "title": "w", "steps": [{"piece": p, "from": "session", "title": "t", "note": "n"} for p in pieces]}
+        build = lambda nodes, walkthroughs=(), **more: {**source(nodes, links(nodes)), "walkthroughs": list(walkthroughs), **more}
+        six, five = threads("a", 6), threads("a", 5)
+        no_session = {**build(six), "nodes": [n for n in build(six)["nodes"] if n["id"] != "session"]}
+        inactive = [node(f"a{i}", tags=["a"], status="done" if i == 0 else "active") for i in range(6)]
+        rows = [
+            ("a thread of six tagged nodes with no walkthrough gives one finding on its first node", build(six), ["unexplained:nodes:a0"]),
+            ("five nodes are too few", build(five), []),
+            ("a walkthrough step on one of its nodes clears it", build(six, [walk("a3")]), []),
+            ("a step on a node of another thread does not clear it", build(six, [walk("session")]), ["unexplained:nodes:a0"]),
+            ("two unexplained threads give one finding, for the larger", build([*threads("a", 6), *threads("b", 7)]), ["unexplained:nodes:b0"]),
+            ("a tie goes to the thread that comes first in the map", build([*threads("a", 6), *threads("b", 6)]), ["unexplained:nodes:a0"]),
+            ("a larger thread that has a walkthrough leaves the smaller one", build([*threads("a", 6), *threads("b", 7)], [walk("b0")]), ["unexplained:nodes:a0"]),
+            ("untagged nodes form one thread", build(threads("x", 6, tags=False)), ["unexplained:nodes:x0"]),
+            ("cambiado is not a subject", build([node(f"c{i}", tags=["cambiado"]) for i in range(6)]), ["unexplained:nodes:c0"]),
+            ("three walkthroughs hold the limit: no finding", build(six, [walk("session"), walk("resumen"), walk("a-none")]), []),
+            ("a map with no node session is not a live session map", no_session, []),
+            ("session and resumen are not counted: five untagged nodes plus them would be seven", build(threads("x", 5, tags=False)), []),
+            ("an inactive node is not counted", build(inactive), []),
+        ]
+        for name, given, expected in rows:
+            with self.subTest(name):
+                found = [f for f in checkpoint.findings(given, TODAY) if f["kind"] == "unexplained"]
+                self.assertEqual([f["id"] for f in found], expected)
+        found = [f for f in checkpoint.findings(build(six), TODAY) if f["kind"] == "unexplained"]
+        self.assertEqual(found[0]["list"], "nodes")
+        for words in ("«a»", "6 pieces", "walkthrough", "at most 6 steps", "`piece`", "`from`", "existing edge", "baseline, diagnosis, change, measurement, what is open"):
+            self.assertIn(words, found[0]["why"])
+        loose = [f for f in checkpoint.findings(build(threads("x", 6, tags=False)), TODAY) if f["kind"] == "unexplained"]
+        self.assertIn("no subject tag", loose[0]["why"])
+
     def test_review_set_returns_up_to_five_neighbours_of_the_new_or_changed_nodes_oldest_confirmed_first_and_never_the_new_nodes(self):
         before = {"nodes": [node("chg", summary="old words", confirmed="2026-05-01"), node("redated", confirmed="2026-05-01"),
                             node("n-a", confirmed="2026-06-05"), node("n-b", confirmed="2026-06-03"), node("n-r")]}

@@ -67,13 +67,13 @@ are that many, and a change of the node `session` leaves nothing to revisit: bef
 of 628 findings, none of the 40 `drift`. The block holds: first the items the previous accepted update left to revisit (`review` in the registry entry:
 the pieces joined by an edge to a node that update added or changed, and the decisions and risks that name one, oldest `confirmed` first), then the
 findings, one line for each item. The findings come first of each kind, then the second of each kind, and so on, in this order of kinds: `missing`,
-`untagged`, `drift`, `long`, `stale`, `duplicate`, `orphan`. So a map with many long texts still tells the run about its untagged items. No block when there is nothing to say. `undated` and `hub` are only for
+`untagged`, `drift`, `unexplained`, `long`, `stale`, `duplicate`, `orphan`. So a map with many long texts still tells the run about its untagged items. No block when there is nothing to say. `undated` and `hub` are only for
 `flowmap.py pieces <folder> --lint`, which a person runs: the stamp dates every item, and a session map is a hub of the node `session` by design.
 An accepted update that had a block adds `unresolved` to its line of `runs.jsonl`: how many of the finding lines still hold. Nothing is forced on the run.
 The block is the line "Checkpoint (found by code in this map; fix each one the new text touches, or re-confirm it with today's date in `confirmed` when it still holds):"
 followed by one `- ` line for each item, at most 5 (`CHECKPOINT_LINES`; 12 in a final update). A line from `review` reads `revisit <list>/<id>: it is joined to a piece that changed in the last update`;
 a finding reads `<kind> <list>/<id>: <why>` (the kinds above). A `review` item that no longer exists is left out, and an item gets one line only.
-The four kinds that keep a live session map readable and true:
+The five kinds that keep a live session map readable and true:
 `missing` (a map with no node `session`, so not a live session map: there the node `session` is the summary): it has a node and no node with the id `resumen`; the line is `missing nodes/resumen` and its text says to add a piece
 titled "Resumen" with four sections. `long` (a map with the node `session`): a node, decision or risk that is active and has a `summary`, `why`, `rejected`,
 `cost` or `mitigation`, or a section item, of more than 200 characters (`TEXT_MAX`, the limit of `live-session.md`); one line for each item. Item titles are not checked.
@@ -83,6 +83,10 @@ that is not `cambiado`; `session` and `resumen` are exempt. A map with one subje
 the item was last confirmed and the item may no longer be true. The line names the first such node and both dates, and asks the run to set the item `outdated` or `replaced`, or to confirm it with today's date.
 An item with no valid `confirmed` date is not drift (it is `undated`), and a node that does not exist is ignored. `review_set` already puts the decisions and risks that name a node changed in the last
 update into the review lines, so it covers the same-day case; `drift` is the cross-day complement, and it does not fire when the node and the item have the same date. A `drift` line counts in `unresolved` while the item still has it.
+`unexplained` (a map with the node `session`): a thread is the set of active nodes that share a subject (the first tag that is not `cambiado`); the untagged nodes form one thread together, and `session` and `resumen` belong to none.
+A thread of 6 nodes or more (`THREAD_MIN_NODES`) that no walkthrough step names (`steps[].piece`) is unexplained, and the map gets one line for the largest of them (the first in the map on a tie), on the first node of the thread, so one thread at a time and the block is not crowded.
+The line names the subject (or says the pieces have no subject tag) and the number of pieces, and asks for one walkthrough of at most 6 steps along real edges (`piece` and `from` joined by an existing edge), in the order of `live-session.md`: baseline, diagnosis, change, measurement, what is open.
+It resolves when a step names any node of the thread, and there is none when the map already holds 3 walkthroughs (`MAX_WALKTHROUGHS`, kept in `checkpoint.py` and read by `live.py`, which imports it). Why: across 48 real maps there were 5 walkthroughs and 526 nodes; the rule allowed them and nothing said when one was missing. An `unexplained` line counts in `unresolved` while it holds.
 After an accepted update, `review` is worked out again from the map as it was before the run and as it is after it.
 
 The task list of the session is kept by code too (`skill/scripts/tasks.py`). A session that uses `TaskCreate` and `TaskUpdate` leaves every change of its

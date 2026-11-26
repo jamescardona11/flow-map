@@ -13,6 +13,9 @@ REVIEW_MAX = 5
 LISTS = ("nodes", "decisions", "risks")
 TEXT_MAX = 200  # the limit of live-session.md: "keep each text short (a sentence, at most 200 characters)"
 TEXT_FIELDS = ("summary", "why", "rejected", "cost", "mitigation")
+MAX_WALKTHROUGHS = 3  # one for each thread of the session
+MAX_STEPS_PER_WALKTHROUGH = 6
+THREAD_MIN_NODES = 6  # a thread of this many pieces or more is worth a walkthrough
 MARK = "cambiado"  # a tag that says the session changed the node: it is not a subject
 MISSING_RESUMEN = ('no piece has the id resumen. Add one titled "Resumen" with the sections Qué es, Cómo funciona, '
                    "Qué es delicado and Qué falta, each item one short sentence")
@@ -37,12 +40,17 @@ def _title(item):
     return " ".join(re.sub(r"[^\w\s]", "", str(item.get("title", "")).lower()).split())
 
 
+def _subject(item):
+    """The subject of an item: the first of its tags that is not the mark."""
+    return next((tag for tag in item.get("tags") or [] if tag != MARK), None)
+
+
 def _finding(kind, list_name, item, why):
     return {"id": f"{kind}:{list_name}:{item}", "kind": kind, "list": list_name, "item": item, "why": why}
 
 
 def findings(source, today):
-    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen (not in a live session map: its node session is the summary), and in a live session map long and untagged items and decisions and risks that may no longer be true (drift). A healthy map gives []."""
+    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen (not in a live session map: its node session is the summary), and in a live session map long and untagged items, decisions and risks that may no longer be true (drift) and a large thread with no walkthrough (unexplained). A healthy map gives []."""
     found = []
     for kind in LISTS:
         for item in _items(source, kind):
@@ -83,11 +91,11 @@ def _session_map_findings(source):
             if isinstance(text, str) and len(text) > TEXT_MAX:
                 found.append(_finding("long", kind, item["id"], f"{field} has {len(text)} characters, the limit is {TEXT_MAX}"))
                 break
-    subject = lambda item: next((tag for tag in item.get("tags") or [] if tag != MARK), None)
     loose = [(kind, item) for kind, item in active if item["id"] not in NOT_ORPHAN or kind != "nodes"]
-    if len({subject(item) for _, item in loose} - {None}) >= 2:
-        found += [_finding("untagged", kind, item["id"], "it has no subject tag, and the map has more than one subject") for kind, item in loose if subject(item) is None]
+    if len({_subject(item) for _, item in loose} - {None}) >= 2:
+        found += [_finding("untagged", kind, item["id"], "it has no subject tag, and the map has more than one subject") for kind, item in loose if _subject(item) is None]
     found += _drift_findings(source)
+    found += _unexplained_findings(source)
     return found
 
 
@@ -103,6 +111,23 @@ def _drift_findings(source):
                 found.append(_finding("drift", kind, item["id"], f"node {later} changed on {node_day[later].isoformat()} after this was last confirmed on {confirmed.isoformat()}: "
                                       "is it still true? set status outdated or replaced, or confirm it with today's date"))
     return found
+
+
+def _unexplained_findings(source):
+    """At most one finding: the largest thread (the active nodes that share a subject, the untagged ones together; not `session` and `resumen`) of THREAD_MIN_NODES
+    nodes or more that no walkthrough step names, on the first node of the thread. None when the map already holds MAX_WALKTHROUGHS walkthroughs."""
+    walkthroughs = [w for w in source.get("walkthroughs", []) if isinstance(w, dict)]
+    if len(walkthroughs) >= MAX_WALKTHROUGHS: return []
+    explained = {s.get("piece") for w in walkthroughs for s in w.get("steps") or [] if isinstance(s, dict)}
+    threads = {}
+    for n in (n for n in _items(source, "nodes") if _active(n) and n["id"] not in NOT_ORPHAN):
+        threads.setdefault(_subject(n), []).append(n["id"])
+    open_threads = [(subject, ids) for subject, ids in threads.items() if len(ids) >= THREAD_MIN_NODES and not explained & set(ids)]
+    if not open_threads: return []
+    subject, ids = max(open_threads, key=lambda thread: len(thread[1]))
+    of = f"the thread «{subject}»" if subject else "the pieces with no subject tag"
+    return [_finding("unexplained", "nodes", ids[0], f"{of} has {len(ids)} pieces and no walkthrough: add one of at most {MAX_STEPS_PER_WALKTHROUGH} steps, each a `piece` and a `from` "
+                     "joined by an existing edge of the map, in this order: baseline, diagnosis, change, measurement, what is open")]
 
 
 def line(finding):

@@ -969,6 +969,30 @@ class DrainTest(HookCase):
         self.assertEqual([line.split()[1] for line in block[2:]], ["untagged", "drift", "long"])
         self.assertEqual(self.runs_log()[-1]["unresolved"], 3, "the three finding lines still hold")
 
+    def test_the_update_prompt_asks_for_a_walkthrough_of_a_thread_with_six_pieces_and_none_and_the_line_counts_in_unresolved_until_a_step_names_one_of_them(self):
+        def node(id): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", "tags": ["perf"]}
+        source = self.source()
+        source["nodes"][0]["confirmed"] = "2026-06-10"
+        source["nodes"] += [node(f"p{i}") for i in range(6)]
+        source["edges"] = [{"from": "session", "to": f"p{i}", "label": "touches", "kind": "ref"} for i in range(6)]
+        (self.map / "pieces.json").write_text(json.dumps(source))
+        self.say({"type": "user", "message": {"content": "Go on"}})
+        self.notice(final=True)
+        nothing = self.edit(lambda src: None)
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(nothing), (1, False))
+        block = self.checkpoint_lines(nothing.prompts[0])
+        self.assertEqual(len(block), 1)
+        self.assertTrue(block[0].startswith("- unexplained nodes/p0: "), block)
+        self.assertIn("walkthrough", block[0])
+        self.assertEqual(self.runs_log()[-1]["unresolved"], 1)
+
+        def explain(src): src["walkthroughs"] = [{"id": "perf", "title": "perf", "steps": [{"piece": "p2", "from": "session", "title": "t", "note": "n"}]}]
+        explained = self.edit(explain)
+        self.say({"type": "user", "message": {"content": "Go on again"}})
+        self.notice(final=True)
+        with self.frozen_today("2026-06-15"): self.assertEqual(live.drain_once(explained), (1, False))
+        self.assertEqual(self.runs_log()[-1]["unresolved"], 0, "a step on a piece of the thread resolved the finding")
+
     def test_the_checkpoint_block_keeps_three_lines_for_findings_whatever_is_left_to_revisit_and_a_final_update_gets_a_longer_block(self):
         today = datetime.date(2026, 6, 15)
         def node(id, **more): return {"id": id, "view": "Sesión", "type": "service", "title": id, "summary": "s", "confirmed": "2026-06-12", **more}
