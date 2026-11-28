@@ -2,7 +2,7 @@
 node_modules/
 __pycache__/
 *.pyc
-.scratch/
+ai_docs/**/renders/
 session.json
 ai_docs/plan/
 ai_docs/ui-redesign/
