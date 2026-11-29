@@ -1,0 +1,9 @@
+{
+  "project": "flow-map-dock-bar",
+  "kit": "none",
+  "yolo": false,
+  "final": true,
+  "artifact": "local: .scratch/dock-bar/artifact/index.html",
+  "board": "boards/DockBar.html",
+  "decisions": []
+}

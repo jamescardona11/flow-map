@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Seguridad</title><style>@import url(base.css);
+.gate{flex:1;text-align:center}.gate b{display:block;font-size:17px}.n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#1c1c17;color:#fff;font-weight:700;font-size:14px;margin-bottom:6px}
+</style>
+<div class="wrap" data-wf="1">
+<h2>Una carpeta de mapa puede llegar por git: se trata como hostil</h2>
+<div class="row" data-wf="2">
+ <div class="box gate acc"><span class="n">1</span><b>Host local</b><span class="sub">solo 127.0.0.1</span></div>
+ <div class="arrow" style="min-width:40px"><b>→</b></div>
+ <div class="box gate acc"><span class="n">2</span><b>Cabecera + origen</b><span class="sub"><code>X-Flowmap: 1</code> y mismo origen para escribir</span></div>
+ <div class="arrow" style="min-width:40px"><b>→</b></div>
+ <div class="box gate acc"><span class="n">3</span><b>Contención</b><span class="sub"><code>realpath</code> dentro de la carpeta; un symlink hacia fuera es 404</span></div>
+ <div class="arrow" style="min-width:40px"><b>→</b></div>
+ <div class="box gate acc"><span class="n">4</span><b>Archivo servido</b><span class="sub">CSP <code>sandbox</code> + <code>nosniff</code> en cada archivo; HTML sin red</span></div>
+</div>
+<div class="row">
+ <div class="box soft col" style="flex:1" data-wf="3"><span class="tag">El token</span><b>Fuera de la carpeta del mapa</b>
+  <p class="sub">Una carpeta que viene de git nunca lleva un token, y las reglas del worker sobre la carpeta no lo alcanzan.</p></div>
+ <div class="box soft col" style="flex:1" data-wf="4"><span class="tag">Lo que se lee</span><b>Solo lo pequeño y regular</b>
+  <p class="sub">Un <code>session.json</code> viejo se borra solo si es un archivo de ≤ 4 KB con forma de vínculo; un symlink no se lee.</p></div>
+ <div class="box warn col" style="flex:1" data-wf="5"><span class="tag">Riesgo residual, documentado</span><b>Un worker dirigido por texto hostil</b>
+  <p class="sub">aún podría copiar el token con comandos permitidos. Lo acotan: aviso de aprobación, una línea por campo de texto y que solo corre a petición.</p></div>
+</div>
+</div>

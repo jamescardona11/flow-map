@@ -1,0 +1,395 @@
+<title>Flow Map, cómo funciona</title>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Serif:wght@400&display=swap">
+<!--
+  Decision artifact template (ui-creator). Copy it to <project>/artifact/index.html and fill it per round.
+  Order is fixed: Decide now → Needs definition → Current result → Decided → Evidence (folded).
+  A round asks little: at most 3 decisions and 3 quick questions; the rest goes in "Going with this unless you say
+  otherwise". Every option shows its own picture; questions are choices, never a text box to fill.
+  Replace every element marked data-example and delete the ones you do not need; scripts/check-artifact.py fails
+  while any data-example is left. Decision ids are "r<round>-<slug>" and never reused, because choices saved by the
+  page are keyed by them and survive republishing.
+  Publish with capabilities {db: {}, user: {}, comments: {composer_only: true}}. Choices land in the db collection
+  "choices" (doc per decision id: {option, note, owner, at}); comments go to the artifact's own comment threads.
+  Language: this template is English. Translate every visible string and `<html lang>` to the conversation's
+  language (keep English only with --en).
+  Light theme only (the user's rule for HTML deliverables).
+-->
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f1;
+  --surface: #ffffff;
+  --well: #efefe8;
+  --ink: #1c1c17;
+  --ink-soft: #5d5d52;
+  --line: #e2e2d8;
+  --green: #1f5e3b;
+  --green-tint: #e4efe6;
+  --blue: #1d4e9e;
+  --blue-tint: #e6eefb;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-sans); }
+a { color: var(--green); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+.page { max-width: 1180px; margin: 0 auto; padding-block: 36px 80px; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 36px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font-family: var(--font-serif); font-weight: 400; font-size: clamp(30px, 5vw, 44px); line-height: 1.15; letter-spacing: -0.01em; }
+h2 { font-size: 20px; line-height: 28px; font-weight: 600; }
+h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+.eyebrow { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.soft { color: var(--ink-soft); }
+.lede { font-size: 17px; line-height: 1.6; color: var(--ink-soft); }
+section { display: flex; flex-direction: column; gap: 14px; }
+.section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.section-head span { font-size: 13px; color: var(--ink-soft); }
+#status { font-size: 13px; color: var(--ink-soft); }
+
+.decision { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.decision[data-chosen] { box-shadow: 0 0 0 2px var(--green); }
+.decision-head { display: flex; gap: 12px; align-items: flex-start; }
+.decision-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qid { font: 500 12px/18px var(--font-mono); color: var(--ink-soft); background: var(--well); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.options.text { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.option { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 18px; background: var(--well); cursor: pointer; min-width: 0; }
+.option:has(input:checked) { background: var(--green-tint); box-shadow: 0 0 0 2px var(--green); }
+.option input { position: absolute; opacity: 0; pointer-events: none; }
+.option:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.option img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.option-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; line-height: 20px; }
+.option-title::before { content: ""; width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink-soft); background: var(--surface); }
+.option:has(input:checked) .option-title::before { box-shadow: inset 0 0 0 5px var(--green); }
+.option-text { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+.suggested { font-size: 12px; font-weight: 600; color: var(--blue); background: var(--blue-tint); border-radius: 999px; padding: 0 8px; line-height: 20px; margin-left: auto; white-space: nowrap; }
+.zoom { align-self: flex-start; border: 0; background: none; padding: 0; font: 600 12px var(--font-sans); color: var(--green); cursor: zoom-in; min-height: 24px; }
+.why { font-size: 14px; color: var(--ink-soft); }
+.decision-foot { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.note { flex: 1 1 320px; min-height: 40px; resize: vertical; border: 0; border-radius: 14px; background: var(--well); padding: 9px 12px; font: 14px/20px var(--font-sans); color: var(--ink); }
+.btn { height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--well); font: 600 13px var(--font-sans); color: var(--ink); cursor: pointer; }
+.btn:hover { background: var(--line); }
+.saved { font-size: 12px; color: var(--ink-soft); min-height: 18px; }
+.try { align-self: flex-start; display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border-radius: 999px; background: var(--green); color: #f3f7f1; font: 600 13px var(--font-sans); text-decoration: none; }
+.going { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; }
+.going ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.note-only { box-shadow: none; background: transparent; padding: 0; }
+
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+figure > button { padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 16px; display: block; width: 100%; }
+figure img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+figcaption { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+figcaption b { color: var(--ink); }
+.steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px 16px; }
+.steps figure.wide { grid-column: 1 / -1; }
+.step-n { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 11px; background: var(--ink); color: var(--surface); font-size: 12px; font-weight: 700; }
+.flow { margin: 0; padding: 14px 18px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre; }
+.change .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.change .pair figcaption b { text-transform: none; }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.empty { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); padding: 18px 20px; color: var(--ink-soft); }
+
+details.fold { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); }
+details.fold > summary { list-style: none; cursor: pointer; padding: 16px 20px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "+"; width: 20px; flex-shrink: 0; font-weight: 700; color: var(--ink-soft); }
+details.fold[open] > summary::before { content: "−"; }
+details.fold > summary h3 { font-size: 16px; }
+details.fold > summary span { font-size: 13px; color: var(--ink-soft); }
+.fold-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+#proto { width: 96vw; height: 94vh; max-height: none; }
+#proto iframe { display: block; width: 100%; height: calc(94vh - 58px); border: 0; }
+ul.points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+
+.table-wrap { overflow-x: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 20px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid var(--line); }
+thead th { border-top: 0; background: var(--well); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well); border-radius: 6px; padding: 1px 5px; overflow-wrap: anywhere; }
+
+#offline { display: none; background: var(--blue-tint); color: #183f7e; border-radius: 16px; padding: 12px 16px; font-size: 14px; line-height: 20px; flex-direction: column; gap: 8px; }
+#offline.on { display: flex; }
+#offline details summary { cursor: pointer; font-weight: 600; }
+/* The floating "copy my answers" button of the local page: always in view, so handing the answers to Claude is one click. */
+#dock { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 32px); }
+#dock[hidden], #dock-panel[hidden] { display: none; }
+#dock-panel { width: min(420px, calc(100vw - 32px)); max-height: 40vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(28, 28, 23, .18); }
+#dock-text { margin: 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); color: var(--ink); }
+.dock-bar { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px; box-shadow: 0 8px 28px rgba(28, 28, 23, .22); }
+#dock-count { padding: 0 6px 0 10px; font: 600 13px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
+#dock-toggle { height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink); font: 600 13px var(--font-sans); cursor: pointer; }
+#dock-copy { height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--green); color: #f3f7f1; font: 700 14px var(--font-sans); cursor: pointer; }
+#dock-toggle:hover { background: var(--line); }
+#dock-copy:hover { filter: brightness(1.12); }
+@media (max-width: 520px) { .dock-bar { flex-wrap: wrap; justify-content: flex-end; } }
+#offline pre { margin: 8px 0 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); background: var(--surface); border-radius: 10px; padding: 8px 10px; color: var(--ink); }
+
+dialog { border: 0; padding: 0; width: min(1440px, 96vw); max-height: 94vh; border-radius: 16px; background: var(--surface); box-shadow: 0 24px 64px rgba(0,0,0,.35); }
+dialog::backdrop { background: rgba(20, 20, 16, .72); }
+dialog img { display: block; width: 100%; height: auto; }
+dialog .bar { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 14px; }
+dialog .bar span { flex: 1; min-width: 0; }
+</style>
+
+<main class="page" data-round="1">
+  <header style="display: flex; flex-direction: column; gap: 10px;">
+    <p class="eyebrow">Flow Map · Resumen · Sin kit · Versión final</p>
+    <h1>Cómo funciona Flow Map</h1>
+    <p class="lede">Una app que abre mapas de pantallas y le pide cambios a Claude, y una skill que crea esos mapas: se hablan solo a través de una carpeta. Todos los datos de los dibujos son inventados.</p>
+    <p id="status">Cargando…</p>
+  </header>
+
+  <div id="offline" role="status">
+    <span>Aquí tus respuestas se guardan solo en este navegador. Para dárselas a Claude, pega el texto de abajo en el chat o publica la página.</span>
+    <details><summary>Mostrar mis respuestas como texto</summary><pre id="offline-text"></pre></details>
+  </div>
+
+  <section id="decide" aria-labelledby="decide-title">
+    <div class="section-head"><h2 id="decide-title">Decidir ahora</h2></div>
+    <p class="empty">Nada que decidir: es un resumen de lo que ya existe.</p>
+  </section>
+
+  <section id="needs-definition" aria-labelledby="nd-title">
+    <div class="section-head"><h2 id="nd-title">Falta definir</h2></div>
+    <p class="empty">Nada pendiente de tu parte para entender el resumen.</p>
+  </section>
+
+  <section id="result" aria-labelledby="result-title">
+    <div class="section-head"><h2 id="result-title">El resumen</h2><span>Cuatro dibujos, en el orden en que conviene leerlos.</span></div>
+    <h3>1 · Dos piezas, una carpeta</h3>
+    <figure><button type="button" data-src="img/piezas.png" data-title="Dos piezas"><img src="img/piezas.png" alt="Tres cajas: la skill flow-map, la carpeta del mapa y la app, unidas por flechas de lectura y escritura" width="1264" loading="lazy"></button><figcaption><b>El contrato es la carpeta.</b> La skill escribe el mapa; la app lo abre y le añade comentarios, disposición y grupos. Cada pieza evoluciona sola.</figcaption></figure>
+    <h3>2 · Qué hace la app con un mapa abierto</h3>
+    <figure><button type="button" data-src="img/app.png" data-title="La app"><img src="img/app.png" alt="Lienzo con pantallas unidas por flechas, un grupo punteado y el panel de detalle con botones" width="1264" loading="lazy"></button><figcaption><b>Ver, ordenar, comentar.</b> Recientes y recarga en vivo al cambiar la carpeta; comentarios en una pantalla o zona; copiar la captura; HTML vivo en un iframe aislado; historial por pantalla; video de la ruta entre dos pantallas.</figcaption></figure>
+    <h3>3 · Cómo habla con Claude</h3>
+    <figure><button type="button" data-src="img/claude.png" data-title="Claude"><img src="img/claude.png" alt="Dos caminos: sesión ligada por socket y Claude propio con claude -p, más el ciclo de aprobación de permisos" width="1264" loading="lazy"></button><figcaption><b>La app arma el prompt y lo entrega; no captura ni crea nada.</b> Con sesión abierta lo manda por el socket; sin ella lanza su propio <code>claude -p</code> y los permisos se aprueban uno a uno desde la interfaz.</figcaption></figure>
+    <h3>4 · Qué la protege de una carpeta hostil</h3>
+    <figure><button type="button" data-src="img/seguridad.png" data-title="Seguridad"><img src="img/seguridad.png" alt="Cuatro compuertas seguidas: host local, cabecera y origen, contención por realpath, archivo servido con CSP" width="1264" loading="lazy"></button><figcaption><b>Una carpeta que llega por git no es de fiar.</b> Cuatro compuertas, el token fuera de la carpeta y un riesgo residual que está escrito, no escondido.</figcaption></figure>
+  </section>
+
+  <section id="decided" aria-labelledby="decided-title">
+    <div class="section-head"><h2 id="decided-title">Decidido</h2><span>Comenta cualquier línea para cambiarla.</span></div>
+    <h3>Tú elegiste</h3>
+    <p class="empty">Nada: no había nada que elegir.</p>
+    <h3>Decidido en una fuente</h3>
+    <ul class="points">
+      <li>El README y los ADR 0001 y 0002 fijan lo que dicen los cuatro dibujos: la carpeta como contrato, que la app no toca los ajustes de Claude y que el token vive fuera del mapa.</li>
+    </ul>
+    <h3>Decisiones que tomé yo</h3>
+    <div class="table-wrap"><table class="my-calls">
+      <thead><tr><th>Decisión</th><th>Qué hice</th><th>Por qué</th></tr></thead>
+      <tbody>
+        <tr><td>Kit de diseño</td><td>Ninguno: cajas y flechas en HTML plano.</td><td>Es la explicación de una herramienta, no una pantalla de producto que deba parecerse a un kit.</td></tr>
+        <tr><td>Qué entra</td><td>Los cinco temas del pedido, un dibujo por tema; el estado va en un pliegue.</td><td>Los códigos de error y endpoints ya están en el README y no ayudan a entender cómo funciona.</td></tr>
+        <tr><td>Datos de los dibujos</td><td>Un mapa inventado (Inicio, Lista, Detalle, Ajustes).</td><td>Los mapas reales del usuario no deben aparecer en un resumen compartible.</td></tr>
+        <tr><td>Publicación</td><td>Solo local; no lo publiqué.</td><td>Publicar comparte el trabajo y pide tu sí; la bandera <code>--a</code> no estaba.</td></tr>
+        <tr><td>Aviso del render</td><td>Lo dejé: «board uses classes but does not link .tw.css».</td><td>Es el aviso de los kits con Tailwind; estos dibujos no usan kit y se ven bien.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="evidence" aria-labelledby="evidence-title">
+    <div class="section-head"><h2 id="evidence-title">Evidencia</h2><span>Abre solo lo que necesites.</span></div>
+    <details class="fold">
+      <summary><h3>Estado y qué se probó</h3><span>cifras de la última ejecución</span></summary>
+      <div class="fold-body"><ul class="points">
+        <li><b>104 tests</b> (vitest, 19 archivos) y <code>tsc</code> sin errores en <code>main</code>, commit <code>8f2d0e2</code>.</li>
+        <li><b>28 escenarios de navegador</b> con Playwright (<code>tools/viewer-check.ts</code>): 19 con el mapa sin ligar y 9 con un vínculo muerto. No forman parte de <code>npm test</code>.</li>
+        <li><b>Cinco rondas de revisión independiente</b> con revisores sin contexto; todo lo importante quedó cerrado y verificado con comandos propios.</li>
+        <li>Se probó con el <code>claude</code> real una pantalla nueva (el HTML quedó registrado y el chequeo pasó) y que <code>install-app</code> arma un <code>Flow Map.app</code> válido.</li>
+      </ul></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Lo que solo puedes probar tú</h3><span>y lo que sigue abierto</span></summary>
+      <div class="fold-body"><ul class="points">
+        <li>Abrir <code>flow-map app</code> en una ventana real y usar el visor con un mapa tuyo.</li>
+        <li>Ligar con <code>flow-map link</code> desde tu sesión viva de Claude Code y aprobar un comando compuesto desde la interfaz.</li>
+        <li>Un remoto: <code>~/j11/flow-map</code> no tiene; no se empujó nada.</li>
+        <li>Riesgo residual aceptado: un worker dirigido por texto hostil puede copiar el token con comandos permitidos.</li>
+        <li><code>npx playwright screenshot</code> sin versión fija puede bajar un Playwright cuyo navegador no está instalado.</li>
+      </ul></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Método y límites</h3><span>cómo se hizo este resumen</span></summary>
+      <div class="fold-body"><p>Se leyó el README y los ADR del repo y se dibujó un tablero simple por tema. No se midió accesibilidad con herramienta; el texto de los dibujos usa tinta oscura sobre fondos claros. No se usaron capturas reales de la app.</p></div>
+    </details>
+  </section>
+
+</main>
+
+<dialog id="proto" aria-label="Prototipo">
+  <div class="bar"><span id="proto-title"></span><button type="button" class="btn" id="proto-close">Cerrar</button></div>
+  <iframe id="proto-frame" title="Prototipo"></iframe>
+</dialog>
+
+<dialog id="viewer" aria-label="Imagen a tamaño completo">
+  <div class="bar"><span id="viewer-title"></span><button type="button" class="btn" id="viewer-close">Cerrar</button></div>
+  <img id="viewer-img" alt="">
+</dialog>
+
+<aside id="dock" hidden aria-live="polite">
+  <div id="dock-panel" hidden><pre id="dock-text"></pre></div>
+  <div class="dock-bar">
+    <span id="dock-count"></span>
+    <button type="button" id="dock-toggle" aria-expanded="false">Respuestas</button>
+    <button type="button" id="dock-copy">Copiar mis respuestas para Claude</button>
+  </div>
+</aside>
+
+<script>
+// Choices and notes are saved to the artifact's db ("choices/<decision id>") so Claude can read them back for the
+// next round; comments open the platform's own composer. Opened outside claude.ai, the page still works: the choices
+// are kept in this browser (they survive a reload) and shown as text to paste into the chat.
+const decisions = [...document.querySelectorAll('.decision[data-id]')];
+const state = {};
+let db = null, comments = null, owner = false;
+
+// Without the db the answers live in this browser only; storage can be blocked, so it is never required.
+const LOCAL_KEY = 'choices:' + location.pathname;
+function localLoad() { try { Object.assign(state, JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}')); } catch (e) {} }
+function localSave() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch (e) {} }
+
+function optionLabel(article, value) {
+  const el = article.querySelector(`.option[data-option="${value}"] .option-title`);
+  return el ? el.firstChild.textContent.trim() : value;
+}
+
+// A decision or question is answered by a pick; a comment box (note-only) by a note. Only the first two are counted.
+function isAnswered(article) {
+  const s = state[article.dataset.id] || {};
+  return article.querySelector('.option') ? !!s.option : !!(s.note && s.note.trim());
+}
+
+function answersText() {
+  return decisions.map((a) => {
+    const s = state[a.dataset.id] || {};
+    const pick = s.option ? optionLabel(a, s.option) : '';
+    return `${a.dataset.id}: ${pick || '—'}${s.note ? ' · ' + s.note.trim() : ''}`;
+  }).join('\n');
+}
+
+function render() {
+  // Comment boxes and before/after rows (untouched means keep) are not counted as open questions.
+  const counted = decisions.filter((a) => !a.classList.contains('note-only') && !a.classList.contains('change'));
+  const done = counted.filter(isAnswered).length;
+  for (const article of decisions) {
+    const s = state[article.dataset.id] || {};
+    article.toggleAttribute('data-chosen', isAnswered(article));
+    for (const input of article.querySelectorAll('input[type=radio]')) input.checked = input.value === s.option;
+    const note = article.querySelector('.note');
+    if (note && document.activeElement !== note) note.value = s.note || '';
+  }
+  const allDone = counted.length > 0 && done === counted.length;
+  document.getElementById('status').textContent = counted.length ? `${done} de ${counted.length} respondidas` : 'Versión final: nada que responder';
+  const text = answersText();
+  document.getElementById('offline-text').textContent = text;
+  document.getElementById('dock-text').textContent = text;
+  document.getElementById('dock-count').textContent = counted.length ? `${done} of ${counted.length} answered` : '';
+}
+
+async function save(article) {
+  const id = article.dataset.id;
+  const s = state[id] || {};
+  const saved = article.querySelector('.saved');
+  if (!db) { localSave(); if (saved) saved.textContent = 'Guardado en este navegador'; return; }
+  try {
+    await db.doc('choices/' + id).set({ option: s.option || null, note: s.note || '', owner, at: new Date().toISOString() });
+    saved.textContent = 'Saved';
+  } catch (e) {
+    saved.textContent = e && e.code === 'permission_denied' ? 'You can view this page but not answer it.' : 'Not saved. Try again.';
+  }
+}
+
+function update(article, patch) {
+  const id = article.dataset.id;
+  state[id] = { ...state[id], ...patch };
+  render();
+  save(article);
+}
+
+for (const article of decisions) {
+  article.addEventListener('change', (e) => { if (e.target.type === 'radio') update(article, { option: e.target.value }); });
+  const note = article.querySelector('.note');
+  if (note) note.addEventListener('change', () => update(article, { note: note.value }));
+  const btn = article.querySelector('.comment');
+  if (btn) btn.addEventListener('click', async () => {
+    if (!comments) { btn.textContent = 'Comments open on the published page'; btn.disabled = true; return; }
+    try { await comments.openComposer({ element: article }); } catch { btn.hidden = true; }
+  });
+}
+
+function showOffline() {
+  if (!decisions.length) return;
+  document.getElementById('offline').classList.add('on');
+  document.getElementById('dock').hidden = false;
+}
+
+async function connect() {
+  const use = window.claude && window.claude.use;
+  if (use) {
+    [db, comments] = await Promise.all([use('db'), use('comments')]);
+    const user = await use('user');
+    owner = user ? await user.isOwner() : false;
+  }
+  if (!db) { localLoad(); showOffline(); render(); return; }
+  db.collection('choices').onSnapshot((snap) => {
+    for (const d of snap.docs) if (d.exists) state[d.id] = { ...d.data() };
+    render();
+  }, () => { localLoad(); showOffline(); db = null; render(); });
+}
+render();
+connect();
+
+// The floating button of the local page: the answers as text, ready to paste into the chat.
+const dockPanel = document.getElementById('dock-panel');
+const dockCopy = document.getElementById('dock-copy');
+document.getElementById('dock-toggle').addEventListener('click', (e) => {
+  dockPanel.hidden = !dockPanel.hidden;
+  e.currentTarget.setAttribute('aria-expanded', String(!dockPanel.hidden));
+});
+dockCopy.addEventListener('click', async () => {
+  const text = `My answers to "${document.querySelector('h1').textContent.trim()}":\n` + answersText();
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      ok = document.execCommand('copy'); ta.remove();
+    } catch (e) {}
+  }
+  if (!ok) dockPanel.hidden = false;
+  dockCopy.textContent = ok ? 'Copiado: pégalo en el chat' : 'Selecciona el texto de arriba y cópialo';
+  setTimeout(() => { dockCopy.textContent = 'Copiar mis respuestas para Claude'; }, 2500);
+});
+
+// Prototypes open inside the page, so they load from the same place as the pictures; pictures open at full size.
+const proto = document.getElementById('proto');
+const viewer = document.getElementById('viewer');
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a.try');
+  const b = e.target.closest('[data-src]');
+  if (!a && !b) return;
+  e.preventDefault();
+  if (a) {
+    document.getElementById('proto-frame').src = a.getAttribute('href');
+    document.getElementById('proto-title').textContent = a.textContent + ' · a clickable prototype with invented data';
+    proto.showModal();
+  } else {
+    const img = document.getElementById('viewer-img');
+    img.src = b.dataset.src;
+    img.alt = (b.querySelector('img') || {}).alt || '';
+    document.getElementById('viewer-title').textContent = b.dataset.title || '';
+    viewer.showModal();
+  }
+});
+document.getElementById('proto-close').addEventListener('click', () => { proto.close(); document.getElementById('proto-frame').src = 'about:blank'; });
+document.getElementById('viewer-close').addEventListener('click', () => viewer.close());
+viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
+</script>

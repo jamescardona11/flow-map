@@ -1,0 +1,19 @@
+{
+  "slug": "vincular-sesion-desde-app",
+  "stage": "story",
+  "lang": "es",
+  "uml": false,
+  "yolo": false,
+  "round": 1,
+  "final": true,
+  "artifact": null,
+  "decisions": [
+    { "id": "r1-adr", "question": "Cómo se listan, ordenan y ligan las sesiones", "status": "decided", "choice": "ADR 0003", "by": "source" },
+    { "id": "r1-reemplaza", "question": "Ligar desde la app reemplaza el enlace anterior", "status": "decided", "choice": "sí", "by": "source" },
+    { "id": "r1-historia-nueva", "question": "Historia nueva claude#15 en vez de reescribir claude#1", "status": "decided", "choice": "nueva", "by": "assumption" },
+    { "id": "r1-interactivas", "question": "Solo sesiones interactivas con socket", "status": "decided", "choice": "sí", "by": "assumption" },
+    { "id": "r1-spike-dentro", "question": "El guion de verificación va dentro de la historia", "status": "decided", "choice": "sí", "by": "assumption" },
+    { "id": "r1-enviado", "question": "La app dice enviado sin prometer entrega", "status": "decided", "choice": "sí", "by": "assumption" },
+    { "id": "r1-confirma-siempre", "question": "Confirmación siempre antes de ligar", "status": "decided", "choice": "sí", "by": "assumption" }
+  ]
+}

@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Claude</title><style>@import url(base.css);</style>
+<div class="wrap" data-wf="1">
+<h2>Dos caminos para hablar con Claude</h2>
+<div class="row">
+ <div class="box acc col" style="flex:1" data-wf="2"><span class="tag">Camino A · hay sesión abierta</span><b style="font-size:19px">Sesión ligada</b>
+  <p class="sub">Desde dentro de tu sesión: <code>flow-map link &lt;carpeta&gt;</code></p>
+  <ul><li>guarda socket y token en <code>&lt;datos&gt;/sessions/&lt;hash&gt;.json</code>, modo 600, <b>fuera</b> de la carpeta del mapa</li>
+  <li>«Ask Claude» escribe un mensaje en el socket</li><li>la app solo sabe que el socket aceptó: la sesión no responde</li><li>rigen los permisos de tu propia sesión</li></ul></div>
+ <div class="box soft col" style="flex:1" data-wf="3"><span class="tag">Camino B · no hay sesión</span><b style="font-size:19px">Claude propio</b>
+  <p class="sub">Botón «Run with a new Claude»</p>
+  <ul><li>la app lanza <code>claude -p</code> en la carpeta del mapa, con tu inicio de sesión</li><li>una ejecución a la vez, máx. 10 minutos</li><li>solo recibe reglas mínimas de lectura, edición y del skill</li><li>nunca <code>--dangerously-skip-permissions</code></li></ul></div>
+</div>
+<div class="box" data-wf="4"><span class="tag">Permisos del camino B, uno a uno desde la UI</span>
+ <div class="row" style="margin-top:10px;align-items:center;font-size:15px;font-weight:600">
+  <div class="box soft">running</div><span style="color:#1f5e3b;font-size:26px">→</span>
+  <div class="box warn">needs-approval<br><span class="sub" style="font-weight:400">herramienta denegada + regla mínima</span></div><span style="color:#1f5e3b;font-size:26px">→</span>
+  <div class="box acc">casilla + «Allow selected and continue»</div><span style="color:#1f5e3b;font-size:26px">→</span>
+  <div class="box soft">running (misma conversación)</div></div>
+ <p class="sub" style="margin-top:10px">Una aprobación vale solo para esa ejecución. La app nunca cambia los ajustes de Claude Code (ADR 0002).</p></div>
+<div class="box soft" data-wf="5"><b>Pantalla nueva y recaptura:</b> la app no crea ni captura nada. Arma el prompt (id, vecinas, <code>DESIGN.md</code>, cuatro estados, línea de <code>flowmap.py add</code>) y lo entrega por A o por B.</div>
+</div>

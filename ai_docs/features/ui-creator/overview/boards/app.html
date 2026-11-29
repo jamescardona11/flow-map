@@ -1,0 +1,38 @@
+<!doctype html><meta charset="utf-8"><title>La app</title><style>@import url(base.css);
+.node{position:absolute;width:120px;height:86px;border:2px solid #1c1c17;border-radius:10px;background:#fff;font-size:13px;padding:6px;font-weight:600}
+.node i{display:block;margin-top:6px;height:34px;background:#efefe8;border-radius:5px}
+.btn{border:2px solid #1c1c17;border-radius:999px;padding:5px 12px;font-size:14px;font-weight:600;background:#fff}
+.btn.g{background:#1f5e3b;color:#fff;border-color:#1f5e3b}
+.ln{position:absolute;height:2px;background:#5d5d52;transform-origin:0 50%}
+</style>
+<div class="wrap" data-wf="1">
+<h2>Lo que hace la app con un mapa abierto</h2>
+<div style="display:flex;gap:16px">
+ <div class="box" style="position:relative;width:690px;height:430px;background:#f6f6f1;padding:0" data-wf="2">
+  <div style="position:absolute;left:12px;top:10px;display:flex;gap:8px"><span class="btn">Recientes</span><span class="btn">Changes</span><span class="btn">Reset layout</span></div>
+  <div style="position:absolute;left:26px;top:96px;width:300px;height:140px;border:2px dashed #1f5e3b;border-radius:14px;background:#e4efe6aa"></div>
+  <span class="tag" style="position:absolute;left:34px;top:100px;color:#1f5e3b">Grupo · se mueve junto</span>
+  <div class="node" style="left:40px;top:122px">Inicio<i></i></div>
+  <div class="node" style="left:196px;top:122px">Lista<i></i></div>
+  <div class="ln" style="left:162px;top:164px;width:34px"></div>
+  <div class="node" style="left:420px;top:100px">Detalle<i></i></div>
+  <div class="ln" style="left:316px;top:162px;width:104px;transform:rotate(-8deg)"></div>
+  <div class="node" style="left:420px;top:250px;border-style:dashed">Nueva pantalla<i></i></div>
+  <div class="ln" style="left:316px;top:178px;width:120px;transform:rotate(30deg)"></div>
+  <div class="node" style="left:196px;top:300px">Ajustes<i></i></div>
+  <div class="ln" style="left:256px;top:208px;width:92px;transform:rotate(90deg)"></div>
+  <div style="position:absolute;left:12px;bottom:10px;font-size:13px;color:#5d5d52">Lienzo con zoom · Mayús/⌘-clic selecciona · <code>G</code> agrupa · recarga en vivo</div>
+ </div>
+ <div class="box soft col" style="width:430px;gap:9px" data-wf="3">
+  <span class="tag">Detalle de «Detalle»</span>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn g">Copy screenshot</span><span class="btn">Capture | HTML</span><span class="btn">History</span></div>
+  <div class="box" style="background:#fff;padding:8px 12px;font-size:14px"><b>Comentarios</b> sobre la pantalla o una zona <span class="sub">(temp/annotations.json)</span></div>
+  <span class="btn" style="align-self:flex-start">Export route to this screen as video</span>
+  <div class="box acc" style="padding:10px 12px"><b>Ask Claude</b><div style="margin:6px 0;background:#fff;border:2px solid #b9b9ab;border-radius:8px;height:44px"></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn g">Send</span><span class="btn">Run with a new Claude</span><span class="btn">New screen ▾</span></div>
+   <div style="font-size:13px;margin-top:6px">☑ Attach my comments · Session open</div></div>
+ </div>
+</div>
+<div class="row" style="font-size:14px"><div class="box soft" style="flex:1" data-wf="4"><b>Ventana:</b> <code>flow-map app</code> abre una ventana propia sin pestañas; <code>install-app</code> crea <code>Flow Map.app</code>.</div>
+<div class="box soft" style="flex:1" data-wf="5"><b>Video de ruta:</b> ruta más corta, máx. 30 pantallas, necesita <code>ffmpeg</code>.</div></div>
+</div>

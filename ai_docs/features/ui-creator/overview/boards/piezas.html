@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Dos piezas</title><style>@import url(base.css);</style>
+<div class="wrap" data-wf="1">
+<h2>Dos piezas que solo comparten una carpeta</h2>
+<div class="row">
+ <div class="box soft col" style="width:330px" data-wf="2"><span class="tag">Pieza 1 · en Claude Code</span><b style="font-size:19px">Skill <code>/flow-map</code></b>
+  <p class="sub">Crea y actualiza el mapa a partir de capturas reales.</p>
+  <ul><li>agrega y actualiza pantallas</li><li>guarda el «antes» en <code>history/</code></li><li>exporta los comentarios para Claude</li></ul></div>
+ <div class="arrow"><span>escribe</span><b>→</b><span style="margin-top:14px">lee y escribe</span><b>←</b></div>
+ <div class="box acc col" style="width:330px" data-wf="3"><span class="tag">El contrato · ADR 0001</span><b style="font-size:19px">Carpeta del mapa</b>
+  <p class="sub">Es lo único que ven las dos piezas.</p>
+  <ul><li><code>map.json</code> pantallas y aristas</li><li><code>screens/</code> capturas</li><li><code>layout.json</code> <code>groups.json</code></li><li><code>temp/annotations.json</code> comentarios</li><li><code>history/</code> <code>exports/</code> <code>DESIGN.md</code></li></ul></div>
+ <div class="arrow"><span>abre y vigila</span><b>←</b><span style="margin-top:14px">escribe comentarios,<br>disposición, grupos</span><b>→</b></div>
+ <div class="box soft col" style="width:330px" data-wf="4"><span class="tag">Pieza 2 · ventana propia</span><b style="font-size:19px">App Flow Map</b>
+  <p class="sub">Abre cualquier carpeta de mapa.</p>
+  <ul><li>recientes y recarga en vivo</li><li>comentarios y capturas</li><li>pide cambios a Claude</li></ul></div>
+</div>
+<div class="box warn" data-wf="5"><b>Ninguna importa código de la otra.</b> El visor de la app es una copia del del skill (2026-11-05) y evoluciona por su cuenta; el skill no conoce los grupos, por eso viven en su propio archivo.</div>
+</div>

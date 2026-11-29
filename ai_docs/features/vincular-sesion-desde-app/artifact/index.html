@@ -1,0 +1,460 @@
+<title>Feature name · stories</title>
+<meta charset="utf-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Serif:wght@400&display=swap">
+<!--
+  Stories artifact template (historias): the page and its rules are described in references/method.md §3.
+  Copy it to .scratch/<slug>/artifact/index.html and edit only the main block: the CSS and the script stay as they
+  are. Set data-lang, replace every element marked data-example (scripts/check-artifact.py fails while any is left)
+  and keep decision ids as r<round>-<slug>. Labels come from the I18N object (es, en): add an entry for another language.
+  Mermaid renders natively on the published page, with no library; locally it shows as text. Light theme only (the user's rule).
+-->
+<style>
+/* Layout: one narrow reading column; the options are the only wide element, in a wrapping grid. */
+:root {
+  color-scheme: light;
+  --bg: #f6f6f1;
+  --surface: #ffffff;
+  --well: #efefe8;
+  --ink: #1c1c17;
+  --ink-soft: #5d5d52;
+  --line: #e2e2d8;
+  --green: #1f5e3b;
+  --green-tint: #e4efe6;
+  --blue: #1d4e9e;
+  --blue-tint: #e6eefb;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-sans); }
+a { color: var(--green); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+.page { max-width: 960px; margin: 0 auto; padding-block: 36px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 36px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font-family: var(--font-serif); font-weight: 400; font-size: clamp(28px, 5vw, 40px); line-height: 1.15; letter-spacing: -0.01em; }
+h2 { font-size: 20px; line-height: 28px; font-weight: 600; }
+h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+.eyebrow { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.final-badge { display: none; background: var(--green); color: #f3f7f1; border-radius: 999px; padding: 0 10px; line-height: 20px; }
+main[data-final="true"] .final-badge { display: inline-block; }
+.lede { font-size: 17px; line-height: 1.6; color: var(--ink-soft); }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.section-head span { font-size: 13px; color: var(--ink-soft); }
+#status { font-size: 13px; color: var(--ink-soft); }
+
+.decision { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.decision[data-chosen] { box-shadow: 0 0 0 2px var(--green); }
+.decision-head { display: flex; gap: 12px; align-items: flex-start; }
+.decision-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qid { font: 500 12px/18px var(--font-mono); color: var(--ink-soft); background: var(--well); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.options.diagrams { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.option { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 18px; background: var(--well); cursor: pointer; min-width: 0; }
+.option:has(input:checked) { background: var(--green-tint); box-shadow: 0 0 0 2px var(--green); }
+.option input { position: absolute; opacity: 0; pointer-events: none; }
+.option:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.option-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; line-height: 20px; }
+.option-title::before { content: ""; width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink-soft); background: var(--surface); }
+.option:has(input:checked) .option-title::before { box-shadow: inset 0 0 0 5px var(--green); }
+.option-text { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+.suggested { font-size: 12px; font-weight: 600; color: var(--blue); background: var(--blue-tint); border-radius: 999px; padding: 0 8px; line-height: 20px; margin-left: auto; white-space: nowrap; }
+.why { font-size: 14px; color: var(--ink-soft); }
+.decision-foot { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.note { flex: 1 1 320px; min-height: 40px; resize: vertical; border: 0; border-radius: 14px; background: var(--well); padding: 9px 12px; font: 14px/20px var(--font-sans); color: var(--ink); }
+.btn { height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--well); font: 600 13px var(--font-sans); color: var(--ink); cursor: pointer; }
+.btn:hover { background: var(--line); }
+.btn.primary { background: var(--green); color: #f3f7f1; }
+.saved { font-size: 12px; color: var(--ink-soft); min-height: 18px; }
+.going { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; }
+.going ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.note-only { box-shadow: none; background: transparent; padding: 0; }
+.empty { max-width: none; background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); padding: 18px 20px; color: var(--ink-soft); }
+
+/* Result: the backlog as an ordered list, a story as one card. */
+.card { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+ol.backlog { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; counter-reset: s; }
+ol.backlog li { counter-increment: s; display: grid; grid-template-columns: 32px 1fr; gap: 10px; align-items: baseline; }
+ol.backlog li::before { content: counter(s); font: 600 12px/20px var(--font-mono); color: var(--ink-soft); background: var(--well); border-radius: 6px; text-align: center; }
+.req { font: 500 12px var(--font-mono); color: var(--ink-soft); background: var(--well); border-radius: 6px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
+.tag-ui { font: 600 12px var(--font-sans); color: var(--blue); background: var(--blue-tint); border-radius: 999px; padding: 0 8px; line-height: 20px; margin-left: 6px; white-space: nowrap; }
+.story-line { font-family: var(--font-serif); font-size: 18px; line-height: 1.5; }
+.block { display: flex; flex-direction: column; gap: 6px; }
+.block h3 { font-size: 13px; line-height: 18px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+ul.points, ul.criteria { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+ul.criteria { list-style: none; padding-left: 0; }
+ul.criteria li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; }
+ul.criteria li::before { content: ""; width: 14px; height: 14px; margin-top: 4px; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--ink-soft); }
+.gwt b { font-weight: 600; color: var(--green); }
+figure.diagram { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+figure.diagram figcaption { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+pre.mermaid { margin: 0; padding: 14px 16px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); overflow-x: auto; font: 13px/20px var(--font-mono); text-align: center; }
+.option pre.mermaid { box-shadow: none; padding: 8px; }
+.export { display: flex; flex-direction: column; gap: 10px; }
+.export-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.export-msg { font-size: 12px; color: var(--ink-soft); }
+.export pre { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--well); overflow-x: auto; font: 12.5px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+details.fold { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); }
+details.fold > summary { list-style: none; cursor: pointer; padding: 16px 20px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "+"; width: 20px; flex-shrink: 0; font-weight: 700; color: var(--ink-soft); }
+details.fold[open] > summary::before { content: "−"; }
+details.fold > summary h3 { font-size: 16px; }
+details.fold > summary span { font-size: 13px; color: var(--ink-soft); }
+.fold-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+
+.table-wrap { overflow-x: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 20px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid var(--line); }
+thead th { border-top: 0; background: var(--well); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well); border-radius: 6px; padding: 1px 5px; overflow-wrap: anywhere; }
+
+#offline { display: none; background: var(--blue-tint); color: #183f7e; border-radius: 16px; padding: 12px 16px; font-size: 14px; line-height: 20px; flex-direction: column; gap: 8px; }
+#offline.on { display: flex; }
+#offline details summary { cursor: pointer; font-weight: 600; }
+/* The floating "copy my answers" button of the local page: always in view, so handing the answers to Claude is one click. */
+#dock { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 32px); }
+#dock[hidden], #dock-panel[hidden] { display: none; }
+#dock-panel { width: min(420px, calc(100vw - 32px)); max-height: 40vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(28, 28, 23, .18); }
+#dock-text { margin: 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); color: var(--ink); }
+.dock-bar { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px; box-shadow: 0 8px 28px rgba(28, 28, 23, .22); }
+#dock-count { padding: 0 6px 0 10px; font: 600 13px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
+#dock-toggle { height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink); font: 600 13px var(--font-sans); cursor: pointer; }
+#dock-copy { height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--green); color: #f3f7f1; font: 700 14px var(--font-sans); cursor: pointer; }
+#dock-toggle:hover { background: var(--line); }
+#dock-copy:hover { filter: brightness(1.12); }
+@media (max-width: 520px) { .dock-bar { flex-wrap: wrap; justify-content: flex-end; } }
+#offline pre { margin: 8px 0 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); background: var(--surface); border-radius: 10px; padding: 8px 10px; color: var(--ink); }
+</style>
+
+<main class="page" data-lang="es" data-final="true">
+  <header style="display: flex; flex-direction: column; gap: 10px;">
+    <p class="eyebrow"><span>Flow Map · Historia claude#15</span><span class="final-badge" data-i18n="final">Final</span></p>
+    <h1>Ligar el mapa a una sesión elegida desde la app</h1>
+    <p class="lede">Elegir en la app a qué sesión de Claude Code va un mapa, en vez de ejecutar <code>flow-map link</code> dentro de ella. No hay nada que decidir esta vez: todo salió del ADR 0003 o es una suposición listada abajo.</p>
+    <p id="status" data-i18n="loading">Loading choices…</p>
+  </header>
+
+  <div id="offline" role="status">
+    <span data-i18n="offline">Here your answers are kept in this browser only. To give them to Claude, paste the text below into the chat, or publish the page.</span>
+    <details><summary data-i18n="showAnswers">Show my answers as text</summary><pre id="offline-text"></pre></details>
+  </div>
+
+  <section id="decide" aria-labelledby="decide-title">
+    <div class="section-head"><h2 id="decide-title" data-i18n="decideTitle">Decide now</h2><span data-i18n="decideHint">Pick one option per question. Add a note or comment on anything. Nothing is built on a suggestion until you pick.</span></div>
+    <p class="empty">Nada que decidir: lo que habría sido tuyo ya lo fija el ADR 0003.</p>
+  </section>
+
+  <section id="needs-definition" aria-labelledby="nd-title">
+    <div class="section-head"><h2 id="nd-title" data-i18n="ndTitle">Needs definition</h2><span data-i18n="ndHint">Gaps in what you told me. Answer what you know; the rest stays marked as an assumption.</span></div>
+    <p class="empty">Nada por definir; las suposiciones están en «Calls I made».</p>
+  </section>
+
+  <section id="result" aria-labelledby="result-title">
+    <div class="section-head"><h2 id="result-title" data-i18n="resultTitle">Result</h2><span data-i18n="resultHint">What you would take away today.</span></div>
+    <article class="card">
+      <p class="story-line">Como <b>diseñador</b>, quiero <b>ver en la app las sesiones de Claude Code abiertas, con las del proyecto del mapa primero, y elegir a cuál ligarlo</b>, para <b>no tener que ir a esa sesión a ejecutar <code>flow-map link</code></b>. <span class="req">Requires claude#1</span> <span class="tag-ui">UI → ui-creator</span></p>
+      <div class="block"><h3 data-i18n="criteria">Acceptance criteria</h3>
+        <ul class="criteria gwt">
+          <li><span><b>Given</b> tengo un mapa abierto y varias sesiones abiertas, <b>when</b> pido ligarlo desde la app, <b>then</b> veo solo las sesiones vivas con nombre, carpeta y si están ocupadas, y arriba las que contienen la carpeta del mapa, libres antes que ocupadas y la más reciente primero.</span></li>
+          <li><span><b>Given</b> elijo una sesión, <b>when</b> la app me muestra su nombre, carpeta y estado y confirmo, <b>then</b> el mapa queda ligado («Session linked») y la próxima petición llega a esa sesión y no a otra.</span></li>
+          <li><span><b>Given</b> elijo una sesión que la app no puede alcanzar, <b>when</b> intento ligarla, <b>then</b> la app me dice que no es alcanzable y me indica usar <code>flow-map link</code> dentro de ella, y el mapa conserva el enlace que tenía.</span></li>
+        </ul></div>
+      <div class="block"><h3 data-i18n="plan">Plan</h3><ul class="points">
+        <li>Primero un guion desechable que verifica lo que falta del ADR 0003: el envío a una sesión en bypass y la ruta del socket (<code>/tmp/cc-socks/</code> frente a <code>/tmp/cc-socks-&lt;uid&gt;</code>).</li>
+        <li>Listar con la vía soportada, descartar las muertas y ordenar como dice el ADR.</li>
+        <li>Obtener el socket del registro local; sin registro o socket, marcar la sesión como no alcanzable.</li>
+        <li>Guardar socket e identidad de la sesión, nunca un token; reemplaza al enlace anterior y los enlaces con token siguen funcionando.</li>
+        <li>Actualizar el texto del token en <code>AGENTS.md</code> y el glosario si hace falta.</li>
+      </ul></div>
+      <div class="block"><h3 data-i18n="outOfScope">Out of scope</h3><ul class="points">
+        <li>Ligar sin que la persona elija y confirme.</li>
+        <li>Cambiar ajustes de la sesión (<code>crossSessionInbound</code>, permisos): solo se explican (ADR 0002).</li>
+        <li>Saber si un mensaje llegó o quedó retenido en una sesión con bypass.</li>
+        <li>Sesiones de otras máquinas, de la nube o en segundo plano.</li>
+        <li>Volver a ligar sola cuando la sesión se cierra, y ver el progreso o la respuesta de Claude.</li>
+      </ul></div>
+      <div class="block"><h3 data-i18n="suggestions">Suggestions (your call)</h3><ul class="points">
+        <li>Reutilizar la comprobación de «sesión viva» del chip «Session linked / Session gone»: ya consulta el socket del enlace.</li>
+      </ul></div>
+    </article>
+    <div class="export">
+      <script type="text/plain" id="md-source" data-filename="15-ligar-desde-la-app.md"># 15: Ligar el mapa a una sesión elegida desde la app
+
+## Story
+Como diseñador, quiero ver en la app las sesiones de Claude Code abiertas, con las del proyecto del mapa primero, y elegir a cuál ligarlo, para no tener que ir a esa sesión a ejecutar `flow-map link`.
+
+Requires: claude#1
+UI: pending → /ui-creator
+
+## Acceptance criteria
+- [ ] Given tengo un mapa abierto y varias sesiones de Claude Code abiertas, when pido ligarlo desde la app, then veo solo las sesiones vivas con su nombre, su carpeta y si están ocupadas, y arriba las que contienen la carpeta del mapa, libres antes que ocupadas y la más reciente primero.
+- [ ] Given elijo una sesión de la lista, when la app me muestra su nombre, su carpeta y su estado y confirmo, then el mapa queda ligado a ella (la app muestra «Session linked») y la próxima petición llega a esa sesión y no a otra.
+- [ ] Given elijo una sesión que la app no puede alcanzar, when intento ligarla, then la app me dice que no es alcanzable desde aquí y me indica ligarla desde dentro de esa sesión con `flow-map link`, y el mapa conserva el enlace que tenía.
+
+## Plan
+- Primero un guion desechable que confirma lo que falta del ADR 0003: qué pasa al enviar a una sesión en modo bypass de permisos y por qué el socket está en `/tmp/cc-socks/` y no en `/tmp/cc-socks-<uid>`. Lo aprendido se anota en `session-socket.md`.
+- La app lista las sesiones con la vía soportada de Claude Code, descarta las muertas y las ordena como dice el ADR 0003 (carpeta del mapa dentro de su carpeta, libres antes que ocupadas, más recientes primero).
+- Para cada sesión elegida, la app obtiene su socket del registro local de sesiones; si no hay registro o socket, la marca como no alcanzable con la salida de `flow-map link`.
+- El enlace guarda el socket y la identidad de la sesión, nunca un token, y reemplaza al anterior; los enlaces hechos con token desde dentro de una sesión siguen funcionando.
+- Se actualizan el texto «the linked session's token is a credential» de `AGENTS.md` y el glosario si hace falta, para que digan lo que el ADR 0003 decide.
+
+## Out of scope
+- Ligar sin que la persona elija y confirme (autoenlace por carpeta).
+- Cambiar los ajustes de la sesión elegida (`crossSessionInbound`, permisos): la app solo los explica (ADR 0002).
+- Saber si un mensaje llegó o quedó retenido en una sesión con bypass: la app dice «enviado», como hoy.
+- Sesiones de otras máquinas, de la nube o en segundo plano.
+- Volver a ligar sola cuando la sesión se cierra o se reinicia.
+- Ver el progreso o la respuesta de Claude en la app.
+
+## Suggestions (your call)
+- Reutilizar la comprobación de «sesión viva» que ya existe para el chip «Session linked / Session gone». Señal concreta: ya consulta el socket del enlace.
+
+## Decisions
+- r1-adr: lista con `claude agents --json`, socket del registro, confirmación antes de ligar, sin token ni línea auth (by a source: ai_docs/adr/0003-the-app-picks-the-linked-session.md).
+- r1-reemplaza: ligar desde la app reemplaza el enlace anterior del mapa (by a source: un enlace nuevo reemplaza al anterior, ai_docs/adr/0002 y src/session-link.ts).
+- r1-historia-nueva: es una historia nueva (claude#15), no una reescritura de claude#1 (assumption: claude#1 ya está construida, el código tiene `link` y el estado del chip).
+- r1-interactivas: solo se listan sesiones interactivas; las de segundo plano o sin socket no aparecen como opción (assumption: la mensajería entre sesiones solo existe en interactivas y mostrar las demás es ruido).
+- r1-spike-dentro: el guion de verificación vive dentro de esta historia (assumption: igual que claude#2, una historia no es una investigación técnica; si el guion contradice el ADR, se para y se revisa el ADR).
+- r1-enviado: la app sigue diciendo «enviado» sin prometer entrega (assumption: desde fuera no se distingue entregado de retenido, ai_docs/session-socket.md).
+- r1-confirma-siempre: la confirmación se pide siempre, aunque la carpeta coincida (assumption: enviar a la sesión equivocada pone un prompt en otro proyecto, y la confirmación es un clic).
+</script>
+      <div class="export-bar">
+        <button type="button" class="btn primary" id="save-md" data-i18n="saveFile">Save as file</button>
+        <span class="export-msg" id="save-msg" aria-live="polite"></span>
+      </div>
+      <details class="fold"><summary><h3 data-i18n="showMd">Show the markdown</h3></summary><div class="fold-body"><pre id="md-view"></pre></div></details>
+    </div>
+  </section>
+
+  <section id="decided" aria-labelledby="decided-title">
+    <div class="section-head"><h2 id="decided-title" data-i18n="decidedTitle">Decided</h2><span data-i18n="decidedHint">By you, by the sources, and by me. Comment on any line to change it.</span></div>
+    <h3 data-i18n="youChose">You chose</h3>
+    <p class="empty">Nada: no hubo decisiones tuyas en esta historia.</p>
+    <h3 data-i18n="source">Decided in a source</h3>
+    <ul class="points">
+      <li><code>ai_docs/adr/0003-the-app-picks-the-linked-session.md</code>: lista con <code>claude agents --json</code>, orden, socket del registro, confirmación antes de ligar, sin token ni línea <code>auth</code>.</li>
+      <li><code>src/session-link.ts</code> y ADR 0002: un enlace nuevo reemplaza al anterior del mismo mapa.</li>
+    </ul>
+    <h3 data-i18n="myCalls">Calls I made</h3>
+    <div class="table-wrap"><table class="my-calls">
+      <thead><tr><th data-i18n="thCall">Call</th><th data-i18n="thDid">What I did</th><th data-i18n="thWhy">Why</th></tr></thead>
+      <tbody>
+        <tr><td><code>r1-historia-nueva</code> · dónde va</td><td>Historia nueva claude#15; descarté reescribir claude#1</td><td>claude#1 ya está construida: el código tiene <code>link</code> y el chip de estado.</td></tr>
+        <tr><td><code>r1-interactivas</code> · qué sesiones</td><td>Solo interactivas con socket; descarté mostrarlas todas</td><td>La mensajería entre sesiones solo existe en interactivas; el resto es ruido.</td></tr>
+        <tr><td><code>r1-spike-dentro</code> · verificación previa</td><td>El guion va dentro de la historia; descarté una historia de investigación</td><td>Mismo criterio que claude#2; si contradice el ADR, se para y se revisa.</td></tr>
+        <tr><td><code>r1-enviado</code> · qué promete la app</td><td>Sigue diciendo «enviado»; descarté distinguir entregado de retenido</td><td>Desde fuera no se distinguen (<code>session-socket.md</code>).</td></tr>
+        <tr><td><code>r1-confirma-siempre</code> · confirmación</td><td>Siempre; descarté saltarla si la carpeta coincide</td><td>Enviar a la sesión equivocada mete un prompt en otro proyecto, y confirmar es un clic.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="evidence" aria-labelledby="evidence-title">
+    <div class="section-head"><h2 id="evidence-title" data-i18n="evidenceTitle">Evidence</h2><span data-i18n="evidenceHint">Open only what you need.</span></div>
+    <details class="fold">
+      <summary><h3>Lo que mostró el código</h3><span>Dónde encaja</span></summary>
+      <div class="fold-body"><p>El enlace vive en <code>src/session-link.ts</code> (archivo por mapa en el directorio de datos), el envío y la comprobación de sesión viva en <code>src/session-send.ts</code>, y el chip «Session linked / Session gone / Runs on its own» en <code>src/viewer/viewer.html</code>. <code>flow-map link</code> (<code>src/cli.ts</code>) escribe hoy socket y token del entorno.</p></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Antes de construir</h3><span>Dos puntos sin verificar</span></summary>
+      <div class="fold-body"><p>Envío a una sesión en modo bypass (la documentación dice que se retiene hasta aprobación; no probado) y por qué el socket está en <code>/tmp/cc-socks/</code> aquí cuando la documentación dice <code>/tmp/cc-socks-&lt;uid&gt;</code>.</p></div>
+    </details>
+  </section>
+</main>
+
+<aside id="dock" hidden aria-live="polite">
+  <div id="dock-panel" hidden><pre id="dock-text"></pre></div>
+  <div class="dock-bar">
+    <span id="dock-count"></span>
+    <button type="button" id="dock-toggle" aria-expanded="false" data-i18n="dockAnswers">Answers</button>
+    <button type="button" id="dock-copy" data-i18n="dockCopy">Copy my answers for Claude</button>
+  </div>
+</aside>
+
+<script>
+// Choices and notes are saved to the artifact's db ("choices/<decision id>") so Claude can read them back for the
+// final round; comments open the platform's own composer. Opened outside claude.ai, the page still works: the
+// choices are kept in this browser (they survive a reload) and shown as text to paste into the chat.
+const I18N = {
+  en: {
+    final: 'Final', loading: 'Loading choices…', offline: 'Here your answers are kept in this browser only. To give them to Claude, paste the text below into the chat, or publish the page.',
+    showAnswers: 'Show my answers as text', decideTitle: 'Decide now', decideHint: 'Pick one option per question. Add a note or comment on anything. Nothing is built on a suggestion until you pick.',
+    suggested: 'Suggested', notePh: 'Note (optional)', goingPh: 'Anything here you want different?', comment: 'Comment', goingTitle: 'Going with this unless you say otherwise',
+    ndTitle: 'Needs definition', ndHint: 'Gaps in what you told me. Answer what you know; the rest stays marked as an assumption.', unsure: 'Not sure, keep the assumption',
+    resultTitle: 'Result', resultHint: 'What you would take away today.', criteria: 'Acceptance criteria', plan: 'Plan', outOfScope: 'Out of scope', suggestions: 'Suggestions (your call)',
+    saveFile: 'Save as file', showMd: 'Show the markdown', decidedTitle: 'Decided', decidedHint: 'By you, by the sources, and by me. Comment on any line to change it.',
+    youChose: 'You chose', thDecision: 'Decision', thPick: 'Your pick', thChanges: 'What it changes', source: 'Decided in a source', myCalls: 'Calls I made',
+    thCall: 'Call', thDid: 'What I did', thWhy: 'Why', evidenceTitle: 'Evidence', evidenceHint: 'Open only what you need.',
+    answered: (d, n) => `${d} of ${n} answered`, saved: ' · saved for Claude to read', savedOk: 'Saved', viewOnly: 'You can view this page but not answer it.', notSaved: 'Not saved. Try again.',
+    dockCopy: 'Copy my answers for Claude', dockAnswers: 'Answers', dockCopied: 'Copied — paste it in the chat', dockManual: 'Select the text above and copy it',
+    copyHeader: (t) => `My answers to "${t}":`,
+    savedLocal: 'Saved in this browser', commentsPublished: 'Comments open on the published page', saveDone: 'Saved', saveDeclined: 'Not saved', saveUnavailable: 'Saving files is not available here. Copy the markdown below.',
+  },
+  es: {
+    final: 'Final', loading: 'Cargando respuestas…', offline: 'Aquí tus respuestas se guardan solo en este navegador. Para dárselas a Claude, pega el texto de abajo en el chat o publica la página.',
+    showAnswers: 'Ver mis respuestas como texto', decideTitle: 'Decide ahora', decideHint: 'Elige una opción por pregunta. Puedes añadir una nota o comentar cualquier cosa. Nada se construye sobre una sugerencia hasta que elijas.',
+    suggested: 'Sugerida', notePh: 'Nota (opcional)', goingPh: '¿Algo de aquí que quieras distinto?', comment: 'Comentar', goingTitle: 'Sigo con esto salvo que digas otra cosa',
+    ndTitle: 'Falta definir', ndHint: 'Vacíos en lo que me contaste. Responde lo que sepas; el resto queda marcado como supuesto.', unsure: 'No sé, mantén el supuesto',
+    resultTitle: 'Resultado', resultHint: 'Lo que te llevarías hoy.', criteria: 'Criterios de aceptación', plan: 'Plan', outOfScope: 'Fuera de alcance', suggestions: 'Sugerencias (tú decides)',
+    saveFile: 'Guardar como archivo', showMd: 'Ver el markdown', decidedTitle: 'Decidido', decidedHint: 'Por ti, por las fuentes y por mí. Comenta cualquier línea para cambiarla.',
+    youChose: 'Elegiste', thDecision: 'Decisión', thPick: 'Tu elección', thChanges: 'Qué cambia', source: 'Decidido en una fuente', myCalls: 'Decisiones que tomé yo',
+    thCall: 'Decisión', thDid: 'Qué hice', thWhy: 'Por qué', evidenceTitle: 'Evidencia', evidenceHint: 'Abre solo lo que necesites.',
+    answered: (d, n) => `${d} de ${n} respondidas`, saved: ' · guardado para que Claude lo lea', savedOk: 'Guardado', viewOnly: 'Puedes ver esta página pero no responderla.', notSaved: 'No se guardó. Inténtalo de nuevo.',
+    dockCopy: 'Copiar mis respuestas para Claude', dockAnswers: 'Respuestas', dockCopied: 'Copiado — pégalo en el chat', dockManual: 'Selecciona el texto de arriba y cópialo',
+    copyHeader: (t) => `Mis respuestas a "${t}":`,
+    savedLocal: 'Guardado en este navegador', commentsPublished: 'Los comentarios se abren en la página publicada', saveDone: 'Guardado', saveDeclined: 'No se guardó', saveUnavailable: 'Aquí no se pueden guardar archivos. Copia el markdown de abajo.',
+  },
+};
+const main = document.querySelector('main');
+const T = I18N[main.dataset.lang] || I18N.en;
+// The static text is English, so a missing language still reads; labels with a key are replaced.
+for (const el of document.querySelectorAll('[data-i18n]')) if (T[el.dataset.i18n]) el.textContent = T[el.dataset.i18n];
+for (const el of document.querySelectorAll('[data-i18n-ph]')) if (T[el.dataset.i18nPh]) el.placeholder = T[el.dataset.i18nPh];
+document.documentElement.lang = main.dataset.lang;
+
+const decisions = [...document.querySelectorAll('.decision[data-id]')];
+const state = {};
+let db = null, comments = null, owner = false;
+
+// Without the db the answers live in this browser only; storage can be blocked, so it is never required.
+const LOCAL_KEY = 'choices:' + location.pathname;
+function localLoad() { try { Object.assign(state, JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}')); } catch (e) {} }
+function localSave() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch (e) {} }
+
+function optionLabel(article, value) {
+  const el = article.querySelector(`.option[data-option="${value}"] .option-title`);
+  return el ? el.firstChild.textContent.trim() : value;
+}
+
+// A decision or question is answered by a pick; a comment box (note-only) by a note. Only the first kind is counted.
+function isAnswered(article) {
+  const s = state[article.dataset.id] || {};
+  return article.querySelector('.option') ? !!s.option : !!(s.note && s.note.trim());
+}
+
+function answersText() {
+  return decisions.map((a) => {
+    const s = state[a.dataset.id] || {};
+    const pick = s.option ? optionLabel(a, s.option) : '';
+    return `${a.dataset.id}: ${pick || '—'}${s.note ? ' · ' + s.note.trim() : ''}`;
+  }).join('\n');
+}
+
+function render() {
+  const counted = decisions.filter((a) => !a.classList.contains('note-only'));
+  const done = counted.filter(isAnswered).length;
+  for (const article of decisions) {
+    const s = state[article.dataset.id] || {};
+    article.toggleAttribute('data-chosen', isAnswered(article));
+    for (const input of article.querySelectorAll('input[type=radio]')) input.checked = input.value === s.option;
+    const note = article.querySelector('.note');
+    if (note && document.activeElement !== note) note.value = s.note || '';
+  }
+  document.getElementById('status').textContent = counted.length ? T.answered(done, counted.length) + (db ? T.saved : '') : '';
+  const text = answersText();
+  document.getElementById('offline-text').textContent = text;
+  document.getElementById('dock-text').textContent = text;
+  document.getElementById('dock-count').textContent = counted.length ? T.answered(done, counted.length) : '';
+}
+
+async function save(article) {
+  const id = article.dataset.id;
+  const s = state[id] || {};
+  const saved = article.querySelector('.saved');
+  if (!db) { localSave(); if (saved) saved.textContent = T.savedLocal; return; }
+  try {
+    await db.doc('choices/' + id).set({ option: s.option || null, note: s.note || '', owner, at: new Date().toISOString() });
+    if (saved) saved.textContent = T.savedOk;
+  } catch (e) {
+    if (saved) saved.textContent = e && e.code === 'permission_denied' ? T.viewOnly : T.notSaved;
+  }
+}
+
+function update(article, patch) {
+  const id = article.dataset.id;
+  state[id] = { ...state[id], ...patch };
+  render();
+  save(article);
+}
+
+for (const article of decisions) {
+  article.addEventListener('change', (e) => { if (e.target.type === 'radio') update(article, { option: e.target.value }); });
+  const note = article.querySelector('.note');
+  if (note) note.addEventListener('change', () => update(article, { note: note.value }));
+  const btn = article.querySelector('.comment');
+  if (btn) btn.addEventListener('click', async () => {
+    if (!comments) { btn.textContent = T.commentsPublished; btn.disabled = true; return; }
+    try { await comments.openComposer({ element: article }); } catch { btn.hidden = true; }
+  });
+}
+
+// The "answers are only saved on the published page" notice only matters when the page asks something.
+const asksSomething = decisions.some((a) => !a.classList.contains('note-only') && a.querySelector('.option'));
+function showOffline() {
+  if (!asksSomething) return;
+  document.getElementById('offline').classList.add('on');
+  document.getElementById('dock').hidden = false;
+}
+
+async function connect() {
+  const use = window.claude && window.claude.use;
+  if (use) {
+    [db, comments] = await Promise.all([use('db'), use('comments')]);
+    const user = await use('user');
+    owner = user ? await user.isOwner() : false;
+  }
+  if (!db) { localLoad(); showOffline(); render(); return; }
+  db.collection('choices').onSnapshot((snap) => {
+    for (const d of snap.docs) if (d.exists) state[d.id] = { ...d.data() };
+    render();
+  }, () => { localLoad(); showOffline(); db = null; render(); });
+}
+render();
+connect();
+
+// The floating button of the local page: the answers as text, ready to paste into the chat.
+const dockPanel = document.getElementById('dock-panel');
+const dockCopy = document.getElementById('dock-copy');
+document.getElementById('dock-toggle').addEventListener('click', (e) => {
+  dockPanel.hidden = !dockPanel.hidden;
+  e.currentTarget.setAttribute('aria-expanded', String(!dockPanel.hidden));
+});
+dockCopy.addEventListener('click', async () => {
+  const text = T.copyHeader(document.querySelector('h1').textContent.trim()) + '\n' + answersText();
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      ok = document.execCommand('copy'); ta.remove();
+    } catch (e) {}
+  }
+  if (!ok) dockPanel.hidden = false;
+  dockCopy.textContent = ok ? T.dockCopied : T.dockManual;
+  setTimeout(() => { dockCopy.textContent = T.dockCopy; }, 2500);
+});
+
+// The markdown of the result: shown for copying, and offered as a file through the downloads capability (the
+// viewer confirms the save; a plain download link would be inert in the frame).
+const src = document.getElementById('md-source');
+const md = src.textContent.trim();
+document.getElementById('md-view').textContent = md;
+document.getElementById('save-md').addEventListener('click', async () => {
+  const msg = document.getElementById('save-msg');
+  try {
+    const downloads = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (!downloads) { msg.textContent = T.saveUnavailable; return; }
+    await downloads.save({ filename: src.dataset.filename || 'story.md', data: md });
+    msg.textContent = T.saveDone;
+  } catch (e) {
+    msg.textContent = e && e.code === 'declined' ? T.saveDeclined : T.saveUnavailable;
+  }
+});
+</script>

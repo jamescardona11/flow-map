@@ -1,0 +1,487 @@
+<title>Flow Map — dock compacto</title>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Serif:wght@400&display=swap">
+<!--
+  Artifact template (ui-creator). Copy it to <project>/artifact/index.html and fill it per round.
+  Two shapes, and scripts/check-artifact.py accepts no other:
+  - A page that asks (something is the user's call): Decide now → Needs definition → Current result → Decided →
+    Evidence (folded).
+  - A page that shows the design (nothing to ask: the UI was requested, a polish, the final version, --yolo):
+    delete the Decide now and Needs definition sections, so the page opens on the screen.
+  Once a board is built, Current result holds it live (.stage): the person clicks through it in the page.
+  A round asks little: at most 3 decisions and 3 quick questions; the rest goes in "Going with this unless you say
+  otherwise". Every option shows its own picture; questions are choices, never a text box to fill.
+  Replace every element marked data-example and delete the ones you do not need; scripts/check-artifact.py fails
+  while any data-example is left. Decision ids are "r<round>-<slug>" and never reused, because choices saved by the
+  page are keyed by them and survive republishing.
+  Publish with capabilities {db: {}, user: {}, comments: {composer_only: true}}. Choices land in the db collection
+  "choices" (doc per decision id: {option, note, owner, at}); comments go to the artifact's own comment threads.
+  Language: this template is English. Translate every visible string to the conversation's language (keep English
+  only with --en): the markup, and the script's strings, which are all in the TEXT object at the top of the script.
+  Light theme only (the user's rule for HTML deliverables).
+-->
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f1;
+  --surface: #ffffff;
+  --well: #efefe8;
+  --ink: #1c1c17;
+  --ink-soft: #5d5d52;
+  --line: #e2e2d8;
+  --green: #1f5e3b;
+  --green-tint: #e4efe6;
+  --blue: #1d4e9e;
+  --blue-tint: #e6eefb;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-sans); }
+a { color: var(--green); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+.page { max-width: 1180px; margin: 0 auto; padding-block: 36px 80px; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 36px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font-family: var(--font-serif); font-weight: 400; font-size: clamp(30px, 5vw, 44px); line-height: 1.15; letter-spacing: -0.01em; }
+h2 { font-size: 20px; line-height: 28px; font-weight: 600; }
+h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+.eyebrow { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.soft { color: var(--ink-soft); }
+.lede { font-size: 17px; line-height: 1.6; color: var(--ink-soft); }
+section { display: flex; flex-direction: column; gap: 14px; }
+.section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.section-head span { font-size: 13px; color: var(--ink-soft); }
+#status { font-size: 13px; color: var(--ink-soft); }
+
+.decision { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.decision[data-chosen] { box-shadow: 0 0 0 2px var(--green); }
+.decision-head { display: flex; gap: 12px; align-items: flex-start; }
+.decision-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qid { font: 500 12px/18px var(--font-mono); color: var(--ink-soft); background: var(--well); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.options.text { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.option { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 18px; background: var(--well); cursor: pointer; min-width: 0; }
+.option:has(input:checked) { background: var(--green-tint); box-shadow: 0 0 0 2px var(--green); }
+.option input { position: absolute; opacity: 0; pointer-events: none; }
+.option:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.option img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.option-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; line-height: 20px; }
+.option-title::before { content: ""; width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink-soft); background: var(--surface); }
+.option:has(input:checked) .option-title::before { box-shadow: inset 0 0 0 5px var(--green); }
+.option-text { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+.suggested { font-size: 12px; font-weight: 600; color: var(--blue); background: var(--blue-tint); border-radius: 999px; padding: 0 8px; line-height: 20px; margin-left: auto; white-space: nowrap; }
+.zoom { align-self: flex-start; border: 0; background: none; padding: 0; font: 600 12px var(--font-sans); color: var(--green); cursor: zoom-in; min-height: 24px; }
+.why { font-size: 14px; color: var(--ink-soft); }
+.decision-foot { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.note { flex: 1 1 320px; min-height: 40px; resize: vertical; border: 0; border-radius: 14px; background: var(--well); padding: 9px 12px; font: 14px/20px var(--font-sans); color: var(--ink); }
+.btn { height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--well); font: 600 13px var(--font-sans); color: var(--ink); cursor: pointer; }
+.btn:hover { background: var(--line); }
+.saved { font-size: 12px; color: var(--ink-soft); min-height: 18px; }
+.try { align-self: flex-start; display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border-radius: 999px; background: var(--green); color: #f3f7f1; font: 600 13px var(--font-sans); text-decoration: none; }
+.going { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; }
+.going ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.note-only { box-shadow: none; background: transparent; padding: 0; }
+
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+figure > button { padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 16px; display: block; width: 100%; }
+figure img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+figcaption { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+figcaption b { color: var(--ink); }
+.steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px 16px; }
+.steps figure.wide { grid-column: 1 / -1; }
+.step-n { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 11px; background: var(--ink); color: var(--surface); font-size: 12px; font-weight: 700; }
+.flow { margin: 0; padding: 14px 18px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre; }
+.change .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.change .pair figcaption b { text-transform: none; }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.empty { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); padding: 18px 20px; color: var(--ink-soft); }
+
+details.fold { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); }
+details.fold > summary { list-style: none; cursor: pointer; padding: 16px 20px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "+"; width: 20px; flex-shrink: 0; font-weight: 700; color: var(--ink-soft); }
+details.fold[open] > summary::before { content: "−"; }
+details.fold > summary h3 { font-size: 16px; }
+details.fold > summary span { font-size: 13px; color: var(--ink-soft); }
+.fold-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+/* The built screen, live: the board in an iframe at its real width, scaled down to fit the column. */
+.stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.stage-bar { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--well); font: 600 13px var(--font-sans); color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.stage-full { margin-left: auto; }
+.stage-view { overflow: hidden; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.stage-view iframe { display: block; border: 0; margin: 0 auto; transform-origin: 0 0; }
+#proto { width: 96vw; height: 94vh; max-height: none; }
+#proto iframe { display: block; width: 100%; height: calc(94vh - 58px); border: 0; }
+ul.points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+
+.table-wrap { overflow-x: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 20px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid var(--line); }
+thead th { border-top: 0; background: var(--well); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well); border-radius: 6px; padding: 1px 5px; overflow-wrap: anywhere; }
+
+#offline { display: none; background: var(--blue-tint); color: #183f7e; border-radius: 16px; padding: 12px 16px; font-size: 14px; line-height: 20px; flex-direction: column; gap: 8px; }
+#offline.on { display: flex; }
+#offline details summary { cursor: pointer; font-weight: 600; }
+/* The floating "copy my answers" button of the local page: always in view, so handing the answers to Claude is one click. */
+#dock { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 32px); }
+#dock[hidden], #dock-panel[hidden] { display: none; }
+#dock.inline { position: static; align-items: flex-start; }
+#dock-panel { width: min(420px, calc(100vw - 32px)); max-height: 40vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(28, 28, 23, .18); }
+#dock-text { margin: 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); color: var(--ink); }
+.dock-bar { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px; box-shadow: 0 8px 28px rgba(28, 28, 23, .22); }
+#dock-count { padding: 0 6px 0 10px; font: 600 13px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
+#dock-toggle { height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink); font: 600 13px var(--font-sans); cursor: pointer; }
+#dock-copy { height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--green); color: #f3f7f1; font: 700 14px var(--font-sans); cursor: pointer; }
+#dock-toggle:hover { background: var(--line); }
+#dock-copy:hover { filter: brightness(1.12); }
+@media (max-width: 520px) { .dock-bar { flex-wrap: wrap; justify-content: flex-end; } }
+#offline pre { margin: 8px 0 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); background: var(--surface); border-radius: 10px; padding: 8px 10px; color: var(--ink); }
+
+dialog { border: 0; padding: 0; width: min(1440px, 96vw); max-height: 94vh; border-radius: 16px; background: var(--surface); box-shadow: 0 24px 64px rgba(0,0,0,.35); }
+dialog::backdrop { background: rgba(20, 20, 16, .72); }
+dialog img { display: block; width: 100%; height: auto; }
+dialog .bar { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 14px; }
+dialog .bar span { flex: 1; min-width: 0; }
+</style>
+
+<main class="page" data-round="1" data-final="true">
+  <header style="display: flex; flex-direction: column; gap: 10px;">
+    <p class="eyebrow">Flow Map · Dock inferior · Sin kit · Versión final</p>
+    <h1>De una tarjeta siempre abierta a una barra compacta</h1>
+    <p class="lede">El dock deja de ocupar un 20 % del lienzo: en reposo es una sola barra, «Ask Claude» es la acción principal y la sesión de Claude Code se ve y se elige desde la misma barra. Todos los datos son inventados.</p>
+    <p id="status">Loading choices…</p>
+  </header>
+
+  <div id="offline" role="status">
+    <span>Here your answers are kept in this browser only. To give them to Claude, paste the text below into the chat, or publish the page.</span>
+    <details><summary>Show my answers as text</summary><pre id="offline-text"></pre></details>
+  </div>
+
+  <section id="result" aria-labelledby="result-title">
+    <div class="section-head"><h2 id="result-title">Current result</h2><span>La barra en vivo: cada control funciona.</span></div>
+    <div class="stage" data-board="proto/DockBar.html" data-height="900">
+      <div class="stage-bar">
+        <div class="chips" role="group" aria-label="State">
+          <button type="button" class="chip" data-hash="" aria-pressed="true">Reposo</button>
+          <button type="button" class="chip" data-hash="#ask" aria-pressed="false">Pedir a Claude</button>
+          <button type="button" class="chip" data-hash="#new" aria-pressed="false">Pantalla nueva</button>
+          <button type="button" class="chip" data-hash="#capture" aria-pressed="false">Capturar</button>
+          <button type="button" class="chip" data-hash="#sessions" aria-pressed="false">Elegir sesión</button>
+          <button type="button" class="chip" data-hash="#confirm" aria-pressed="false">Confirmar</button>
+          <button type="button" class="chip" data-hash="#off" aria-pressed="false">No alcanzable</button>
+          <button type="button" class="chip" data-hash="#linked" aria-pressed="false">Ligada</button>
+          <button type="button" class="chip" data-hash="#gone" aria-pressed="false">Sesión perdida</button>
+          <button type="button" class="chip" data-hash="#empty" aria-pressed="false">Mapa vacío</button>
+          <button type="button" class="chip" data-hash="#noscreen" aria-pressed="false">Sin pantalla elegida</button>
+        </div>
+        <div class="chips" role="group" aria-label="Width">
+          <button type="button" class="chip" data-width="1440" aria-pressed="true">Desktop</button>
+          <button type="button" class="chip" data-width="390" aria-pressed="false">Mobile</button>
+        </div>
+        <button type="button" class="btn stage-full">Full screen</button>
+      </div>
+      <div class="stage-view"><iframe src="proto/DockBar.html" title="El dock, en vivo"></iframe></div>
+      <p class="soft">Prueba la barra: «Ask Claude» abre el panel, la píldora de sesión abre el selector y Esc cierra. Los textos de la pantalla están en inglés, el idioma del producto.</p>
+    </div>
+    <article class="decision note-only" data-id="r1-feedback">
+      <div class="decision-foot">
+        <textarea class="note" rows="1" maxlength="2000" placeholder="What should change in this screen?" aria-label="What should change in this screen"></textarea>
+        <button type="button" class="btn comment">Comment</button>
+      </div>
+      <p class="saved" aria-live="polite"></p>
+    </article>
+    <h3>Qué cambia respecto a hoy</h3>
+    <ul class="points">
+      <li>En reposo solo se ve una barra de 48 px: marcar área, pantalla nueva, capturar, la sesión y «Ask Claude».</li>
+      <li>Los tres modos (cambiar el mapa, pantalla nueva, capturar) viven en un único panel que se abre sobre la barra y se cierra con Esc.</li>
+      <li>La píldora de sesión sustituye al chip y al botón «?»: abre un selector con las sesiones vivas, las del proyecto primero, y pide confirmación antes de ligar.</li>
+      <li>Una sesión que la app no alcanza se ve como tal y da el comando <code>flow-map link</code>; el mapa conserva su enlace.</li>
+    </ul>
+    <h3>Lo que no se dibujó</h3>
+    <ul class="points">
+      <li>Herramientas de dibujo, mano o cursor: el lienzo de Flow Map no las tiene, y un control sin efecto sería inventar un estado.</li>
+      <li>La barra superior, el cajón de la pantalla y la tarjeta de ejecución siguen como están; mientras Claude trabaja la barra se oculta, como hoy.</li>
+    </ul>
+  </section>
+
+  <section id="decided" aria-labelledby="decided-title">
+    <div class="section-head"><h2 id="decided-title">Decided</h2><span>By you, by the sources, and by me. Comment on any line to change it.</span></div>
+    <h3>You chose</h3>
+    <p class="empty">Nada: no hubo decisiones tuyas; la dirección salió de tu referencia.</p>
+    <h3>Decided in a source</h3>
+    <ul class="points">
+      <li>Tu referencia (la píldora con «Ask Claude» destacado): forma, peso de la acción principal y botones de icono con estado seleccionado discreto.</li>
+      <li>ADR 0003 e historia claude#15: contenido y orden del selector (vivas, las del proyecto primero, libres antes que ocupadas), confirmación, estado no alcanzable.</li>
+      <li><code>ai_docs/ui-redesign/implementation-brief.md</code>: se mantienen todos los ids y rutas del dock; los tokens son los del visor.</li>
+    </ul>
+    <h3>Calls I made</h3>
+    <div class="table-wrap"><table class="my-calls">
+      <thead><tr><th>Call</th><th>What I did</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Kit</td><td>Sin kit, HTML con los tokens del visor; descarté Cerebro</td><td>Flow Map tiene su propio sistema oscuro y la versión anterior ya lo usa.</td></tr>
+        <tr><td>Contenido de la barra</td><td>Solo acciones reales; descarté cursor, mano, texto, marco y lápiz de la referencia</td><td>El lienzo no tiene esos modos.</td></tr>
+        <tr><td>Los tres modos</td><td>Un panel con pestañas sobre la barra; descarté tres popovers</td><td>Un solo lugar para pedir cosas a Claude, como en la versión anterior.</td></tr>
+        <tr><td>Dónde se elige la sesión</td><td>En la píldora de sesión; descarté ponerlo en el cajón o en un diálogo</td><td>Está donde ya se ve el estado, y reemplaza el «?».</td></tr>
+        <tr><td>Confirmación</td><td>Dentro del mismo selector, con aviso si la sesión está ocupada; descarté un diálogo aparte</td><td>Enviar a la sesión equivocada pone un prompt en otro proyecto.</td></tr>
+        <tr><td>Marcar área sin pantalla elegida</td><td>Botón visible pero desactivado, con su razón en el nombre accesible</td><td>Necesita una pantalla seleccionada, como la tecla A.</td></tr>
+        <tr><td>Móvil</td><td>Solo iconos y el botón principal; descarté ocultar la barra</td><td>Sigue siendo la entrada a Claude.</td></tr>
+        <tr><td>Estado de entrega</td><td>No se dibuja; el texto dice «enviado», sin prometer entrega</td><td>Desde fuera no se distingue entregado de retenido.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="evidence" aria-labelledby="evidence-title">
+    <div class="section-head"><h2 id="evidence-title">Evidence</h2><span>Open only what you need.</span></div>
+    <details class="fold">
+      <summary><h3>Qué mostró la captura actual</h3><span>Regiones y problemas</span></summary>
+      <div class="fold-body"><p>Una tarjeta de unos 650 × 200 px siempre abierta (1), con tres pestañas de igual peso (2), el chip «Runs on its own» y un «?» que remite a ejecutar un comando en otra terminal (3), un formulario por pestaña (4) y un texto de ayuda suelto abajo a la derecha (5). Detalle en <code>.scratch/dock-bar/brief.md</code>.</p></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Accesibilidad</h3><span>Contraste y objetivos</span></summary>
+      <div class="fold-body"><p>Los 11 estados pasan la comprobación automática: contraste mínimo 5,33:1 y ningún objetivo por debajo de 24 px (botones de icono de 36 px). Los botones de icono tienen nombre accesible, el foco es visible y Esc cierra el panel y el selector. No se midió el uso con teclado completo ni con lector de pantalla.</p></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Contrato de datos</h3><span>Qué es real y qué es inventado</span></summary>
+      <div class="fold-body"><p>Reales: el estado de la sesión de <code>/__flowmap-app/session</code> y los ids del dock. Nuevos, de la historia claude#15 (aún sin construir): la lista de sesiones con nombre, carpeta, ocupada o libre, y si se puede alcanzar, y la acción de ligar la elegida. Inventados en el tablero: el mapa «Orbit Pay», las sesiones, las carpetas y los tiempos.</p></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Siguiente paso</h3><span>De tablero a código</span></summary>
+      <div class="fold-body"><p>Si lo apruebas, el tablero y las capturas pasan a un brief de implementación para <code>src/viewer/viewer.html</code>. La parte del servidor es la historia claude#15, que sigue pendiente de aprobar su lista de tests.</p></div>
+    </details>
+  </section>
+
+</main>
+
+<dialog id="proto" aria-label="Clickable prototype">
+  <div class="bar"><span id="proto-title"></span><button type="button" class="btn" id="proto-close">Close</button></div>
+  <iframe id="proto-frame" title="Clickable prototype"></iframe>
+</dialog>
+
+<dialog id="viewer" aria-label="Full-size image">
+  <div class="bar"><span id="viewer-title"></span><button type="button" class="btn" id="viewer-close">Close</button></div>
+  <img id="viewer-img" alt="">
+</dialog>
+
+<aside id="dock" hidden aria-live="polite">
+  <div id="dock-panel" hidden><pre id="dock-text"></pre></div>
+  <div class="dock-bar">
+    <span id="dock-count"></span>
+    <button type="button" id="dock-toggle" aria-expanded="false">Answers</button>
+    <button type="button" id="dock-copy">Copy my answers for Claude</button>
+  </div>
+</aside>
+
+<script>
+// Choices and notes are saved to the artifact's db ("choices/<decision id>") so Claude can read them back for the
+// next round; comments open the platform's own composer. Opened outside claude.ai, the page still works: the choices
+// are kept in this browser (they survive a reload) and shown as text to paste into the chat.
+// Every string the script shows. Translate them here, with the markup.
+const TEXT = {
+  answered: (done, total) => `${done} of ${total} answered`,
+  savedForClaude: ' · saved for Claude to read',
+  allAnswered: ' · all answered: tell Claude to build the final version',
+  savedLocal: 'Saved in this browser',
+  saved: 'Saved',
+  viewOnly: 'You can view this page but not answer it.',
+  notSaved: 'Not saved. Try again.',
+  commentsNeedPublish: 'Comments open on the published page',
+  answersTo: (title) => `My answers to "${title}":`,
+  copy: 'Copy my answers for Claude',
+  copied: 'Copied — paste it in the chat',
+  copyByHand: 'Select the text above and copy it',
+  prototype: ' · a clickable prototype with invented data',
+};
+const decisions = [...document.querySelectorAll('.decision[data-id]')];
+const state = {};
+let db = null, comments = null, owner = false;
+
+// Without the db the answers live in this browser only; storage can be blocked, so it is never required.
+const LOCAL_KEY = 'choices:' + location.pathname;
+function localLoad() { try { Object.assign(state, JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}')); } catch (e) {} }
+function localSave() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch (e) {} }
+
+function optionLabel(article, value) {
+  const el = article.querySelector(`.option[data-option="${value}"] .option-title`);
+  return el ? el.firstChild.textContent.trim() : value;
+}
+
+// A decision or question is answered by a pick; a comment box (note-only) by a note. Only the first two are counted.
+function isAnswered(article) {
+  const s = state[article.dataset.id] || {};
+  return article.querySelector('.option') ? !!s.option : !!(s.note && s.note.trim());
+}
+
+function answersText() {
+  return decisions.map((a) => {
+    const s = state[a.dataset.id] || {};
+    const pick = s.option ? optionLabel(a, s.option) : '';
+    return `${a.dataset.id}: ${pick || '—'}${s.note ? ' · ' + s.note.trim() : ''}`;
+  }).join('\n');
+}
+
+function render() {
+  // Comment boxes and before/after rows (untouched means keep) are not counted as open questions.
+  const counted = decisions.filter((a) => !a.classList.contains('note-only') && !a.classList.contains('change'));
+  const done = counted.filter(isAnswered).length;
+  for (const article of decisions) {
+    const s = state[article.dataset.id] || {};
+    article.toggleAttribute('data-chosen', isAnswered(article));
+    for (const input of article.querySelectorAll('input[type=radio]')) input.checked = input.value === s.option;
+    const note = article.querySelector('.note');
+    if (note && document.activeElement !== note) note.value = s.note || '';
+  }
+  const allDone = counted.length > 0 && done === counted.length;
+  document.getElementById('status').hidden = !counted.length;
+  document.getElementById('status').textContent = TEXT.answered(done, counted.length) + (db ? TEXT.savedForClaude : '') + (allDone ? TEXT.allAnswered : '');
+  const text = answersText();
+  document.getElementById('offline-text').textContent = text;
+  document.getElementById('dock-text').textContent = text;
+  document.getElementById('dock-count').textContent = counted.length ? TEXT.answered(done, counted.length) : '';
+}
+
+async function save(article) {
+  const id = article.dataset.id;
+  const s = state[id] || {};
+  const saved = article.querySelector('.saved');
+  if (!db) { localSave(); if (saved) saved.textContent = TEXT.savedLocal; return; }
+  try {
+    await db.doc('choices/' + id).set({ option: s.option || null, note: s.note || '', owner, at: new Date().toISOString() });
+    saved.textContent = TEXT.saved;
+  } catch (e) {
+    saved.textContent = e && e.code === 'permission_denied' ? TEXT.viewOnly : TEXT.notSaved;
+  }
+}
+
+function update(article, patch) {
+  const id = article.dataset.id;
+  state[id] = { ...state[id], ...patch };
+  render();
+  save(article);
+}
+
+for (const article of decisions) {
+  article.addEventListener('change', (e) => { if (e.target.type === 'radio') update(article, { option: e.target.value }); });
+  const note = article.querySelector('.note');
+  if (note) note.addEventListener('change', () => update(article, { note: note.value }));
+  const btn = article.querySelector('.comment');
+  if (btn) btn.addEventListener('click', async () => {
+    if (!comments) { btn.textContent = TEXT.commentsNeedPublish; btn.disabled = true; return; }
+    try { await comments.openComposer({ element: article }); } catch { btn.hidden = true; }
+  });
+}
+
+function showOffline() {
+  if (!decisions.length) return;
+  const dock = document.getElementById('dock');
+  const feedback = document.querySelector('#result .note-only');
+  if (document.getElementById('decide')) document.getElementById('offline').classList.add('on');
+  // A design page has only its comment box to hand over: the button sits under it, not floating over the screen.
+  else if (feedback) { feedback.after(dock); dock.classList.add('inline'); }
+  document.getElementById('dock').hidden = false;
+}
+
+async function connect() {
+  const use = window.claude && window.claude.use;
+  if (use) {
+    [db, comments] = await Promise.all([use('db'), use('comments')]);
+    const user = await use('user');
+    owner = user ? await user.isOwner() : false;
+  }
+  if (!db) { localLoad(); showOffline(); render(); return; }
+  db.collection('choices').onSnapshot((snap) => {
+    for (const d of snap.docs) if (d.exists) state[d.id] = { ...d.data() };
+    render();
+  }, () => { localLoad(); showOffline(); db = null; render(); });
+}
+render();
+connect();
+
+// The floating button of the local page: the answers as text, ready to paste into the chat.
+const dockPanel = document.getElementById('dock-panel');
+const dockCopy = document.getElementById('dock-copy');
+document.getElementById('dock-toggle').addEventListener('click', (e) => {
+  dockPanel.hidden = !dockPanel.hidden;
+  e.currentTarget.setAttribute('aria-expanded', String(!dockPanel.hidden));
+});
+dockCopy.addEventListener('click', async () => {
+  const text = TEXT.answersTo(document.querySelector('h1').textContent.trim()) + '\n' + answersText();
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      ok = document.execCommand('copy'); ta.remove();
+    } catch (e) {}
+  }
+  if (!ok) dockPanel.hidden = false;
+  dockCopy.textContent = ok ? TEXT.copied : TEXT.copyByHand;
+  setTimeout(() => { dockCopy.textContent = TEXT.copy; }, 2500);
+});
+
+// The live screen. The board keeps its real width and is scaled to the column; a state or width chip loads it again,
+// in a new iframe, because a board reads its state from the hash only when it starts.
+for (const stage of document.querySelectorAll('.stage')) {
+  const view = stage.querySelector('.stage-view');
+  const title = view.querySelector('iframe').title;
+  let hash = '', width = 1440;
+  function fit() {
+    const frame = view.querySelector('iframe');
+    const height = width < 600 ? 844 : Number(stage.dataset.height) || 900;
+    const scale = Math.min(1, view.clientWidth / width);
+    frame.style.width = width + 'px';
+    frame.style.height = height + 'px';
+    frame.style.transform = `scale(${scale})`;
+    view.style.height = height * scale + 'px';
+  }
+  stage.addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (e.target.closest('.stage-full')) openProto(stage.dataset.board + hash, title);
+    if (!chip) return;
+    for (const other of chip.parentElement.children) other.setAttribute('aria-pressed', String(other === chip));
+    if ('hash' in chip.dataset) hash = chip.dataset.hash; else width = Number(chip.dataset.width);
+    const frame = document.createElement('iframe');
+    frame.title = title;
+    frame.src = stage.dataset.board + hash;
+    view.replaceChildren(frame);
+    fit();
+  });
+  new ResizeObserver(fit).observe(view);
+}
+
+// Prototypes open inside the page, so they load from the same place as the pictures; pictures open at full size.
+const proto = document.getElementById('proto');
+function openProto(src, title) {
+  document.getElementById('proto-frame').src = src;
+  document.getElementById('proto-title').textContent = title + TEXT.prototype;
+  proto.showModal();
+}
+const viewer = document.getElementById('viewer');
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a.try');
+  const b = e.target.closest('[data-src]');
+  if (!a && !b) return;
+  e.preventDefault();
+  if (a) {
+    openProto(a.getAttribute('href'), a.textContent);
+  } else {
+    const img = document.getElementById('viewer-img');
+    img.src = b.dataset.src;
+    img.alt = (b.querySelector('img') || {}).alt || '';
+    document.getElementById('viewer-title').textContent = b.dataset.title || '';
+    viewer.showModal();
+  }
+});
+document.getElementById('proto-close').addEventListener('click', () => { proto.close(); document.getElementById('proto-frame').src = 'about:blank'; });
+document.getElementById('viewer-close').addEventListener('click', () => viewer.close());
+viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
+</script>

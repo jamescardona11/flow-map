@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flow Map — compact dock board</title>
+<link rel="stylesheet" href="Unified.html.tw.css">
+<style>
+  /* Same dark tokens as src/viewer/viewer.html (+ --raise, --ok, --ring from the previous redesign). */
+  :root { --bg:#0b0d10; --panel:#12161b; --panel2:#181e25; --raise:#1d242d; --line:#252c35; --line2:#333d49; --fg:#eef1f4; --muted:#9aa5b1; --accent:#8cc4ee; --accent-ink:#06121c; --warn:#e8b04a; --danger:#ef7a70; --ok:#6fcf97; --ring:rgba(140,196,238,.35); }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 -apple-system,"Helvetica Neue",sans-serif; overflow:hidden; position:relative; }
+  button, input, textarea { font:inherit; font-size:13px; color:var(--fg); }
+  button { background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:0 12px; height:32px; cursor:pointer; white-space:nowrap; }
+  button:hover:not(:disabled) { background:var(--raise); border-color:#4a5767; }
+  button:disabled { opacity:.5; cursor:default; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button.pri { background:var(--accent); color:var(--accent-ink); border-color:transparent; font-weight:600; }
+  button.pri:hover:not(:disabled) { background:#a8d6f5; }
+  button.ghost { background:transparent; border-color:transparent; color:var(--muted); padding:0 8px; }
+  button.ghost:hover:not(:disabled) { background:var(--panel2); color:var(--fg); border-color:transparent; }
+  kbd { font:600 11px ui-monospace,Menlo,monospace; color:var(--muted); background:var(--bg); border:1px solid var(--line2); border-bottom-width:2px; border-radius:5px; padding:1px 5px; }
+  input[type=text], textarea { background:var(--bg); border:1px solid var(--line2); border-radius:8px; padding:0 12px; height:32px; width:100%; }
+  textarea { padding:8px 12px; height:auto; resize:none; line-height:1.45; }
+  ::placeholder { color:#7c8794; }
+  svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+
+  /* top bar and canvas (static stand-ins: the real ones do not change) */
+  .bar { position:absolute; inset:0 0 auto 0; height:48px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--panel); border-bottom:1px solid var(--line); z-index:5; }
+  .bar b { font-size:15px; } .bar .count { color:var(--muted); font-size:12px; border:1px solid var(--line2); border-radius:999px; padding:2px 10px; }
+  .bar .sp { flex:1; }
+  .bar .fake { color:var(--muted); font-size:13px; padding:0 8px; }
+  .canvas { position:absolute; inset:48px 0 0 0; background-image:radial-gradient(#242b33 1px, transparent 1px); background-size:24px 24px; }
+  .card { position:absolute; width:150px; height:96px; border-radius:10px; background:var(--panel2); border:1px solid var(--line2); padding:10px; font-size:12px; color:var(--muted); }
+  .card::after { content:''; position:absolute; left:10px; right:10px; bottom:10px; height:36px; border-radius:6px; background:linear-gradient(135deg,#d9dee6,#b9c2ce); opacity:.9; }
+  .card b { color:var(--fg); font-weight:600; }
+  .card.sel { border-color:var(--accent); box-shadow:0 0 0 3px var(--ring); }
+  .starter { position:absolute; left:50%; top:30%; transform:translate(-50%,-50%); text-align:center; max-width:560px; width:calc(100% - 32px); }
+  .starter h2 { margin:0 0 6px; font-size:20px; } .starter p { margin:0 0 14px; color:var(--muted); }
+  .chips { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  .saved { margin-top:22px; display:flex; align-items:center; justify-content:center; gap:6px; color:var(--muted); font-size:12px; flex-wrap:wrap; }
+  .saved code { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:12px ui-monospace,Menlo,monospace; color:var(--muted); }
+  .saved a { color:var(--accent); display:inline-flex; align-items:center; min-height:32px; }
+  button.ghost { background:transparent; border-color:transparent; color:var(--muted); padding:0 8px; height:28px; } button.ghost:hover { background:var(--panel2); color:var(--fg); }
+  .chips button { border-radius:999px; }
+  .hintline { position:absolute; right:16px; bottom:16px; width:230px; color:#7c8794; font-size:11px; line-height:1.4; text-align:right; }
+
+  /* ── the dock: panel + popover above, one pill below ───────────────── */
+  .dock-wrap { position:absolute; left:0; right:0; bottom:20px; display:flex; flex-direction:column; align-items:center; gap:10px; z-index:15; pointer-events:none; }
+  .dock-wrap > * { pointer-events:auto; }
+  /* one container: the bar is its bottom row; the panel or the picker is its top part and the whole thing grows */
+  .dock { display:flex; flex-direction:column; width:fit-content; max-width:calc(100% - 32px); background:var(--panel); border:1px solid var(--line2); border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55); overflow:hidden; }
+  .dock[data-open=panel] { width:min(640px,calc(100% - 32px)); }
+  .dock[data-open=picker] { width:min(460px,calc(100% - 32px)); }
+  .float { border-bottom:1px solid var(--line); }
+
+  .pill { display:flex; align-items:center; gap:4px; padding:6px; width:100%; }
+  .pill .grow { flex:1; min-width:0; }
+  .dock[data-open] .s2 { display:none; }
+  .pill .sep { width:1px; height:22px; background:var(--line2); margin:0 4px; }
+  .tool { width:36px; height:36px; padding:0; display:grid; place-items:center; border:0; background:transparent; color:var(--muted); border-radius:10px; }
+  .tool:hover:not(:disabled) { background:var(--raise); color:var(--fg); }
+  .tool[aria-pressed=true] { background:rgba(140,196,238,.16); color:var(--accent); box-shadow:inset 0 0 0 1px rgba(140,196,238,.35); }
+  .chip { display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 10px; border-radius:999px; border:1px solid var(--line2); background:var(--bg); color:var(--muted); font-size:12px; }
+  .chip:hover:not(:disabled) { color:var(--fg); }
+  .chip .dot { width:8px; height:8px; border-radius:50%; background:#7c8794; }
+  .chip.ok { color:var(--fg); } .chip.ok .dot { background:var(--ok); }
+  .chip.warn { color:var(--warn); border-color:rgba(232,176,74,.5); } .chip.warn .dot { background:var(--warn); }
+  .chip svg { width:14px; height:14px; }
+  .ask { height:36px; padding:0 14px; border-radius:10px; display:inline-flex; align-items:center; gap:8px; }
+  body[data-panel] .ask:not([aria-expanded=true]) { background:var(--panel2); color:var(--fg); border:1px solid var(--line2); }
+  body[data-panel] .ask:not([aria-expanded=true]):hover { background:var(--raise); }
+  .ask[aria-expanded=true] { background:rgba(140,196,238,.16); color:var(--accent); box-shadow:inset 0 0 0 1px rgba(140,196,238,.35); }
+
+  /* panel (the three modes) */
+  .panel { width:100%; }
+  .panel .top { display:flex; align-items:center; gap:8px; padding:8px 8px 0 10px; }
+  .seg { display:flex; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:2px; }
+  .seg button { height:28px; border:0; background:transparent; color:var(--muted); border-radius:8px; padding:0 12px; }
+  .seg button[aria-selected=true] { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
+  .spacer { flex:1; }
+  .panel .body { padding:10px; display:flex; flex-direction:column; gap:8px; }
+  .line { display:flex; gap:8px; align-items:flex-end; }
+  .line textarea { flex:1; }
+  .opts { display:flex; align-items:center; gap:10px; color:var(--muted); font-size:12px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .grid .wide { grid-column:1 / -1; }
+  .field > span { display:block; font-size:11px; color:var(--muted); margin:0 0 4px 2px; }
+  label.tog { position:relative; height:32px; padding-left:24px; display:flex; align-items:center; cursor:pointer; }
+  label.tog input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+  label.tog i { position:absolute; left:2px; top:8px; width:16px; height:16px; border-radius:5px; border:1px solid #5a6a7c; background:var(--bg); }
+  label.tog input:checked + i { background:var(--accent); border-color:var(--accent); }
+  label.tog input:checked + i::after { content:''; position:absolute; left:4px; top:1px; width:4px; height:8px; border:solid var(--accent-ink); border-width:0 2px 2px 0; transform:rotate(45deg); }
+  label.tog input:focus-visible + i { outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* session picker (popover above the chip) */
+  .sessions { width:100%; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  .sessions h3 { margin:0; font-size:14px; } .sessions .sub { margin:2px 0 0; color:var(--muted); font-size:12px; }
+  .sessions .grp { margin:4px 2px 0; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .rows { display:flex; flex-direction:column; gap:4px; }
+  .row { display:grid; grid-template-columns:10px 1fr auto; column-gap:10px; align-items:center; text-align:left; height:auto; min-height:48px; padding:6px 10px; border-radius:10px; background:var(--bg); }
+  .row .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); }
+  .row.busy .dot { background:var(--warn); }
+  .row .nm { font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; }
+  .row .fd { grid-column:2; color:var(--muted); font:11px ui-monospace,Menlo,monospace; overflow:hidden; text-overflow:ellipsis; }
+  .row .st { grid-row:1 / span 2; grid-column:3; text-align:right; color:var(--muted); font-size:11px; line-height:1.3; }
+  .row[aria-checked=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .row.off { opacity:1; } .row.off .nm { color:var(--muted); } .row.off .dot { background:#5a6a7c; }
+  .tag { font-size:11px; padding:1px 7px; border-radius:999px; border:1px solid var(--line2); color:var(--muted); }
+  .tag.cur { color:var(--ok); border-color:rgba(111,207,151,.5); }
+  .confirm { background:var(--bg); border:1px solid var(--line2); border-radius:12px; padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .confirm p { margin:0; font-size:13px; } .confirm .muted { color:var(--muted); font-size:12px; }
+  .confirm .acts { display:flex; gap:8px; justify-content:flex-end; }
+  .note-warn { color:var(--warn); }
+  pre { margin:0; padding:8px 10px; background:var(--panel); border:1px solid var(--line2); border-radius:8px; color:var(--fg); white-space:pre-wrap; font:11px ui-monospace,Menlo,monospace; }
+  .help { margin:0; font-size:12px; color:var(--muted); }
+
+  @media (max-width:760px) {
+    .pill { width:calc(100% - 16px); justify-content:space-between; }
+    .pill .lbl { display:none; }
+    .hintline { display:none; }
+    .grid { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <span class="fake">← Maps</span><b>Orbit Pay</b><span class="count" id="count">12 screens · 1 unexplored · 0 changed</span>
+  <span class="sp"></span><span class="fake">Search</span><span class="fake">Flows</span><span class="fake">100%</span><span class="fake">Changes</span><span class="fake">Details</span>
+</header>
+
+<main class="canvas" id="canvas">
+  <div class="card" style="left:14%;top:14%"><b>Welcome</b></div>
+  <div class="card" style="left:30%;top:10%"><b>Sign in</b></div>
+  <div class="card sel" style="left:46%;top:18%" id="selCard"><b>Home</b></div>
+  <div class="card" style="left:62%;top:12%"><b>Transfer</b></div>
+  <div class="card" style="left:30%;top:42%"><b>Verify code</b></div>
+  <div class="card" style="left:62%;top:42%"><b>Receipt</b></div>
+  <section class="starter" id="starter" hidden>
+    <h2>Start your map</h2>
+    <p>Describe the first screen below, or start from an example.</p>
+    <div class="chips"><button type="button">Sign in screen</button><button type="button">Home dashboard</button><button type="button">Welcome / onboarding</button></div>
+    <div class="saved"><span>Saved in</span><code title="~/code/orbit-pay/maps/orbit">~/code/orbit-pay/maps/orbit</code><button type="button" class="ghost" aria-label="Copy the folder path">Copy</button><span aria-hidden="true">·</span><a href="#empty">Open another map…</a></div>
+  </section>
+  <div class="hintline">Scroll to pan · ⌘ scroll to zoom · drag to arrange</div>
+</main>
+
+<div class="dock-wrap" id="dock">
+
+  <!-- the three modes live in one panel that opens above the pill and closes with Esc -->
+  <div class="dock" id="dockBox">
+  <section class="float panel" id="panel" aria-label="Ask Claude" hidden>
+    <div class="top">
+      <div class="seg" role="tablist" aria-label="What do you want Claude to do">
+        <button role="tab" id="tabChange" aria-selected="true" data-mode="change">Change the map</button>
+        <button role="tab" id="tabNew" aria-selected="false" data-mode="new">New screen</button>
+        <button role="tab" id="tabCapture" aria-selected="false" data-mode="capture">Capture now</button>
+      </div>
+      <span class="spacer"></span>
+      <button id="panelClose" class="ghost tool" type="button" aria-label="Close (Esc)" title="Close (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+
+    <form class="body" id="paneChange" data-pane="change">
+      <div class="line"><textarea id="askText" rows="2" placeholder="Ask Claude to change something on this map…" aria-label="Ask Claude"></textarea><button id="askSend" class="pri" type="submit" style="height:56px;min-width:76px">Send</button></div>
+      <div class="opts"><button class="ghost tool" id="askImg" type="button" aria-label="Attach an image" title="Attach or paste an image"><svg viewBox="0 0 24 24"><path d="M21 12.5l-8.5 8.5a5 5 0 01-7-7L14 5.5a3.2 3.2 0 014.6 4.5l-8.6 8.6a1.4 1.4 0 01-2-2L15 8"/></svg></button><label class="tog"><input id="askAttach" type="checkbox"><i></i>Attach my comments (2)</label><span class="spacer"></span><span id="askMsg" role="status">Paste a screenshot with ⌘V</span></div>
+    </form>
+
+    <form class="body" id="paneNew" data-pane="new" hidden>
+      <div class="grid">
+        <label class="field"><span>Title</span><input id="nsTitle" type="text" placeholder="e.g. Transfer v2" aria-label="Title of the new screen"></label>
+        <label class="field"><span>Action that leads to it (optional)</span><input id="nsAction" type="text" placeholder="e.g. tap “Send money”" aria-label="Action that leads to it"></label>
+        <label class="field wide"><span>What the screen needs</span><textarea id="nsDescription" rows="2" placeholder="Fields, states, what the person can do…" aria-label="What the screen needs"></textarea></label>
+      </div>
+      <div class="opts"><label id="nsFromLabel" class="tog"><input id="nsFrom" type="checkbox" checked><i></i>Reached from <b style="color:var(--fg);margin-left:4px">Home</b></label><span class="spacer"></span><button id="nsCapture" type="button">Capture it now</button><button id="nsSend" class="pri" type="submit">Ask for the screen</button></div>
+    </form>
+
+    <form class="body" id="paneCapture" data-pane="capture" hidden>
+      <div class="grid">
+        <label class="field"><span>Title</span><input type="text" placeholder="e.g. Transfer confirmation" aria-label="Title"></label>
+        <label class="field"><span>Where is the app? (URL, or “iOS simulator”)</span><input type="text" placeholder="http://localhost:3000/transfer" aria-label="Where the app runs"></label>
+      </div>
+      <div class="opts"><span>Claude opens the app, takes the screenshot and registers it. Blank, cropped or error screens are not added.</span><span class="spacer"></span><button class="pri" type="submit">Capture it now</button></div>
+    </form>
+  </section>
+
+  <!-- the session picker: ranked list, then a confirmation, or the honest "not reachable" -->
+  <section class="float sessions" id="sessions" aria-label="Claude Code session for this map" hidden>
+    <div><h3>Which Claude answers this map?</h3><p class="sub">Requests from the app go to the session you pick. Only open sessions are listed.</p></div>
+    <div id="listView">
+      <div class="grp">In this project</div>
+      <div class="rows" role="radiogroup" aria-label="Sessions in this project">
+        <button class="row" role="radio" aria-checked="false" data-s="app" type="button"><span class="dot"></span><span class="nm">orbit-pay · app <span class="tag cur" id="curTag" hidden>Linked</span></span><span class="fd">~/code/orbit-pay</span><span class="st">Idle<br>2 min ago</span></button>
+        <button class="row busy" role="radio" aria-checked="false" data-s="wt" type="button"><span class="dot"></span><span class="nm">orbit-pay · ledger worktree</span><span class="fd">~/code/orbit-pay/.claude/worktrees/ledger</span><span class="st">Busy<br>12 s ago</span></button>
+      </div>
+      <div class="grp" style="margin-top:10px">Other projects</div>
+      <div class="rows" role="radiogroup" aria-label="Sessions in other projects">
+        <button class="row" role="radio" aria-checked="false" data-s="bill" type="button"><span class="dot"></span><span class="nm">billing-api</span><span class="fd">~/code/billing-api</span><span class="st">Idle<br>1 h ago</span></button>
+        <button class="row off" role="radio" aria-checked="false" data-s="off" type="button"><span class="dot"></span><span class="nm">notes</span><span class="fd">~/notes</span><span class="st">Not reachable<br>from here</span></button>
+      </div>
+      <p class="help" style="margin-top:10px">Not here? Run <code>flow-map link</code> inside the session you want.</p>
+    </div>
+
+    <div class="confirm" id="confirmView" hidden>
+      <p><b id="cName">orbit-pay · ledger worktree</b><br><span class="muted" id="cFolder">~/code/orbit-pay/.claude/worktrees/ledger</span></p>
+      <p class="muted note-warn" id="cBusy">It is working now. Your requests will arrive between its steps.</p>
+      <p class="muted" id="cKeep">Replaces the current link. Messages go straight to that session; the app only tells you they were sent.</p>
+      <div class="acts"><button id="cBack" type="button">Back</button><button id="cLink" class="pri" type="button">Link this map</button></div>
+    </div>
+
+    <div class="confirm" id="offView" hidden>
+      <p><b>notes</b> can’t be reached from the app.</p>
+      <p class="muted">It has no address the app can use. Run this inside that session; the map keeps its current link until then.</p>
+      <pre id="offCmd">flow-map link ~/maps/orbit-pay</pre>
+      <div class="acts"><button id="offBack" type="button">Back</button><button id="offCopy" class="pri" type="button">Copy command</button></div>
+    </div>
+  </section>
+
+  <nav class="pill" id="pill" aria-label="Claude and map actions">
+    <button class="tool" id="annBtn" type="button" aria-pressed="false" aria-label="Mark area on the selected screen (A)" title="Mark area (A)"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 013 3L8 19l-4 1zM14 7l3 3"/></svg></button>
+    <span class="sep" aria-hidden="true"></span>
+    <button class="tool" id="tabNewBtn" type="button" aria-pressed="false" aria-label="New screen" title="New screen"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 9v6M9 12h6"/></svg></button>
+    <button class="tool" id="tabCapBtn" type="button" aria-pressed="false" aria-label="Capture now" title="Capture now"><svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 012-2h2M16 4h2a2 2 0 012 2v2M20 16v2a2 2 0 01-2 2h-2M8 20H6a2 2 0 01-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <span class="sep s2" aria-hidden="true"></span>
+    <span class="grow" aria-hidden="true"></span>
+    <button class="chip" id="askState" type="button" aria-haspopup="dialog" aria-expanded="false"><span class="dot"></span><span id="askStateText">Runs on its own</span><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button class="pri ask" id="askOpen" type="button" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="lbl">Ask Claude</span></button>
+  </nav>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const S = { panel: null, picker: null, sel: null, link: 'none', empty: false, noScreen: false };
+const NAMES = { app: ['orbit-pay · app', '~/code/orbit-pay', false], wt: ['orbit-pay · ledger worktree', '~/code/orbit-pay/.claude/worktrees/ledger', true], bill: ['billing-api', '~/code/billing-api', false] };
+const CHIP = { none: ['', 'Runs on its own', 'No session is linked: Claude runs on its own and asks you to approve commands'],
+               ok:   ['ok', 'Session linked · orbit-pay', 'Requests go to the Claude Code session linked to this map'],
+               gone: ['warn', 'Session gone', 'The linked session is not open any more: pick another one, or run with a new Claude'] };
+
+function render() {
+  for (const m of ['change', 'new', 'capture']) {
+    $('pane' + m[0].toUpperCase() + m.slice(1)).hidden = S.panel !== m;
+    $('tab' + m[0].toUpperCase() + m.slice(1)).setAttribute('aria-selected', String(S.panel === m));
+  }
+  $('panel').hidden = !S.panel;
+  if (S.panel) document.body.dataset.panel = S.panel; else delete document.body.dataset.panel;
+  $('dockBox').dataset.open = S.panel ? 'panel' : S.picker ? 'picker' : '';
+  $('askOpen').setAttribute('aria-expanded', String(S.panel === 'change'));
+  $('tabNewBtn').setAttribute('aria-pressed', String(S.panel === 'new'));
+  $('tabCapBtn').setAttribute('aria-pressed', String(S.panel === 'capture'));
+  const [cls, text, title] = CHIP[S.link];
+  $('askState').className = 'chip ' + cls; $('askStateText').textContent = text; $('askState').title = title;
+  $('askState').setAttribute('aria-expanded', String(!!S.picker));
+  $('sessions').hidden = !S.picker;
+  $('listView').hidden = S.picker !== 'list'; $('confirmView').hidden = S.picker !== 'confirm'; $('offView').hidden = S.picker !== 'off';
+  $('curTag').hidden = S.link !== 'ok';
+  document.querySelectorAll('.row').forEach(r => r.setAttribute('aria-checked', String(r.dataset.s === S.sel)));
+  $('starter').hidden = !S.empty;
+  document.querySelectorAll('.card').forEach(c => c.hidden = S.empty);
+  $('count').textContent = S.empty ? '0 screens · 0 unexplored · 0 changed' : '12 screens · 1 unexplored · 0 changed';
+  $('annBtn').disabled = S.noScreen || S.empty;
+  $('annBtn').title = S.noScreen || S.empty ? 'Select a screen to mark an area' : 'Mark area (A)';
+  $('annBtn').setAttribute('aria-label', S.noScreen || S.empty ? 'Mark area: select a screen first' : 'Mark area on the selected screen (A)');
+  $('selCard').classList.toggle('sel', !S.noScreen);
+}
+function open(panel) { S.panel = S.panel === panel ? null : panel; S.picker = null; render(); }
+$('askOpen').onclick = () => open('change');
+$('tabNewBtn').onclick = () => open('new');
+$('tabCapBtn').onclick = () => open('capture');
+for (const m of ['change', 'new', 'capture']) $('tab' + m[0].toUpperCase() + m.slice(1)).onclick = () => { S.panel = m; render(); };
+$('panelClose').onclick = () => { S.panel = null; render(); };
+$('askState').onclick = () => { S.picker = S.picker ? null : 'list'; S.panel = null; S.sel = null; render(); };
+document.querySelectorAll('.row').forEach(r => r.onclick = () => {
+  S.sel = r.dataset.s;
+  if (S.sel === 'off') S.picker = 'off';
+  else { const [n, f, busy] = NAMES[S.sel]; $('cName').textContent = n; $('cFolder').textContent = f; $('cBusy').hidden = !busy; S.picker = 'confirm'; }
+  render();
+});
+$('cBack').onclick = $('offBack').onclick = () => { S.picker = 'list'; S.sel = null; render(); };
+$('cLink').onclick = () => { S.link = 'ok'; S.picker = null; S.sel = null; render(); };
+$('offCopy').onclick = () => { $('offCopy').textContent = 'Copied'; };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { S.picker = null; S.panel = null; S.sel = null; render(); } });
+
+// states for the renders and the artifact: #idle #ask #new #capture #sessions #confirm #off #gone #linked #empty #noscreen
+const h = (location.hash || '#idle').slice(1);
+if (h === 'ask') S.panel = 'change';
+if (h === 'new') S.panel = 'new';
+if (h === 'capture') S.panel = 'capture';
+if (h === 'sessions') S.picker = 'list';
+if (h === 'confirm') { S.picker = 'confirm'; S.sel = 'wt'; $('cName').textContent = NAMES.wt[0]; $('cFolder').textContent = NAMES.wt[1]; }
+if (h === 'off') { S.picker = 'off'; S.sel = 'off'; }
+if (h === 'gone') { S.link = 'gone'; S.picker = 'list'; }
+if (h === 'linked') { S.link = 'ok'; S.picker = 'list'; }
+if (h === 'empty') { S.empty = true; S.panel = 'new'; }
+if (h === 'noscreen') S.noScreen = true;
+render();
+</script>
+</body>
+</html>
