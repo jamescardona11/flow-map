@@ -235,16 +235,21 @@ async function pickerWorld() {
 }
 // The two example stories kept with the tests (test/map-examples). What each one must show is written out here, not read back from its source:
 // the text of a step has no "N · " in front, whatever its title says; a step with no `from` has no arrow and puts its number on its piece.
-const EXAMPLE_STORIES = [
+// A step that `fails` is red and says, under its line in the list, what shows the failure and how sure that is (`words`: the sureness as the map says it).
+type StoryStep = { piece: string; from: string | null; text: string; fails?: { note: string; words: string } };
+const SURENESS_WORDS = ["checked against the code", "read earlier, not checked again", "deduced, not checked"];
+const EXAMPLE_STORIES: { name: string; claim: string; pieces: Record<string, string>; steps: StoryStep[] }[] = [
   { name: "evals-story", claim: "A metric that is not declared disappears without error",
-    pieces: { console: "Console", gateway: "Gateway", catalog: "Dataset catalog", worker: "Durable worker", runner: "Experiment runner", replay: "Replay service", scorers: "Scorers", judge: "LLM judge", store: "Results store" } as Record<string, string>,
+    pieces: { console: "Console", gateway: "Gateway", catalog: "Dataset catalog", worker: "Durable worker", runner: "Experiment runner", replay: "Replay service", scorers: "Scorers", judge: "LLM judge", store: "Results store" },
     steps: [
       { piece: "gateway", from: "console", text: "A person launches the experiment" }, { piece: "catalog", from: "gateway", text: "The dataset is looked up" },
       { piece: "worker", from: "gateway", text: "The run is queued" }, { piece: "runner", from: "worker", text: "The orchestrator starts" },
-      { piece: "replay", from: "runner", text: "The runner replays" }, { piece: "scorers", from: "runner", text: "Every item is scored" },
-      { piece: "judge", from: "scorers", text: "A judge grades an answer" }, { piece: "store", from: "runner", text: "The scores are saved" }] },
+      { piece: "replay", from: "runner", text: "The runner replays" },
+      { piece: "scorers", from: "runner", text: "Every item is scored", fails: { note: "A metric that is not declared is dropped here and no error is raised.", words: "checked against the code" } },
+      { piece: "judge", from: "scorers", text: "A judge grades an answer", fails: { note: "A grade that cannot be produced is skipped without a message.", words: "deduced, not checked" } },
+      { piece: "store", from: "runner", text: "The scores are saved" }] },
   { name: "session-story", claim: "A reported defect becomes a test and then a fix",
-    pieces: { claude: "Claude", tests: "Test suite", viewer: "Viewer", repo: "Repository" } as Record<string, string>,
+    pieces: { claude: "Claude", tests: "Test suite", viewer: "Viewer", repo: "Repository" },
     steps: [
       { piece: "claude", from: null, text: "Receives a defect report" }, { piece: "tests", from: "claude", text: "Writes a test that fails" },
       { piece: "viewer", from: "claude", text: "Changes the viewer" }, { piece: "tests", from: "viewer", text: "The test runs against the change" },
@@ -292,7 +297,12 @@ const replayLook = (page: Page) => page.evaluate(() => {
   const story = document.getElementById("story")!;
   const all = (selector: string) => Array.from(story.querySelectorAll(selector));
   const strength = (e: Element) => { let o = 1; for (let n: Element | null = e; n && n !== story; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return Math.round(o * 100) / 100; };
-  const look = (e: Element) => ({ current: e.getAttribute("aria-current") === "step", strength: strength(e) });
+  // "red" is a hue, not a hex: the red channel is well above the other two. The stroke of an arrow, the text, the border or the fill of a number each can carry it.
+  const hueIsRed = (c: string) => { const n = c.match(/[\d.]+/g)?.map(Number) ?? []; return n.length >= 3 && (n[3] ?? 1) > 0 && n[0]! - Math.max(n[1]!, n[2]!) >= 60; };
+  const isRed = (e: Element | null) => { if (!e) return false; const c = getComputedStyle(e); return [c.color, c.borderTopColor, c.backgroundColor, c.stroke].some(hueIsRed); };
+  const look = (e: Element) => ({ current: e.getAttribute("aria-current") === "step", strength: strength(e), red: isRed(e) });
+  // a line of the list is red when both its number and its title are
+  const lineLook = (e: Element) => ({ ...look(e), red: isRed(e.querySelector(".num")) && isRed(e.querySelector("b")), partlyRed: isRed(e.querySelector(".num")) || isRed(e.querySelector("b")) });
   const control = (name: string) => {
     const b = (Array.from(document.querySelectorAll("button")) as HTMLButtonElement[]).find((x) => x.textContent?.trim() === name && x.getClientRects().length > 0);
     return b ? { disabled: b.disabled || b.getAttribute("aria-disabled") === "true" } : null;
@@ -300,7 +310,7 @@ const replayLook = (page: Page) => page.evaluate(() => {
   const numbered = (selector: string, attribute: string) => all(selector).map((e) => ({ n: Number(e.getAttribute(attribute)), ...look(e) }));
   return {
     counters: all("*").filter((e) => e.children.length === 0 && /^(Step \d+ of \d+|All \d+ steps)$/.test(e.textContent?.trim() ?? "")).map((e) => e.textContent!.trim()),
-    items: all("ol[data-steps] > li").map(look), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), badges: numbered("[data-badge]", "data-badge"),
+    items: all("ol[data-steps] > li").map(lineLook), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), badges: numbered("[data-badge]", "data-badge"),
     pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...look(e) })),
     back: control("Back"), next: control("Next"), showAll: control("Show all"),
   };
@@ -314,14 +324,18 @@ function replayProblems(story: (typeof EXAMPLE_STORIES)[number], look: ReplayLoo
   if (JSON.stringify(look.counters) !== JSON.stringify([counter])) problems.push(`the counter reads ${JSON.stringify(look.counters)}, expected ${JSON.stringify([counter])}`);
   const upTo = story.steps.slice(0, at ?? total), named = new Set<string | null>(upTo.flatMap((s) => [s.piece, s.from]));
   const current = new Set<string | null>(at === null ? [] : [story.steps[at - 1]!.piece, story.steps[at - 1]!.from]);
-  const judge = (what: string, e: { current: boolean; strength: number }, isCurrent: boolean, full: boolean) => {
+  const judge = (what: string, e: { current: boolean; strength: number; red: boolean }, isCurrent: boolean, full: boolean, fails?: boolean) => {
     if (e.current !== isCurrent) problems.push(`${what} is ${e.current ? "" : "not "}marked as current`);
     if (full ? e.strength !== 1 : e.strength >= 1) problems.push(`${what} is at strength ${e.strength}, expected ${full ? "full" : "dimmed"}`);
+    if (fails !== undefined && e.red !== fails) problems.push(`${what} is ${e.red ? "" : "not "}red, expected ${fails ? "red (the step fails)" : "no red (the step does not fail)"}`);
   };
   if (look.items.length !== total) problems.push(`the list has ${look.items.length} lines, expected ${total}`);
-  look.items.forEach((e, i) => judge(`line ${i + 1} of the list`, e, i + 1 === at, at === null || i + 1 <= at));
+  look.items.forEach((e, i) => {
+    judge(`line ${i + 1} of the list`, e, i + 1 === at, at === null || i + 1 <= at, !!story.steps[i]?.fails);
+    if (!story.steps[i]?.fails && e.partlyRed) problems.push(`line ${i + 1} of the list is partly red, the step does not fail`);
+  });
   [["the arrow of step", look.arrows], ["the text of step", look.labels], ["the number of step", look.badges]].forEach(([what, list]) =>
-    (list as ReplayLook["arrows"]).forEach((e) => judge(`${what} ${e.n}`, e, e.n === at, at === null || e.n <= at)));
+    (list as ReplayLook["arrows"]).forEach((e) => judge(`${what} ${e.n}`, e, e.n === at, at === null || e.n <= at, !!story.steps[e.n - 1]?.fails)));
   look.pieces.forEach((e) => judge(`the piece ${e.id}`, e, current.has(e.id), named.has(e.id)));
   return problems;
 }
@@ -2971,6 +2985,10 @@ const scenarios: Record<string, () => Promise<string>> = {
           if (s.from && label?.text !== s.text) say(`the arrow of step ${n} says ${JSON.stringify(label?.text)}, expected ${JSON.stringify(s.text)}`);
           if (badge?.text !== n) say(`the number of step ${n} is ${JSON.stringify(badge?.text)}`);
           if (!seen.list[i]?.includes(s.text)) say(`item ${n} of the list is ${JSON.stringify(seen.list[i])}, expected ${JSON.stringify(s.text)}`);
+          // under a failing step, what shows the failure and how sure that is; under the others, no note of that kind
+          if (s.fails) {
+            for (const want of [s.fails.note, s.fails.words]) if (!seen.list[i]?.includes(want)) say(`item ${n} of the list does not say ${JSON.stringify(want)}: ${JSON.stringify(seen.list[i])}`);
+          } else for (const words of SURENESS_WORDS) if (seen.list[i]?.includes(words)) say(`item ${n} of the list, a step that does not fail, says ${JSON.stringify(words)}`);
           if (!s.from) {  // no origin: the number sits on the piece
             const on = geometry.pieces.find((p) => p.id === s.piece), at = geometry.badges.find((b) => b.n === n);
             if (!on || !at || !overlaps(on, at)) say(`the number of step ${n}, which has no origin, is not on its piece ${s.piece}`);

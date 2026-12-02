@@ -1605,6 +1605,8 @@ const item = (cls, title, text, where, run) => {
   if (run) b.onclick = run;
   return b;
 };
+// how sure a risk, a decision or a failing step of a story is, in words
+const EV = { verified: 'checked against the code', read: 'read earlier, not checked again', deduced: 'deduced, not checked' };
 const SHEETS = {
   diagrams: () => ['Diagrams', 'Every diagram of this map. Click one for its detail.', 'wide',
     screens.filter(isDiagram).map(d => { const b = item('', d.title, d.description, null, () => { setView('explain'); openNav(d.id, true); }); b.appendChild(thumbImg(d.image)); return b; })],
@@ -1612,7 +1614,7 @@ const SHEETS = {
     CARDS.map(c => { const s = cardOf(k, c.id); return item(s.seen ? (s.box ? 'ok' : 'no') : '', c.q, s.seen ? c.a : 'Not answered yet.', '→ ' + byId[c.piece].title + (s.box && s.due > Date.now() ? ' · back ' + inDays(Math.ceil((s.due - Date.now()) / DAY)) : ''), () => goToPiece(c.piece)); }),
     [due ? `Review ${due} due` : 'Review ahead of time', () => { setView('explain'); studyStart(); }]]; },
   critical: () => {
-    const EV = { verified: 'checked against the code', read: 'read earlier, not checked again', deduced: 'deduced, not checked' }, order = ['high', 'medium', 'low'];
+    const order = ['high', 'medium', 'low'];
     const row = (cls, title, text, x, severity) => {
       const target = x.nodes.find(n => byId[n] && !finishedScreen(byId[n])) || x.nodes[0];  // a piece that is hidden cannot be shown
       const b = item(cls + (isFinished(x) ? ' ' + x.status : ''), title, text, '→ ' + x.nodes.map(n => byId[n]?.title).join(', '), () => goToPiece(target));

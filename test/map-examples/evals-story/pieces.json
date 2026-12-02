@@ -197,13 +197,21 @@
      "piece": "scorers",
      "from": "runner",
      "title": "6 · Every item is scored",
-     "note": "One score per metric."
+     "note": "One score per metric.",
+     "fails": {
+      "note": "A metric that is not declared is dropped here and no error is raised.",
+      "evidence": "verified"
+     }
     },
     {
      "piece": "judge",
      "from": "scorers",
      "title": "7 · A judge grades an answer",
-     "note": "Only where a scorer cannot."
+     "note": "Only where a scorer cannot.",
+     "fails": {
+      "note": "A grade that cannot be produced is skipped without a message.",
+      "evidence": "deduced"
+     }
     },
     {
      "piece": "store",

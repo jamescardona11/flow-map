@@ -167,6 +167,23 @@ class PiecesTest(unittest.TestCase):
                     pieces.build(str(self.root), accept=False)
                 self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
 
+    def test_refuses_a_failing_step_with_no_note_or_with_a_sureness_it_does_not_know_naming_the_step(self):
+        source = json.loads((EXAMPLES / "evals-story" / "pieces.json").read_text())
+        self.write(source)
+        self.assertEqual(pieces.problems(str(self.root)), [])  # the two failing steps of the example are fine as written
+        fail = source["walkthroughs"][0]["steps"][5]["fails"]  # step 6
+        for case, bad in (("no note", {"evidence": fail["evidence"]}), ("an empty note", {**fail, "note": ""}),
+                          ("an unknown sureness", {**fail, "evidence": "sure"}), ("no sureness", {"note": fail["note"]}),
+                          ("a fails that is not an object", True)):
+            with self.subTest(refused=case):
+                changed = json.loads(json.dumps(source))
+                changed["walkthroughs"][0]["steps"][5]["fails"] = bad
+                self.write(changed)
+                self.assertTrue(any("walkthrough experiment step 6" in problem and "fails" in problem for problem in pieces.problems(str(self.root))))
+                with self.assertRaises(flowmap.FlowMapError):
+                    pieces.build(str(self.root), accept=False)
+                self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
+
     def test_a_decision_and_a_risk_keep_their_tags_and_a_tag_with_a_bar_is_refused_naming_the_item(self):
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced", "tags": ["shop", "PHI"]}
         risk = {**SOURCE["risks"][0], "tags": ["shop"]}

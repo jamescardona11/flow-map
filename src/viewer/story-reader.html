@@ -29,6 +29,14 @@
   #story .sp[aria-current] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(140,196,238,.25); }
   #story .stag [data-label][aria-current] { color:var(--accent); }
   #story path[aria-current] { stroke:var(--accent); stroke-width:2.6; }
+  /* a step that fails: red, and nothing else in the story is red. These rules come after the replay's so that the current step keeps its red */
+  #story path.fail { stroke:#ff9c9c; }
+  #story .num.fail, #story li.fail .num { border-color:#ff9c9c; color:#ff9c9c; }
+  #story .num.fail[aria-current], #story li.fail[aria-current] .num { background:#ff9c9c; border-color:#ff9c9c; color:var(--accent-ink); }
+  #story .stag [data-label].fail, #story .stag [data-label].fail[aria-current], #story li.fail b { color:#ff9c9c; }
+  #story li span.failure { display:block; margin-top:3px; color:var(--edge); font-size:12.5px; line-height:1.4; }
+  #story li span.failure .ev { display:inline-block; margin-left:6px; padding:0 6px; border:1px solid var(--line2); border-radius:999px; color:var(--muted); font-size:11.5px; }
+  #story li.fail.later { opacity:.65; }  /* the note of a failing line stays readable when the replay dims it */
   body.story-open header .tools > :not(#storyBtn), body.story-open #hint { display:none !important; }
 </style>
 <section id="story" aria-label="Story" hidden></section>
@@ -117,7 +125,7 @@
     // the number of a step that names no origin sits on the corner of its piece
     steps.forEach((s, i) => {
       if (s.from) return;
-      const num = el('span', 'num', String(i + 1)), box = drawing.querySelector(`[data-piece="${s.piece}"]`);
+      const num = el('span', s.fails ? 'num fail' : 'num', String(i + 1)), box = drawing.querySelector(`[data-piece="${s.piece}"]`);
       num.dataset.badge = i + 1;
       box.appendChild(num);
     });
@@ -125,15 +133,16 @@
     list.dataset.steps = '';
     section.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, el('div', 'replay', null, counter, back, next, showAll), list));  // in the page before the tags are measured
     steps.forEach((s, i) => {
-      const line = el('li', '', null, el('span', 'num', String(i + 1)), el('div', '', null, el('b', '', plain(s)), ...(s.note ? [el('span', 'note', s.note)] : [])));
+      const failure = s.fails && el('span', 'failure', s.fails.note, el('span', 'ev', EV[s.fails.evidence]));
+      const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)), el('div', '', null, el('b', '', plain(s)), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : [])));
       line.onclick = () => replay(i + 1);
       list.appendChild(line);
       if (!s.from) return;
       const curve = arrowOf(s, at, both(s));
       svg.appendChild(svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`,
-        fill: 'none', stroke: '#c9d3dc', 'stroke-width': 1.6, 'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1 }));
+        fill: 'none', stroke: '#c9d3dc', 'stroke-width': 1.6, 'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) }));
       // the number and the text of the arrow go together, on its line at the spot nearest the middle where they cover no piece or other tag
-      const badge = el('span', 'num', String(i + 1)), label = el('span', '', plain(s)), tag = el('div', 'stag', null, badge, label);
+      const badge = el('span', s.fails ? 'num fail' : 'num', String(i + 1)), label = el('span', s.fails ? 'fail' : '', plain(s)), tag = el('div', 'stag', null, badge, label);
       badge.dataset.badge = i + 1; label.dataset.label = i + 1;
       drawing.appendChild(tag);
       const w = tag.offsetWidth, h = tag.offsetHeight, side = w / 2 + 10;

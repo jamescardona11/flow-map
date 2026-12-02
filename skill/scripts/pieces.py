@@ -224,6 +224,12 @@ def check(arch, mp):
             if st["piece"] not in nodes: bad.append(f"walkthrough {t['id']} step {i}: unknown piece {st['piece']}")
             if st.get("from") and (st["from"], st["piece"]) not in pairs: bad.append(f"walkthrough {t['id']} step {i}: no arrow {st['from']} → {st['piece']}")
             if st.get("screen") and st["screen"] not in screens: bad.append(f"walkthrough {t['id']} step {i}: unknown screen {st['screen']}")
+            if "fails" in st:
+                failure = st["fails"]
+                if not isinstance(failure, dict): bad.append(f"walkthrough {t['id']} step {i}: fails must be an object {{note, evidence}}")
+                else:
+                    if not _is_text(failure.get("note")): bad.append(f"walkthrough {t['id']} step {i}: fails needs a note (text) that says what shows the failure")
+                    if failure.get("evidence") not in EVIDENCE: bad.append(f"walkthrough {t['id']} step {i}: fails evidence must be one of {sorted(EVIDENCE)}")
     if "story" in arch:
         story = arch["story"]
         if not isinstance(story, dict): bad.append("story: must be an object {flow, claim}")
