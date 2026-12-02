@@ -224,6 +224,13 @@ def check(arch, mp):
             if st["piece"] not in nodes: bad.append(f"walkthrough {t['id']} step {i}: unknown piece {st['piece']}")
             if st.get("from") and (st["from"], st["piece"]) not in pairs: bad.append(f"walkthrough {t['id']} step {i}: no arrow {st['from']} → {st['piece']}")
             if st.get("screen") and st["screen"] not in screens: bad.append(f"walkthrough {t['id']} step {i}: unknown screen {st['screen']}")
+    if "story" in arch:
+        story = arch["story"]
+        if not isinstance(story, dict): bad.append("story: must be an object {flow, claim}")
+        else:
+            declared = set(tour_ids) - {t.get("id") for t in _items(arch, "traces", "pieces.json", bad)}  # a trace is a capture, not a flow somebody wrote
+            if story.get("flow") not in declared: bad.append(f"story: flow {story.get('flow')!r} is not the id of a walkthrough of pieces.json")
+            if not _is_text(story.get("claim")): bad.append("story: needs a claim (text)")
     for c in cards:
         if c.get("piece") not in nodes: bad.append(f"card {c.get('id')}: unknown piece {c.get('piece')}")
         if not (_is_text(c.get("q")) and _is_text(c.get("a"))): bad.append(f"card {c.get('id')}: needs q and a (text)")
@@ -417,6 +424,10 @@ def build(folder, accept):
     used = {s["flow"] for s in mp["screens"]}
     mp["flows"] = [f for f in mp["flows"] if f["id"] in used]  # a view with no piece left is not drawn
     mp["edges"] = [e for e in mp["edges"] if not (e["from"] in ids and e["to"] in ids)] + [{"from": e["from"], "to": e["to"], "action": e.get("label", ""), "kind": e.get("kind", "call"), "highlight": bool(e.get("highlight"))} for e in arch["edges"]]
+    if not arch.get("session"):  # a map of pieces that is not a live session is a system map; its source may name the story it opens on
+        mp["kind"] = "system"
+        if "story" in arch: mp["story"] = arch["story"]
+        else: mp.pop("story", None)
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     changed = [{**m, "at": now} for m in mutations(lock["arch"], arch)] if "arch" in lock else []
     log = (changed + lock.get("changes", []))[:60]

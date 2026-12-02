@@ -19,6 +19,7 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
   "edges": [{"from": "t5-agent", "to": "t6-gate", "label": "asks for a tool", "kind": "call", "highlight": true}],
   "walkthroughs": [{"id": "turn", "title": "One turn", "steps": [
     {"piece": "t6-gate", "from": "t5-agent", "title": "6 · Asks for a tool", "note": "Short.", "event": "TOOL_CALL_START", "screen": "r4-steps"}]}],
+  "story": {"flow": "turn", "claim": "What this map asserts, in one sentence."},
   "traces": [{"id": "real-turn", "title": "One real turn", "file": "traces/turn.json", "rules": [
     {"match": "^TOOL_CALL_START$", "piece": "t6-gate", "from": "t5-agent", "title": "Asks for a tool", "note": "Short."}]}],
   "cards": [{"id": "scope", "q": "Can the model choose the scope?", "a": "No.", "piece": "t6-gate", "screen": "r4-steps"}],
@@ -43,6 +44,7 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | `confirmed` on a node, risk or decision | the date `YYYY-MM-DD` on which the item was last created, changed or re-confirmed. It must be a real date and not in the future, or the build refuses it. A risk or decision that has one shows «confirmada YYYY-MM-DD» on the page. A date is the only record of age: there is no `stale` status. A stale item is an active one whose `confirmed` is old, worked out when the map is read, never stored |
 | `pinned` on any item | `true`: the live updater of a session map never changes or removes it |
 | `walkthroughs[].steps[].from` | needs an arrow `from` → `piece` |
+| `story` | the flow the map opens on: `flow` is the `id` of one of `walkthroughs` (a trace is refused) and `claim` is the sentence the story proves, shown as its title. The build refuses an unknown flow or a missing claim. The app lays the story out from the steps alone: a step with a `from` is an arrow numbered by its position, a step without one puts its number on its piece. A leading `N · ` in a step title is not shown again. A source with no `story` builds a map that opens on the atlas, as before |
 | `nodes[].opens` | another view of the map: the inside of this piece. The view is hidden until the piece is opened |
 | `nodes[].uml` | UML diagrams of the piece, shown inline on its page under «Diagramas UML». Each is `{title, kind, file, caption?}`; `file` is an `.svg` inside the map folder with no script. Write the diagram as Mermaid and render it with `tools/render-uml.ts` of the Flow Map app (`MERMAID_JS=<mermaid.min.js> node tools/render-uml.ts <dir of .mmd> <map>/uml`). A click on a diagram opens it enlarged over the page, fitted to the window, with buttons to zoom in, zoom out and reset; Escape, the close button or a click outside the diagram closes it. The build refuses a missing, unsafe or non-svg file |
 | `nodes[].sections` | headed lists of text on the page of the piece, above its connections, in the given order. Each is `{title, items: [text, ...]}`. A session map keeps four on the node `session`, and the program adds the task list of the session as a fifth («Tareas (…)»). The build refuses a section without a title or with items that are not texts |

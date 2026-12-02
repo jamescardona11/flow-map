@@ -233,6 +233,60 @@ async function pickerWorld() {
   const page = await browser.newPage();
   return { base, page, folder, async close() { await browser.close(); await server.close(); for (const listener of sockets) await new Promise<void>((done) => listener.close(() => done())); sleepers.forEach((sleeper) => sleeper.kill()); await rm(root, { recursive: true, force: true }); } };
 }
+// The two example stories kept with the tests (test/map-examples). What each one must show is written out here, not read back from its source:
+// the text of a step has no "N · " in front, whatever its title says; a step with no `from` has no arrow and puts its number on its piece.
+const EXAMPLE_STORIES = [
+  { name: "evals-story", claim: "A metric that is not declared disappears without error",
+    pieces: { console: "Console", gateway: "Gateway", catalog: "Dataset catalog", worker: "Durable worker", runner: "Experiment runner", replay: "Replay service", scorers: "Scorers", judge: "LLM judge", store: "Results store" } as Record<string, string>,
+    steps: [
+      { piece: "gateway", from: "console", text: "A person launches the experiment" }, { piece: "catalog", from: "gateway", text: "The dataset is looked up" },
+      { piece: "worker", from: "gateway", text: "The run is queued" }, { piece: "runner", from: "worker", text: "The orchestrator starts" },
+      { piece: "replay", from: "runner", text: "The runner replays" }, { piece: "scorers", from: "runner", text: "Every item is scored" },
+      { piece: "judge", from: "scorers", text: "A judge grades an answer" }, { piece: "store", from: "runner", text: "The scores are saved" }] },
+  { name: "session-story", claim: "A reported defect becomes a test and then a fix",
+    pieces: { claude: "Claude", tests: "Test suite", viewer: "Viewer", repo: "Repository" } as Record<string, string>,
+    steps: [
+      { piece: "claude", from: null, text: "Receives a defect report" }, { piece: "tests", from: "claude", text: "Writes a test that fails" },
+      { piece: "viewer", from: "claude", text: "Changes the viewer" }, { piece: "tests", from: "viewer", text: "The test runs against the change" },
+      { piece: "claude", from: "tests", text: "The test passes" }, { piece: "repo", from: "claude", text: "Saves the change" }] },
+];
+const readExample = async (name: string) => JSON.parse(await readFile(join(import.meta.dirname, "..", "test", "map-examples", name, "pieces.json"), "utf8"));
+// The server with one map open and a Chromium page of 1440 x 900 on it. `open` makes the server show another map folder.
+async function openedMap(root: string, folder: string) {
+  const server = await createServer({ port: 0, dataDir: join(root, "data") });
+  const base = `http://127.0.0.1:${server.port}`;
+  const open = (path: string) => fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+  await open(folder);
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(base + "/");
+  return { page, base, open, async close() { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); } };
+}
+type OpenedMap = Awaited<ReturnType<typeof openedMap>>;
+// The story view is the element #story: the claim in its h1, `[data-piece=id]` for each piece, `path[data-arrow=n]` and `[data-label=n]` for each step that
+// names an origin, `[data-badge=n]` for the number of every step, and `ol[data-steps]` for the list. `#story .drawing` holds the pieces and the arrows.
+const storyIsShown = (page: Page) => page.evaluate(() => { const s = document.getElementById("story"); return !!s && s.getClientRects().length > 0 && !!s.querySelector("h1"); });
+// Where everything of the open story is, so two openings can be compared and the texts can be checked against each other
+const storyGeometry = (page: Page) => page.evaluate(() => {
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const box = (e: Element) => { const r = e.getBoundingClientRect(); return { x: round(r.left), y: round(r.top), w: round(r.width), h: round(r.height) }; };
+  const all = (selector: string) => Array.from(document.querySelectorAll("#story " + selector));
+  return {
+    claim: box(all("h1")[0]!), steps: box(all("ol[data-steps]")[0]!), drawing: box(all(".drawing")[0]!),
+    pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...box(e) })),
+    labels: all("[data-label]").map((e) => ({ n: e.getAttribute("data-label")!, ...box(e) })),
+    badges: all("[data-badge]").map((e) => ({ n: e.getAttribute("data-badge")!, ...box(e) })),
+    arrows: all("path[data-arrow]").map((e) => ({ n: e.getAttribute("data-arrow")!, d: e.getAttribute("d")! })),
+  };
+});
+type Box = { x: number; y: number; w: number; h: number };
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const buttonsNamed = (page: Page, name: string) => page.evaluate((n: string) => Array.from(document.querySelectorAll("button")).filter((b) => b.textContent?.trim() === n && b.getClientRects().length > 0).length, name);
+const pressButton = (page: Page, name: string) => page.evaluate((n: string) => (Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === n && b.getClientRects().length > 0) as HTMLElement).click(), name);
+// The pieces of the atlas, where each one is in the canvas (independent of the zoom)
+const atlasPieces = (page: Page) => page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll("#canvas .node")).filter((n) => n.getClientRects().length > 0).map((n) => [n.id, [(n as HTMLElement).offsetLeft, (n as HTMLElement).offsetTop]])));
+
 const scenarios: Record<string, () => Promise<string>> = {
   // SP1: a map that was never linked can still ask Claude (the app's own worker)
   async unlinkedCanAsk() {
@@ -2840,6 +2894,143 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (problems.length) throw new Error(problems.join(" | "));
       return "ok";
     } finally { await w.close(); }
+  },
+  // A map whose source names a story opens on it: the claim, each piece once, a numbered arrow for each step that has an origin, the same steps listed beside
+  async storyOpensFirst() {
+    const problems: string[] = [];
+    for (const story of EXAMPLE_STORIES) {
+      const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+      const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+      try {
+        await until(`${story.name} opens on its story`, () => storyIsShown(w.page));
+        const seen = await w.page.evaluate(() => {
+          const text = (e: Element | null | undefined) => (e?.textContent ?? "").trim();
+          const all = (selector: string) => Array.from(document.querySelectorAll("#story " + selector));
+          return {
+            title: text(all("h1")[0]), pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece"), text: text(e) })),
+            arrows: all("path[data-arrow]").map((e) => e.getAttribute("data-arrow")), labels: all("[data-label]").map((e) => ({ n: e.getAttribute("data-label"), text: text(e) })),
+            badges: all("[data-badge]").map((e) => ({ n: e.getAttribute("data-badge"), text: text(e) })), list: all("ol[data-steps] > li").map((e) => text(e)) };
+        });
+        const geometry = await storyGeometry(w.page);
+        const say = (problem: string) => problems.push(`${story.name}: ${problem}`);
+        if (seen.title !== story.claim) say(`the title is ${JSON.stringify(seen.title)}, not the claim`);
+        const ids = seen.pieces.map((p) => p.id).sort(), wanted = Object.keys(story.pieces).sort();
+        if (JSON.stringify(ids) !== JSON.stringify(wanted)) say(`the pieces drawn are ${JSON.stringify(ids)}, expected each of ${JSON.stringify(wanted)} once`);
+        for (const p of seen.pieces) if (p.id && !p.text.includes(story.pieces[p.id] ?? "\0")) say(`the piece ${p.id} does not show its name ${story.pieces[p.id]}: ${JSON.stringify(p.text)}`);
+        const withOrigin = story.steps.flatMap((s, i) => (s.from ? [String(i + 1)] : []));
+        if (JSON.stringify(seen.arrows) !== JSON.stringify(withOrigin)) say(`the arrows are ${JSON.stringify(seen.arrows)}, expected one for each step with an origin: ${JSON.stringify(withOrigin)}`);
+        story.steps.forEach((s, i) => {
+          const n = String(i + 1), label = seen.labels.find((l) => l.n === n), badge = seen.badges.find((b) => b.n === n);
+          if (s.from && label?.text !== s.text) say(`the arrow of step ${n} says ${JSON.stringify(label?.text)}, expected ${JSON.stringify(s.text)}`);
+          if (badge?.text !== n) say(`the number of step ${n} is ${JSON.stringify(badge?.text)}`);
+          if (!seen.list[i]?.includes(s.text)) say(`item ${n} of the list is ${JSON.stringify(seen.list[i])}, expected ${JSON.stringify(s.text)}`);
+          if (!s.from) {  // no origin: the number sits on the piece
+            const on = geometry.pieces.find((p) => p.id === s.piece), at = geometry.badges.find((b) => b.n === n);
+            if (!on || !at || !overlaps(on, at)) say(`the number of step ${n}, which has no origin, is not on its piece ${s.piece}`);
+          }
+        });
+        if (seen.list.length !== story.steps.length) say(`the list has ${seen.list.length} items, expected ${story.steps.length}`);
+        const apart = geometry.steps.x >= geometry.drawing.x + geometry.drawing.w - 1 || geometry.steps.x + geometry.steps.w <= geometry.drawing.x + 1;
+        if (overlaps(geometry.steps, geometry.drawing) || !apart) say("the list of steps is not beside the drawing");
+      } finally { await w.close(); }
+    }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // In a 1440 x 900 window no text covers another text or a piece, and the same story is drawn in the same places when it is opened again or built again
+  async storyLayoutIsClean() {
+    const problems: string[] = [];
+    for (const story of EXAMPLE_STORIES) {
+      const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+      const source = await readExample(story.name);
+      const w = await openedMap(root, await buildPiecesMap(root, source));
+      try {
+        await until(`${story.name} opens on its story`, () => storyIsShown(w.page));
+        const first = await storyGeometry(w.page);
+        // a number may sit on its own piece when its step has no origin: that is where the story puts it
+        const things: { what: string; box: Box; piece?: string; numberOn?: string }[] = [
+          { what: "the claim", box: first.claim }, { what: "the list of steps", box: first.steps },
+          ...first.pieces.map((p) => ({ what: `the piece ${p.id}`, box: p, piece: p.id })), ...first.labels.map((l) => ({ what: `the text of step ${l.n}`, box: l })),
+          ...first.badges.map((b) => { const step = story.steps[Number(b.n) - 1]!; return { what: `the number of step ${b.n}`, box: b, ...(step.from ? {} : { numberOn: step.piece }) }; })];
+        things.forEach((a, i) => things.slice(i + 1).forEach((b) => {
+          const intended = (a.numberOn !== undefined && a.numberOn === b.piece) || (b.numberOn !== undefined && b.numberOn === a.piece);
+          if (overlaps(a.box, b.box) && !intended) problems.push(`${story.name}: ${a.what} is drawn over ${b.what}`);
+        }));
+        await w.page.reload();
+        await until(`${story.name} opens on its story again`, () => storyIsShown(w.page));
+        if (JSON.stringify(await storyGeometry(w.page)) !== JSON.stringify(first)) problems.push(`${story.name}: opened again, something is in another place`);
+        const again = await mkdtemp(join(tmpdir(), "fe-story-"));
+        try {
+          await w.open(await buildPiecesMap(again, source));
+          await w.page.goto(w.base + "/");
+          await until(`${story.name} built again opens on its story`, () => storyIsShown(w.page));
+          if (JSON.stringify(await storyGeometry(w.page)) !== JSON.stringify(first)) problems.push(`${story.name}: built again from the same source, something is in another place`);
+        } finally { await rm(again, { recursive: true, force: true }); }
+      } finally { await w.close(); }
+    }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // A map with no story opens as it does today; from a story, one control goes to the atlas (the same map of all the pieces) and one comes back
+  async storyAtlasToggle() {
+    const problems: string[] = [];
+    const source = await readExample("evals-story"), withoutStory = { ...source };
+    delete withoutStory.story;
+    const pieceIds = Object.keys(EXAMPLE_STORIES[0]!.pieces).concat("sampler").sort();
+    const atlasShown = (page: Page) => page.evaluate(() => { const s = document.getElementById("story"); return (!s || s.getClientRects().length === 0) && Array.from(document.querySelectorAll("#canvas .node")).some((n) => n.getClientRects().length > 0); });
+    const idsOf = (shown: Record<string, number[]>) => Object.keys(shown).map((id) => id.replace(/^node-/, "")).sort();  // the id of a node element is the piece id with a prefix
+    const rootOf = () => mkdtemp(join(tmpdir(), "fe-story-"));
+    const cases: { what: string; folder: (root: string) => Promise<string>; story: boolean; expectCount: number }[] = [
+      { what: "a map with a story", folder: (root) => buildPiecesMap(root, source), story: true, expectCount: pieceIds.length },
+      { what: "a map of pieces built before the story existed", expectCount: pieceIds.length, story: false, folder: async (root) => {
+        const folder = await buildPiecesMap(root, withoutStory), path = join(folder, "map.json"), map = JSON.parse(await readFile(path, "utf8"));
+        delete map.kind; delete map.story;
+        await writeFile(path, JSON.stringify(map));
+        return folder;
+      } },
+      { what: "a map of screens", expectCount: 2, story: false, folder: async (root) => {
+        const folder = join(root, "map"), image = join(root, "capture.png");
+        await writeFile(image, PNG);
+        await skillCli(["init", folder, "--title", "Shop", "--platform", "web"]);
+        await skillCli(["add", folder, "--id", "a1-home", "--title", "Home", "--flow", "main", "--image", image]);
+        await skillCli(["add", folder, "--id", "a2-cart", "--title", "Cart", "--flow", "main", "--image", image, "--from", "a1-home", "--action", "tap «Cart»"]);
+        return folder;
+      } }];
+    // the atlas of the same pieces with no story is the picture the atlas of the story must give
+    const baselineRoot = await rootOf();
+    const baseline = await openedMap(baselineRoot, await buildPiecesMap(baselineRoot, withoutStory));
+    let expected: Record<string, number[]>;
+    try { await until("the baseline atlas is drawn", () => atlasShown(baseline.page)); expected = await atlasPieces(baseline.page); } finally { await baseline.close(); }
+    for (const c of cases) {
+      const root = await rootOf();
+      const folder = await c.folder(root);
+      const w: OpenedMap = await openedMap(root, folder);
+      const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
+      try {
+        if (c.story) {
+          await until("it opens on its story", () => storyIsShown(w.page));
+          if ((await buttonsNamed(w.page, "Atlas")) !== 1 || (await buttonsNamed(w.page, "Story")) !== 0) say("the story does not offer one control named Atlas and no other");
+          await pressButton(w.page, "Atlas");
+          await until("the atlas is drawn", () => atlasShown(w.page));
+          if ((await buttonsNamed(w.page, "Story")) !== 1 || (await buttonsNamed(w.page, "Atlas")) !== 0) say("the atlas does not offer one control named Story and no other");
+          if (JSON.stringify(await atlasPieces(w.page)) !== JSON.stringify(expected)) say("the atlas is not the map of all the pieces as it is drawn with no story");
+          await pressButton(w.page, "Story");
+          await until("the story is back", () => storyIsShown(w.page));
+          await pressButton(w.page, "Atlas");
+          await until("the atlas is back", () => atlasShown(w.page));
+          if (JSON.stringify(await atlasPieces(w.page)) !== JSON.stringify(expected)) say("after going back and forth the atlas is not as it was");
+          if (await readFile(join(folder, "layout.json"), "utf8").catch(() => null)) say("looking at the story saved positions in layout.json");
+        } else {
+          await until("the map is drawn", () => atlasShown(w.page));
+          const shown = await atlasPieces(w.page);
+          if (Object.keys(shown).length !== c.expectCount) say(`${Object.keys(shown).length} nodes are drawn, expected ${c.expectCount}`);
+          if (c.expectCount === pieceIds.length && JSON.stringify(idsOf(shown)) !== JSON.stringify(pieceIds)) say(`the pieces drawn are ${JSON.stringify(idsOf(shown))}`);
+          if ((await buttonsNamed(w.page, "Atlas")) + (await buttonsNamed(w.page, "Story")) !== 0) say("it offers a control to the story or to the atlas, and it has no story");
+        }
+      } finally { await w.close(); }
+    }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
   },
 };
 

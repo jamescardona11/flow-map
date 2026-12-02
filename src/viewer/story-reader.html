@@ -1,0 +1,125 @@
+<!-- The story of one flow: what a map of pieces opens on when its source names a story (map.json `kind: "system"` and `story: {flow, claim}`).
+     Appended to the viewer page by map-page.ts. The place of every piece and arrow is worked out here from the steps alone: nothing is stored,
+     nothing is random, and the order the map was loaded in does not matter. The atlas underneath is the viewer's own and is not touched. -->
+<style>
+  #story { position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; background:var(--bg); display:flex; gap:32px; align-items:flex-start; padding:26px clamp(24px, 4vw, 48px) 60px; }
+  #story .main { flex:1; min-width:0; }
+  #story h1 { margin:0 0 18px; font-size:24px; line-height:1.25; font-weight:650; max-width:900px; }
+  #story .drawing { position:relative; }
+  #story .drawing svg { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }
+  #story .sp { position:absolute; display:flex; align-items:center; justify-content:center; text-align:center; padding:4px 10px; border:1.5px solid var(--line2); border-radius:12px; background:var(--panel);
+    font:600 14px/1.25 ui-monospace,"SF Mono",Menlo,monospace; overflow-wrap:anywhere; }
+  #story .stag { position:absolute; display:flex; align-items:center; gap:6px; padding:2px 8px 2px 2px; border-radius:999px; background:var(--bg); }
+  #story .num { flex:none; width:22px; height:22px; border-radius:50%; border:1.5px solid var(--edge); background:var(--bg); color:var(--edge); font:700 11.5px/19px system-ui; text-align:center; }
+  #story .sp .num { position:absolute; left:-11px; top:-11px; }
+  #story .stag [data-label] { max-width:150px; font-size:12.5px; line-height:1.25; color:var(--fg); }
+  #story aside { flex:none; width:340px; }
+  #story ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:12px; }
+  #story li { display:flex; gap:10px; align-items:flex-start; }
+  #story li b { display:block; font-size:14px; font-weight:600; }
+  #story li span.note { display:block; color:var(--muted); font-size:12.5px; line-height:1.4; }
+  body.story-open header .tools > :not(#storyBtn), body.story-open #hint { display:none !important; }
+</style>
+<section id="story" aria-label="Story" hidden></section>
+<script>
+(function () {
+  const flow = DATA.kind === 'system' && DATA.story && (meta.walkthroughs || []).find(t => t.id === DATA.story.flow && !t.real);
+  const steps = flow ? flow.steps.filter(s => byId[s.piece]) : [];
+  if (!steps.length || !DATA.story.claim) return;
+
+  const PIECE_W = 150, PIECE_H = 48, SLOT_W = 290, MIN_SLOTS = 3, LAYER_PITCH = 140, SHIFT = 14, GAP = 8;
+  const plain = step => (step.title || byId[step.piece].title).replace(/^\s*\d+\s*·\s*/, '');
+
+  // Where each piece goes: a layer for each piece (the longest chain of arrows that reaches it, an arrow that closes a loop not counted),
+  // and in a layer the pieces in the order the steps first name them, spread over the width the widest layer needs.
+  function placePieces() {
+    const ids = [];
+    steps.forEach(s => [s.from, s.piece].forEach(id => { if (id && !ids.includes(id)) ids.push(id); }));
+    const next = Object.fromEntries(ids.map(id => [id, []]));
+    const reaches = (a, b, seen = new Set()) => a === b || (!seen.has(a) && seen.add(a) && next[a].some(n => reaches(n, b, seen)));
+    const forward = steps.map(s => {
+      if (!s.from || reaches(s.piece, s.from)) return false;
+      next[s.from].push(s.piece);
+      return true;
+    });
+    const layer = Object.fromEntries(ids.map(id => [id, 0]));
+    ids.forEach(() => steps.forEach((s, i) => { if (forward[i]) layer[s.piece] = Math.max(layer[s.piece], layer[s.from] + 1); }));
+    const rows = [];
+    ids.forEach(id => (rows[layer[id]] ||= []).push(id));
+    const width = Math.max(MIN_SLOTS, ...rows.map(r => r.length)) * SLOT_W, at = {};
+    rows.forEach((row, y) => row.forEach((id, i) => { at[id] = { x: (i + 0.5) * width / row.length, y: y * LAYER_PITCH }; }));
+    return { at, width, height: (rows.length - 1) * LAYER_PITCH + PIECE_H };
+  }
+
+  // The arrow of a step: down from the bottom of its origin to the top of its piece; one that goes back up leaves the top and reaches the bottom.
+  // Two pieces with arrows both ways keep them apart by a few pixels.
+  function arrowOf(step, at, both) {
+    const a = at[step.from], b = at[step.piece], down = b.y > a.y, shift = both ? (down ? SHIFT : -SHIFT) : 0;
+    const start = { x: a.x + shift, y: a.y + (down ? PIECE_H : 0) }, end = { x: b.x + shift, y: b.y + (down ? 0 : PIECE_H) };
+    const k = Math.max(30, Math.abs(end.y - start.y) / 2) * (down ? 1 : -1);
+    return [start, { x: start.x, y: start.y + k }, { x: end.x, y: end.y - k }, end];
+  }
+
+  function draw() {
+    const section = $('story'), { at, width, height } = placePieces();
+    const both = (s) => steps.some(t => t.from === s.piece && t.piece === s.from);
+    const drawing = el('div', 'drawing');
+    drawing.style.width = width + 'px'; drawing.style.height = height + 'px';
+    const svg = svgEl('svg', { width, height });
+    svg.appendChild(svgEl('defs', {})).innerHTML = '<marker id="story-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker>';
+    drawing.appendChild(svg);
+    const taken = [];
+    Object.entries(at).forEach(([id, p]) => {
+      const box = el('div', 'sp', byId[id].title);
+      box.dataset.piece = id;
+      Object.assign(box.style, { left: p.x - PIECE_W / 2 + 'px', top: p.y + 'px', width: PIECE_W + 'px', height: PIECE_H + 'px' });
+      drawing.appendChild(box);
+      taken.push({ x: p.x - PIECE_W / 2 - GAP, y: p.y - GAP, w: PIECE_W + 2 * GAP, h: PIECE_H + 2 * GAP });
+    });
+    // the number of a step that names no origin sits on the corner of its piece
+    steps.forEach((s, i) => {
+      if (s.from) return;
+      const num = el('span', 'num', String(i + 1)), box = drawing.querySelector(`[data-piece="${s.piece}"]`);
+      num.dataset.badge = i + 1;
+      box.appendChild(num);
+    });
+    const list = el('ol');
+    list.dataset.steps = '';
+    section.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, list));  // in the page before the tags are measured
+    steps.forEach((s, i) => {
+      list.appendChild(el('li', '', null, el('span', 'num', String(i + 1)), el('div', '', null, el('b', '', plain(s)), ...(s.note ? [el('span', 'note', s.note)] : []))));
+      if (!s.from) return;
+      const curve = arrowOf(s, at, both(s));
+      svg.appendChild(svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`,
+        fill: 'none', stroke: '#c9d3dc', 'stroke-width': 1.6, 'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1 }));
+      // the number and the text of the arrow go together, on its line at the spot nearest the middle where they cover no piece or other tag
+      const badge = el('span', 'num', String(i + 1)), label = el('span', '', plain(s)), tag = el('div', 'stag', null, badge, label);
+      badge.dataset.badge = i + 1; label.dataset.label = i + 1;
+      drawing.appendChild(tag);
+      const w = tag.offsetWidth, h = tag.offsetHeight, side = w / 2 + 10;
+      const spots = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8].map(t => {
+        const p = curveAt(curve, t), q = curveAt(curve, t + 0.01), r = curveAt(curve, t - 0.01), len = Math.hypot(q.x - r.x, q.y - r.y) || 1;
+        return { p, n: { x: -(q.y - r.y) / len, y: (q.x - r.x) / len } };
+      });
+      const candidates = [0, side, -side].flatMap(off => spots.map(({ p, n }) => ({ x: p.x + n.x * off, y: p.y + n.y * off })));
+      const free = c => c.x - w / 2 >= 0 && c.x + w / 2 <= width && !taken.some(r => c.x - w / 2 < r.x + r.w && c.x + w / 2 > r.x && c.y - h / 2 < r.y + r.h && c.y + h / 2 > r.y);
+      const spot = candidates.find(free) || candidates[0];
+      tag.style.left = spot.x - w / 2 + 'px'; tag.style.top = spot.y - h / 2 + 'px';
+      taken.push({ x: spot.x - w / 2 - GAP / 2, y: spot.y - h / 2 - GAP / 2, w: w + GAP, h: h + GAP });
+    });
+  }
+
+  const button = el('button', '', 'Atlas');
+  button.id = 'storyBtn';
+  const show = open => {
+    $('story').hidden = !open;
+    document.body.classList.toggle('story-open', open);
+    button.textContent = open ? 'Atlas' : 'Story';
+  };
+  button.onclick = () => show($('story').hidden);
+  document.querySelector('header .tools').prepend(button);
+  $('story').hidden = false;  // drawn while shown: the tags are placed by what the browser measures
+  draw();
+  show(true);
+})();
+</script>

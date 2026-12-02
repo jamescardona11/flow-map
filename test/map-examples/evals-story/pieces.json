@@ -1,0 +1,225 @@
+{
+ "title": "Experiments framework",
+ "nodes": [
+  {
+   "id": "console",
+   "view": "System",
+   "type": "actor",
+   "title": "Console",
+   "lines": [
+    "where runs start"
+   ],
+   "summary": "The screen where a person launches an experiment and reads its results."
+  },
+  {
+   "id": "gateway",
+   "view": "System",
+   "type": "service",
+   "title": "Gateway",
+   "lines": [
+    "API of experiments"
+   ],
+   "summary": "Receives the request, validates it and queues the run."
+  },
+  {
+   "id": "catalog",
+   "view": "System",
+   "type": "service",
+   "title": "Dataset catalog",
+   "lines": [
+    "known datasets"
+   ],
+   "summary": "Finds the definition of a dataset by name."
+  },
+  {
+   "id": "worker",
+   "view": "System",
+   "type": "service",
+   "title": "Durable worker",
+   "lines": [
+    "retries a run"
+   ],
+   "summary": "Takes a queued run and executes it, retrying on failure."
+  },
+  {
+   "id": "runner",
+   "view": "System",
+   "type": "service",
+   "title": "Experiment runner",
+   "lines": [
+    "orchestrates a run"
+   ],
+   "summary": "Drives one run: replays, scores and saves."
+  },
+  {
+   "id": "replay",
+   "view": "System",
+   "type": "external",
+   "title": "Replay service",
+   "lines": [
+    "runs the product"
+   ],
+   "summary": "Replays each sample through the product under test."
+  },
+  {
+   "id": "scorers",
+   "view": "System",
+   "type": "service",
+   "title": "Scorers",
+   "lines": [
+    "score each item"
+   ],
+   "summary": "Compute the metrics of every replayed item."
+  },
+  {
+   "id": "judge",
+   "view": "System",
+   "type": "external",
+   "title": "LLM judge",
+   "lines": [
+    "grades answers"
+   ],
+   "summary": "A model that grades the answers a scorer cannot grade."
+  },
+  {
+   "id": "store",
+   "view": "System",
+   "type": "database",
+   "title": "Results store",
+   "lines": [
+    "keeps scores"
+   ],
+   "summary": "Keeps datasets, samples, runs and scores."
+  },
+  {
+   "id": "sampler",
+   "view": "System",
+   "type": "service",
+   "title": "Daily sampler",
+   "lines": [
+    "picks real sessions"
+   ],
+   "summary": "Proposes sessions to become samples; not part of the story."
+  }
+ ],
+ "edges": [
+  {
+   "from": "console",
+   "to": "gateway",
+   "label": "launches an experiment",
+   "kind": "call"
+  },
+  {
+   "from": "gateway",
+   "to": "catalog",
+   "label": "looks up the dataset",
+   "kind": "call"
+  },
+  {
+   "from": "gateway",
+   "to": "worker",
+   "label": "queues the run",
+   "kind": "call"
+  },
+  {
+   "from": "worker",
+   "to": "runner",
+   "label": "executes the run",
+   "kind": "call"
+  },
+  {
+   "from": "runner",
+   "to": "replay",
+   "label": "replays the samples",
+   "kind": "call"
+  },
+  {
+   "from": "runner",
+   "to": "scorers",
+   "label": "scores each item",
+   "kind": "call"
+  },
+  {
+   "from": "scorers",
+   "to": "judge",
+   "label": "asks a model to grade",
+   "kind": "call"
+  },
+  {
+   "from": "runner",
+   "to": "store",
+   "label": "saves the scores",
+   "kind": "write"
+  },
+  {
+   "from": "sampler",
+   "to": "store",
+   "label": "creates samples",
+   "kind": "write"
+  }
+ ],
+ "walkthroughs": [
+  {
+   "id": "experiment",
+   "title": "One experiment",
+   "steps": [
+    {
+     "piece": "gateway",
+     "from": "console",
+     "title": "1 · A person launches the experiment",
+     "note": "The console sends the configuration."
+    },
+    {
+     "piece": "catalog",
+     "from": "gateway",
+     "title": "2 · The dataset is looked up",
+     "note": "By name."
+    },
+    {
+     "piece": "worker",
+     "from": "gateway",
+     "title": "3 · The run is queued",
+     "note": "It answers at once."
+    },
+    {
+     "piece": "runner",
+     "from": "worker",
+     "title": "4 · The orchestrator starts",
+     "note": "One run at a time."
+    },
+    {
+     "piece": "replay",
+     "from": "runner",
+     "title": "5 · The runner replays",
+     "note": "Each sample goes through the product."
+    },
+    {
+     "piece": "scorers",
+     "from": "runner",
+     "title": "6 · Every item is scored",
+     "note": "One score per metric."
+    },
+    {
+     "piece": "judge",
+     "from": "scorers",
+     "title": "7 · A judge grades an answer",
+     "note": "Only where a scorer cannot."
+    },
+    {
+     "piece": "store",
+     "from": "runner",
+     "title": "8 · The scores are saved",
+     "note": "One row per item and metric."
+    }
+   ]
+  }
+ ],
+ "story": {
+  "flow": "experiment",
+  "claim": "A metric that is not declared disappears without error"
+ },
+ "cards": [],
+ "risks": [],
+ "decisions": [],
+ "glossary": []
+}

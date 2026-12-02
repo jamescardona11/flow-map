@@ -20,6 +20,8 @@ sys.path.insert(0, str(SCRIPTS))
 import flowmap  # noqa: E402
 import pieces  # noqa: E402
 
+EXAMPLES = Path(__file__).resolve().parents[2] / "test" / "map-examples"  # the two example stories, read by the app's browser check too
+
 SOURCE = {
     "title": "Shop",
     "nodes": [
@@ -126,6 +128,44 @@ class PiecesTest(unittest.TestCase):
         with self.assertRaises(flowmap.FlowMapError):
             pieces.build(str(self.root), accept=False)
         self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
+
+    def test_builds_a_map_of_kind_system_with_the_story_of_one_flow_builds_the_same_map_again_and_refuses_a_story_that_names_an_unknown_flow_or_has_no_claim(self):
+        for name, claim, flow, step_count in (("evals-story", "A metric that is not declared disappears without error", "experiment", 8),
+                                              ("session-story", "A reported defect becomes a test and then a fix", "session", 6)):
+            with self.subTest(example=name):
+                source = json.loads((EXAMPLES / name / "pieces.json").read_text())
+                built = []
+                for run in ("first", "again"):  # the same source in two folders: nothing in the map depends on the folder or the time
+                    root = Path(self.tmp.name) / f"{name}-{run}"
+                    flowmap.init(root, title="Example", platform="web")
+                    (root / "pieces.json").write_text(json.dumps(source))
+                    pieces.build(str(root), accept=False)
+                    self.assertEqual(flowmap.check(root), [])
+                    mp = json.loads((root / "map.json").read_text())
+                    built.append({"kind": mp.get("kind"), "story": mp.get("story"), "edges": mp["edges"], "ids": [s["id"] for s in mp["screens"]],
+                                  "walkthroughs": mp["meta"]["walkthroughs"], "placed": [s for s in mp["screens"] if {"x", "y", "pos"} & set(s)]})
+                self.assertEqual(built[0]["kind"], "system")
+                self.assertEqual(built[0]["story"], {"flow": flow, "claim": claim})
+                self.assertEqual(len(built[0]["walkthroughs"][0]["steps"]), step_count)
+                self.assertEqual(built[0]["placed"], [])  # the app works the places out; the map stores none
+                self.assertEqual(built[0], built[1])
+
+        source = json.loads((EXAMPLES / "evals-story" / "pieces.json").read_text())
+        (self.root / "traces").mkdir()
+        (self.root / "traces" / "run.json").write_text(json.dumps([{"at": 0, "name": "RUN_STARTED", "data": ""}]))
+        with_trace = {**source, "traces": [{"id": "real-run", "title": "A real run", "file": "traces/run.json", "rules": [{"match": "^RUN_STARTED$", "piece": "runner"}]}]}
+        story = source["story"]
+        for case, bad in (("a flow that does not exist", {**source, "story": {**story, "flow": "nowhere"}}),
+                          ("no claim", {**source, "story": {"flow": story["flow"]}}),
+                          ("an empty claim", {**source, "story": {**story, "claim": ""}}),
+                          ("a story that is not an object", {**source, "story": "experiment"}),
+                          ("a trace as the flow", {**with_trace, "story": {**story, "flow": "real-run"}})):
+            with self.subTest(refused=case):
+                self.write(bad)
+                self.assertTrue(any("story" in problem for problem in pieces.problems(str(self.root))))
+                with self.assertRaises(flowmap.FlowMapError):
+                    pieces.build(str(self.root), accept=False)
+                self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
 
     def test_a_decision_and_a_risk_keep_their_tags_and_a_tag_with_a_bar_is_refused_naming_the_item(self):
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced", "tags": ["shop", "PHI"]}

@@ -8,6 +8,8 @@ const PLACEHOLDER = "/*__FLOWMAP_DATA__*/";
 const VIEWER_PATH = join(import.meta.dirname, "viewer", "viewer.html");
 // What a map of pieces adds to the page lives in its own file, so the viewer and it change without touching each other.
 const PIECES_PATH = join(import.meta.dirname, "viewer", "pieces-reader.html");
+// The story of one flow, what a map of pieces opens on when its source names one.
+const STORY_PATH = join(import.meta.dirname, "viewer", "story-reader.html");
 
 // Per screen: enough text for the viewer's "screen text" search tier without a page that grows with the trees.
 const SEARCH_TEXT_LIMIT = 4000;
@@ -28,9 +30,9 @@ export async function buildMapPage(folder: string): Promise<string> {
   const checked = await readMap(folder);
   if ("problem" in checked) return buildNoticePage(checked.problem);
   const { map } = checked;
-  const [{ positions: layout }, realFolder, viewer, pieces, search] = await Promise.all([
-    readLayout(folder), realpath(folder), readFile(VIEWER_PATH, "utf8"), readFile(PIECES_PATH, "utf8"), readSearchText(folder, map.screens),
+  const [{ positions: layout }, realFolder, viewer, pieces, story, search] = await Promise.all([
+    readLayout(folder), realpath(folder), readFile(VIEWER_PATH, "utf8"), readFile(PIECES_PATH, "utf8"), readFile(STORY_PATH, "utf8"), readSearchText(folder, map.screens),
   ]);
   const payload = JSON.stringify({ ...map, search, layout, folder: realFolder }).replaceAll("</", "<\\/");
-  return viewer.replace(PLACEHOLDER, () => `const DATA = ${payload};`).replace("</body>", () => `${pieces}</body>`);
+  return viewer.replace(PLACEHOLDER, () => `const DATA = ${payload};`).replace("</body>", () => `${pieces}${story}</body>`);
 }
