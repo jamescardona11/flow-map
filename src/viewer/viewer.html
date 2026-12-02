@@ -323,7 +323,7 @@
   #groupMsg { color:var(--warn); font-size:12px; }
   .pill { display:inline-block; background:var(--warn); color:#000 !important; border-radius:8px; padding:0 6px; font-size:10px; font-weight:700 !important; }
   .apill { background:var(--accent); }
-  .lab { position:absolute; z-index:2; transform:translate(-50%,-50%); font-size:12px; line-height:1.3; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; max-width:180px; text-align:center; }
+  .lab { position:absolute; z-index:2; transform:translate(-50%,-50%); font-size:12px; line-height:1.3; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; width:max-content; max-width:180px; text-align:center; }
   button.lab { height:auto; cursor:pointer; color:var(--fg); }
   button.lab:hover { border-color:var(--accent); background:#161c23; }
   .no-edges #svg > path:not(.front), .no-edges .lab:not(.f) { display:none; }  /* Connections off: the unexplored stubs are not connections yet */
@@ -969,6 +969,15 @@ function layout() {
   Object.entries(custom).forEach(([id, p]) => { if (pos[id]) pos[id] = { x: p.x, y: p.y }; });
   placeZones();
 }
+// A piece with many tags is taller than the row the layout gave it. The rows then open up to the tallest piece, so none reaches the one under it.
+const ROW_GAP = 60;
+function rowsFitPieces() {
+  if (!PIECES) return true;
+  const tallest = Math.max(0, ...screens.filter(s => s.meta.type !== 'screen').map(s => (nodeEl(s.id)?.offsetHeight ?? 0) - shotH(s)));
+  if (tallest + ROW_GAP <= PITCH) return true;
+  PITCH = tallest + ROW_GAP;
+  return false;
+}
 // The title of a flow sits above its screens: it is placed from where they are, not from where the automatic layout put them.
 function zoneBox(flow) {
   const own = screens.filter(s => s.flow === flow.id && pos[s.id] && !inOpenFlow(s.id)).map(s => pos[s.id]);
@@ -1035,6 +1044,23 @@ function label(x, y, text, cls = '', to = null) {
   if (to) { d.title = 'Go to ' + byId[to].title; d.onclick = () => focusScreen(to); }
   $('canvas').appendChild(d);
   drawn?.push(d);
+  return d;
+}
+// The label of an arrow sits on its line, at the spot nearest the middle where it covers no screen, piece or other label.
+const LABEL_SPOTS = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8, 0.15, 0.85];
+const curveAt = ([a, b, c, d], t) => {
+  const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+  return { x: k[0] * a.x + k[1] * b.x + k[2] * c.x + k[3] * d.x, y: k[0] * a.y + k[1] * b.y + k[2] * c.y + k[3] * d.y };
+};
+function edgeLabel(curve, text, to) {
+  const d = label(0, 0, text, '', to), w = d.offsetWidth / 2, h = d.offsetHeight / 2, GAP = 6;
+  const taken = [...screens.map(s => nodeEl(s.id)).filter(n => n?.offsetWidth).map(n => ({ x: n.offsetLeft - GAP, y: n.offsetTop - GAP, w: n.offsetWidth + 2 * GAP, h: n.offsetHeight + 2 * GAP })),
+    ...[...$('canvas').querySelectorAll('.lab')].filter(l => l !== d).map(l => ({ x: l.offsetLeft - l.offsetWidth / 2, y: l.offsetTop - l.offsetHeight / 2, w: l.offsetWidth, h: l.offsetHeight }))];
+  const covers = p => taken.some(r => p.x - w < r.x + r.w && p.x + w > r.x && p.y - h < r.y + r.h && p.y + h > r.y);
+  // an arrow that hugs a node from end to end has no free spot on it: the label then steps off the line, below or above its middle
+  const spots = LABEL_SPOTS.map(t => curveAt(curve, t)), beside = [1, -1, 2, -2].map(k => ({ x: spots[0].x, y: spots[0].y + k * (2 * h + GAP) }));
+  const spot = [...spots, ...beside].find(p => !covers(p)) ?? spots[0];
+  d.style.left = spot.x + 'px'; d.style.top = spot.y + 'px';
 }
 // How an edge of a map of pieces is drawn, by `edge.kind`; `edge.highlight` marks the path the view is about.
 const EDGE_KINDS = {
@@ -1077,13 +1103,13 @@ function drawEdge(e) {
     const sx = a.x + aw, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H / 2, tx = b.x, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H / 2;
     const dx = Math.max(40, (tx - sx) / 2);
     path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to, look: edgeLook(e) });
-    if (!labelHidden(e)) label((sx + tx) / 2, (sy + ty) / 2, e.action, '', e.to);
+    if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx + dx, y: sy }, { x: tx - dx, y: ty }, { x: tx, y: ty }], e.action, e.to);
   } else {
     // a return or jump back: goes around below the thumbnails
     const sx = a.x + aw / 2, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H, tx = b.x + bw / 2, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H;
     const yb = Math.max(sy, ty) + 55;
     path(`M${sx},${sy} C${sx},${yb} ${tx},${yb} ${tx},${ty}`, { dashed: true, to: e.to, look: edgeLook(e) });
-    if (!labelHidden(e)) label((sx + tx) / 2, (sy + ty) / 8 + 0.75 * yb, `${e.action} → ${byId[e.to].title}`, '', e.to);  // the return lands far away: the destination goes in the label
+    if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx, y: yb }, { x: tx, y: yb }, { x: tx, y: ty }], `${e.action} → ${byId[e.to].title}`, e.to);  // the return lands far away: the destination goes in the label
   }
 }
 function drawFrontier(id) {
@@ -1691,7 +1717,9 @@ function rebuildMap(first = false) {
     return;
   }
   layout();
-  drawEdges(); drawNodes(); drawGroups(); renderPills();
+  drawNodes();
+  if (!rowsFitPieces()) { $('canvas').querySelectorAll('.zone,.node').forEach(n => n.remove()); layout(); drawNodes(); }
+  drawEdges(); drawGroups(); renderPills();  // the nodes first: a label is placed where it covers none of them
   [...selected].filter(id => !pos[id]).forEach(id => selected.delete(id));
   refreshGroupUi();
   if (first) { zoom = clamp(viewEl.clientWidth / (bounds().x1 - LEFT), .3, 1); tx = 20; ty = 20; } // readable on open; "Fit" (0) shows everything

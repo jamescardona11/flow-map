@@ -2059,6 +2059,40 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
+  // The label of an arrow that passes over a piece is not drawn on that piece, a short label stays on one line, and a tall piece
+  // (one with many tags) does not reach the piece under it
+  async edgeLabelsClearOfPieces() {
+    const root = await mkdtemp(join(tmpdir(), "fe-labels-"));
+    const folder = await buildPiecesMap(root, {
+      nodes: [piece("a", "Main"), piece("b", "Main", { tags: ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] }), piece("c", "Main")],
+      edges: [{ from: "a", to: "b", label: "asks for it", kind: "call" }, { from: "b", to: "c", label: "stores it", kind: "write" }, { from: "a", to: "c", label: "reads the scores in time", kind: "read" }] });
+    const server = await createServer({ port: 0, dataDir: join(root, "data") });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(base + "/");
+      await until("three labels drawn", async () => page.evaluate(() => document.querySelectorAll("#canvas button.lab").length === 3));
+      const problems = await page.evaluate(() => {
+        const box = (n: Element) => n.getBoundingClientRect();
+        const nodes = Array.from(document.querySelectorAll("#canvas .node")), found: string[] = [];
+        nodes.forEach((n, i) => nodes.slice(i + 1).forEach((m) => {
+          const a = box(n), b = box(m);
+          if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) found.push(`the piece ${n.id} is drawn over the piece ${m.id}`);
+        }));
+        document.querySelectorAll("#canvas button.lab").forEach((lab) => {
+          const l = box(lab);
+          const under = nodes.find((n) => { const r = box(n); return l.left < r.right && l.right > r.left && l.top < r.bottom && l.bottom > r.top; });
+          if (under) found.push(`"${lab.textContent}" is drawn over the piece ${under.id}`);
+          if (l.height > 1.9 * parseFloat(getComputedStyle(lab).lineHeight) + 10) found.push(`"${lab.textContent}" wraps to ${Math.round(l.height)}px high`);
+        });
+        return found;
+      });
+      if (problems.length) throw new Error(problems.join(" | "));
+      return "ok";
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
   // The reading panel of a piece with an inside offers the entry the card has: a button that closes the panel and shows only that inside
   async readerOpensInside() {
     const root = await mkdtemp(join(tmpdir(), "fe-reader-"));
