@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Flow Map · niveles de un mapa</title>
+<style>
+:root { --bg:#0b0d10; --panel:#12161b; --panel2:#181e25; --line:#252c35; --line2:#333d49; --fg:#eef1f4; --muted:#9aa5b1; --edge:#c9d3dc; --warn:#e8b04a; --accent:#8cc4ee; --accent-ink:#06121c; --danger:#ef7a70; --ok:#6fcf97; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+html, body { height:100%; }
+body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 -apple-system,"Helvetica Neue",sans-serif; display:flex; flex-direction:column; overflow:hidden; }
+a { color:inherit; text-decoration:none; }
+button { font:inherit; font-size:13px; color:var(--fg); background:var(--panel2); border:1px solid var(--line2); border-radius:8px; padding:0 12px; min-height:32px; cursor:pointer; }
+button:hover:not(:disabled) { border-color:var(--accent); }
+button:disabled { opacity:.45; cursor:default; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+code { font:12px ui-monospace,Menlo,monospace; background:var(--panel2); border-radius:5px; padding:1px 5px; }
+h1, h2, h3, p { margin:0; }
+
+.bar { height:52px; flex:none; display:flex; align-items:center; gap:14px; padding:0 18px; border-bottom:1px solid var(--line); background:var(--panel); }
+.bar .back { color:var(--muted); font-size:13px; }
+.bar b { font-size:15px; }
+.kind { font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); border:1px solid #2c4a61; border-radius:999px; padding:2px 9px; }
+.tabs { display:flex; gap:4px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:3px; }
+.tabs a { display:flex; align-items:center; min-height:28px; padding:0 12px; border-radius:7px; font-size:13px; color:var(--muted); }
+.tabs a[aria-current="page"] { background:var(--panel2); color:var(--fg); }
+.bar .grow { flex:1; }
+.live { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--muted); }
+.live i { width:8px; height:8px; border-radius:50%; background:var(--ok); }
+
+#view { flex:1; min-height:0; display:flex; }
+.canvas { flex:1; min-width:0; display:flex; flex-direction:column; padding:20px 24px; gap:14px; background-image:radial-gradient(#1b212a 1px, transparent 1px); background-size:22px 22px; overflow:auto; }
+.side { width:372px; flex:none; border-left:1px solid var(--line); background:var(--panel); padding:18px 20px; overflow:auto; display:flex; flex-direction:column; gap:16px; }
+.side h3 { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+
+.thesis { display:flex; flex-direction:column; gap:6px; max-width:900px; }
+.thesis h1 { font-size:24px; line-height:1.2; }
+.thesis p { color:var(--muted); font-size:14px; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; }
+.chip { font-size:11.5px; border:1px solid var(--line2); border-radius:999px; padding:2px 9px; color:var(--muted); white-space:nowrap; }
+.chip.ok { color:var(--ok); border-color:#2d5b42; }
+.chip.warn { color:var(--warn); border-color:#5d4a22; }
+.chip.bad { color:var(--danger); border-color:#6b3531; }
+.story { flex:1; min-height:0; background:rgba(18,22,27,.82); border:1px solid var(--line); border-radius:14px; }
+.story svg { display:block; width:100%; height:100%; }
+
+.replay { display:flex; align-items:center; gap:8px; }
+.replay span { flex:1; font-size:13px; color:var(--muted); text-align:center; }
+ol.sent { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px; }
+ol.sent button { width:100%; display:grid; grid-template-columns:24px 1fr; gap:10px; align-items:start; text-align:left; background:none; border:1px solid transparent; border-radius:10px; padding:7px 8px; height:auto; }
+ol.sent button[aria-pressed="true"] { background:var(--panel2); border-color:var(--line2); }
+.num { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; border:1.5px solid var(--edge); font-size:11.5px; font-weight:700; }
+.fail .num { border-color:var(--danger); color:var(--danger); }
+ol.sent em { display:block; font-style:normal; font-size:11.5px; color:var(--muted); margin-top:2px; }
+.fail b { color:var(--danger); font-weight:600; }
+.callout { border:1px solid var(--line2); border-radius:12px; padding:11px 13px; display:flex; flex-direction:column; gap:5px; font-size:13px; }
+.callout.bad { border-color:#6b3531; }
+.callout small { color:var(--muted); font-size:12px; }
+
+/* atlas */
+.lanes { display:grid; grid-template-columns:repeat(5, 1fr); gap:18px; position:relative; flex:1; align-content:start; }
+.lane { display:flex; flex-direction:column; gap:12px; }
+.lane > h3 { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); padding-left:2px; }
+.card { position:relative; z-index:1; text-align:left; height:auto; min-height:76px; padding:11px 12px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; display:flex; flex-direction:column; gap:5px; }
+.card b { font:600 13.5px ui-monospace,Menlo,monospace; }
+.card span { font-size:12.5px; color:var(--muted); }
+.card .chips { margin-top:2px; }
+.card[aria-pressed="true"] { border-color:var(--accent); background:#152029; }
+.card.near { border-color:#55626f; }
+.card.far { border-color:var(--line); }
+.card.far b { color:var(--muted); }
+#wires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:0; }
+ul.io { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:7px; font-size:13px; }
+ul.io b { font-weight:600; }
+ul.io span { color:var(--muted); }
+
+/* piece page */
+.rail { width:250px; flex:none; border-right:1px solid var(--line); background:var(--panel); padding:18px 16px; display:flex; flex-direction:column; gap:16px; overflow:auto; }
+.rail h3 { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+.rail nav { display:flex; flex-direction:column; gap:4px; }
+.rail nav a { display:flex; flex-direction:column; gap:1px; padding:8px 10px; border-radius:9px; border:1px solid transparent; min-height:44px; }
+.rail nav a small { color:var(--muted); font-size:11.5px; }
+.rail nav a[aria-current="page"] { background:var(--panel2); border-color:var(--line2); }
+ul.slots { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; font-size:13px; }
+ul.slots li { display:grid; grid-template-columns:18px 1fr; gap:8px; }
+ul.slots i { font-style:normal; }
+ul.slots .yes i { color:var(--ok); }
+ul.slots .no { color:var(--warn); }
+.phead { display:flex; flex-direction:column; gap:6px; }
+.phead .eyebrow { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+.phead h1 { font:600 23px ui-monospace,Menlo,monospace; }
+.phead p { color:var(--muted); max-width:820px; }
+.diagram { flex:1; min-height:0; background:rgba(18,22,27,.9); border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; }
+.diagram header { display:flex; align-items:center; gap:10px; padding:11px 16px; border-bottom:1px solid var(--line); }
+.diagram header b { font-size:14px; }
+.diagram header span { color:var(--muted); font-size:12.5px; flex:1; }
+.diagram .body { flex:1; min-height:0; padding:10px 14px; }
+.diagram svg { display:block; width:100%; height:100%; }
+table.rules { border-collapse:collapse; width:100%; font-size:13.5px; }
+table.rules th, table.rules td { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+table.rules th { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+table.rules td small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+dl.facts { margin:0; display:grid; grid-template-columns:auto 1fr; gap:6px 12px; font-size:13px; }
+dl.facts dt { color:var(--muted); }
+dl.facts dd { margin:0; }
+ul.code { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; font-size:12.5px; }
+ul.code small { display:block; color:var(--muted); }
+
+/* screens */
+.flowrow { display:flex; flex-direction:column; gap:10px; }
+.flowrow h3 { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; }
+.shots { display:flex; align-items:center; gap:0; }
+.shot { width:150px; flex:none; display:flex; flex-direction:column; gap:6px; }
+.shot .ph { height:230px; border-radius:14px; border:1.5px solid var(--line2); background:var(--panel); padding:12px 10px; display:flex; flex-direction:column; gap:7px; position:relative; }
+.shot .ph i { display:block; height:9px; border-radius:4px; background:#2a323c; }
+.shot .ph i.t { height:13px; width:62%; background:#3b4652; }
+.shot .ph i.b { height:26px; margin-top:auto; background:#2f5672; border-radius:8px; }
+.shot .ph i.e { background:#5a302d; }
+.shot.changed .ph { border-color:var(--warn); }
+.shot b { font-size:12.5px; }
+.shot small { font-size:11.5px; color:var(--muted); }
+.hop { width:136px; flex:none; display:flex; flex-direction:column; align-items:center; gap:6px; font-size:12px; color:var(--muted); text-align:center; padding:0 6px; }
+.hop .ln { width:100%; height:0; border-top:2px solid var(--edge); position:relative; }
+.hop .ln::after { content:""; position:absolute; right:-1px; top:-6px; border:5px solid transparent; border-left-color:var(--edge); }
+.hop.dash .ln { border-top-style:dashed; border-color:var(--warn); }
+.hop.dash .ln::after { border-left-color:var(--warn); }
+.hop.dash { color:var(--warn); }
+.sec ul { margin:4px 0 0; padding-left:18px; display:flex; flex-direction:column; gap:4px; font-size:13px; }
+.sec li.old { color:var(--muted); text-decoration:line-through; }
+</style>
+</head>
+<body>
+<header class="bar" data-wf="1">
+  <span class="back">← Mapas</span>
+  <b id="title"></b>
+  <span class="kind" id="kind"></span>
+  <nav class="tabs" id="tabs" aria-label="Nivel"></nav>
+  <span class="grow"></span>
+  <span class="live" id="live" hidden><i></i>En vivo · actualizado hace 2 min</span>
+  <div class="chips" id="scope"></div>
+</header>
+<main id="view"></main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- the story renderer: shared by "understand a system" and "live session" ----------
+const ICONS = {
+  person: '<circle cx="0" cy="-9" r="7"/><path d="M-13 13c0-8 6-12 13-12s13 4 13 12"/>',
+  system: '<rect x="-17" y="-14" width="34" height="23" rx="2"/><path d="M-22 14h44"/>',
+  store: '<ellipse cx="0" cy="-10" rx="15" ry="5"/><path d="M-15 -10v20c0 3 7 5 15 5s15-2 15-5v-20M-15 0c0 3 7 5 15 5s15-2 15-5"/>',
+  doc: '<path d="M-8 -11h10l6 6v16h-16z"/><path d="M-4 0h8M-4 5h8"/>',
+  msg: '<rect x="-11" y="-8" width="22" height="16" rx="2"/><path d="M-11 -7l11 8 11-8"/>',
+  list: '<rect x="-9" y="-10" width="18" height="21" rx="2"/><path d="M-5 -4h10M-5 1h10M-5 6h6"/>',
+  chart: '<path d="M-10 10v-20M-10 10h20M-5 5v-6M0 5v-11M5 5v-3"/>',
+  file: '<path d="M-8 -11h10l6 6v16h-16z"/>',
+};
+function storySvg(story, active) {
+  const W = 1040, H = 700, P = story.actors;
+  const dim = (n) => active && n !== active ? ' opacity=".16"' : '';
+  let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(story.alt)}"><defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9d3dc"/></marker>
+    <marker id="af" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ef7a70"/></marker></defs>`;
+  for (const g of story.groups) out += `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="16" fill="none" stroke="#56606c" stroke-dasharray="4 6"/><text x="${g.x + 14}" y="${g.y + 22}" fill="#9aa5b1" font-size="13" font-weight="700">${esc(g.name)}</text>`;
+  const halo = 'paint-order="stroke" stroke="#12161b" stroke-width="5" stroke-linejoin="round"';
+  for (const s of story.sentences) {
+    const A = P[s.from], B = P[s.to], O = { x: s.ox, y: s.oy }, col = s.fail ? '#ef7a70' : '#c9d3dc', mk = s.fail ? 'af' : 'a';
+    const seg = (p, q, r0, r1) => { const d = Math.hypot(q.x - p.x, q.y - p.y), ux = (q.x - p.x) / d, uy = (q.y - p.y) / d; return { x1: p.x + ux * r0, y1: p.y + uy * r0, x2: q.x - ux * r1, y2: q.y - uy * r1, ux, uy }; };
+    // how far from the centre of an icon a line must start so it clears the icon and the name under it
+    const gapOf = (p, q, hw, top, bottom) => { const d = Math.hypot(q.x - p.x, q.y - p.y), ux = Math.abs(q.x - p.x) / d, uy = (q.y - p.y) / d; return Math.min(ux ? hw / ux : 1e9, uy ? (uy > 0 ? bottom : top) / Math.abs(uy) : 1e9); };
+    const actorOut = (p, q) => gapOf(p, q, 66, 34, p.href ? 70 : 54), objOut = (p, q) => gapOf(p, q, 20, 18, 40);
+    const a0 = actorOut(A, O), s1 = seg(A, O, a0 + 28, objOut(O, A) + 4), s2 = seg(O, B, objOut(O, B) + 4, actorOut(B, O) + 6), n = { x: A.x + s1.ux * (a0 + 12), y: A.y + s1.uy * (a0 + 12) };
+    const lab = (g, text, t = 0.5) => { const mx = g.x1 + (g.x2 - g.x1) * t, my = g.y1 + (g.y2 - g.y1) * t, nx = -g.uy, ny = g.ux, side = ny > 0 ? -1 : 1; return `<text x="${mx + nx * 13 * side}" y="${my + ny * 13 * side + 4}" text-anchor="middle" fill="${col}" font-size="13" ${halo}>${esc(text)}</text>`; };
+    out += `<g${dim(s.n)}><path d="M${s1.x1} ${s1.y1}L${s1.x2} ${s1.y2}" stroke="${col}" stroke-width="1.8" marker-end="url(#${mk})"/><path d="M${s2.x1} ${s2.y1}L${s2.x2} ${s2.y2}" stroke="${col}" stroke-width="1.8" marker-end="url(#${mk})"/>
+      ${lab(s1, s.verb, 0.3)}${lab(s2, s.prep)}
+      <g transform="translate(${O.x} ${O.y})" fill="none" stroke="#eef1f4" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${ICONS[s.icon]}</g>
+      <text x="${O.x}" y="${O.y + 30}" text-anchor="middle" fill="#eef1f4" font-size="12.5" ${halo}>${esc(s.obj)}</text>
+      <circle cx="${n.x}" cy="${n.y}" r="11.5" fill="#12161b" stroke="${col}" stroke-width="1.6"/><text x="${n.x}" y="${n.y + 4}" text-anchor="middle" fill="${col}" font-size="11.5" font-weight="700">${s.n}</text></g>`;
+  }
+  for (const t of story.notes) {
+    const lines = t.lines.map((l, i) => `<tspan x="${t.x + 12}" dy="${i ? 16 : 0}">${esc(l)}</tspan>`).join('');
+    out += `<g${dim(t.n)}><path d="M${t.x + 4} ${t.y - 12}h-4v${t.lines.length * 16 + 8}h4" fill="none" stroke="#9aa5b1"/><path d="M${t.x} ${t.y - 12 + (t.lines.length * 16 + 8) / 2}L${t.tx} ${t.ty}" stroke="#9aa5b1" stroke-dasharray="3 4" fill="none"/><text x="${t.x + 12}" y="${t.y}" fill="#9aa5b1" font-size="12.5">${lines}</text></g>`;
+  }
+  for (const [id, a] of Object.entries(P)) {
+    const body = `<g transform="translate(${a.x} ${a.y})" fill="none" stroke="#eef1f4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><g transform="scale(1.35)">${ICONS[a.icon]}</g></g><text x="${a.x}" y="${a.y + 44}" text-anchor="middle" fill="#eef1f4" font-size="14" font-weight="600" ${halo}>${esc(a.name)}</text>`;
+    out += a.href ? `<a href="${a.href}" aria-label="Abrir la página de ${esc(a.name)}"><rect x="${a.x - 60}" y="${a.y - 32}" width="120" height="86" fill="transparent"/>${body}<text x="${a.x}" y="${a.y + 60}" text-anchor="middle" fill="#8cc4ee" font-size="11.5">abrir pieza ›</text></a>` : body;
+  }
+  return out + '</svg>';
+}
+function storyView(story, extra = '') {
+  let active = 0;
+  const draw = () => {
+    $('view').innerHTML = `<div class="canvas" data-wf="2">
+        <div class="thesis"><h1>${esc(story.thesis)}</h1><p>${esc(story.lede)}</p></div>
+        <div class="story">${storySvg(story, active)}</div></div>
+      <aside class="side" data-wf="3">
+        <h3>Reproducir</h3>
+        <div class="replay"><button id="prev" aria-label="Paso anterior">◀</button><span>${active ? `Paso ${active} de ${story.sentences.length}` : 'Toda la historia'}</span><button id="next" aria-label="Paso siguiente">▶</button><button id="all" ${active ? '' : 'disabled'}>Ver todo</button></div>
+        <ol class="sent">${story.sentences.map((s) => `<li class="${s.fail ? 'fail' : ''}"><button data-n="${s.n}" aria-pressed="${active === s.n}"><span class="num">${s.n}</span><span><b>${esc(P(story, s))}</b><em>${s.src}</em></span></button></li>`).join('')}</ol>
+        ${extra}</aside>`;
+    $('prev').onclick = () => { active = active <= 1 ? story.sentences.length : active - 1; draw(); };
+    $('next').onclick = () => { active = active >= story.sentences.length ? 1 : active + 1; draw(); };
+    $('all').onclick = () => { active = 0; draw(); };
+    document.querySelectorAll('ol.sent button').forEach((b) => { b.onclick = () => { active = active === +b.dataset.n ? 0 : +b.dataset.n; draw(); }; });
+  };
+  draw();
+}
+const P = (story, s) => `${story.actors[s.from].name} ${s.verb} ${s.obj} ${s.prep} ${story.actors[s.to].name}`;
+
+// ---------- content: the evals framework (names and facts from its map of pieces) ----------
+const EVALS_STORY = {
+  alt: 'Historia en 9 pasos: un editor lanza un experimento y una métrica sin declarar se pierde entre el evaluador y el dashboard',
+  thesis: 'Una métrica sin declarar desaparece sin error',
+  lede: 'Un experimento termina bien, pero el dashboard no muestra una de sus métricas. Nadie recibe un error: el evaluador emitió un nombre que no está en metrics.',
+  scope: ['grueso', 'as-is', 'con software', '9 pasos'],
+  actors: {
+    editor: { x: 80, y: 350, icon: 'person', name: 'editor' },
+    ui: { x: 250, y: 150, icon: 'system', name: 'Backoffice UI' },
+    bff: { x: 520, y: 100, icon: 'system', name: 'backofficebff' },
+    worker: { x: 820, y: 100, icon: 'system', name: 'Worker durable', href: '#pieza-estados' },
+    exp: { x: 860, y: 330, icon: 'system', name: 'Experiment', href: '#pieza-servicio' },
+    evals: { x: 880, y: 612, icon: 'system', name: 'Evaluadores' },
+    data: { x: 470, y: 470, icon: 'store', name: 'datalayer', href: '#pieza-datos' },
+  },
+  groups: [{ name: 'Backoffice', x: 16, y: 60, w: 326, h: 370 }, { name: 'Encolar', x: 420, y: 28, w: 500, h: 150 }, { name: 'Corrida', x: 690, y: 262, w: 336, h: 424 }],
+  sentences: [
+    { n: 1, from: 'editor', verb: 'lanza', obj: 'experimento', icon: 'doc', prep: 'en', to: 'ui', ox: 120, oy: 215, src: 'recorrido «Un experimento», paso 1' },
+    { n: 2, from: 'ui', verb: 'envía', obj: 'config', icon: 'msg', prep: 'a', to: 'bff', ox: 385, oy: 105, src: '<code>POST /experiments</code> · valida contra el schema' },
+    { n: 3, from: 'bff', verb: 'encola', obj: 'run', icon: 'list', prep: 'en', to: 'worker', ox: 670, oy: 80, src: 'responde 202 y no espera' },
+    { n: 4, from: 'worker', verb: 'ejecuta', obj: 'run', icon: 'list', prep: 'en', to: 'exp', ox: 950, oy: 215, src: '<code>experiment.py</code> · <code>class Experiment</code>' },
+    { n: 5, from: 'exp', verb: 'pide', obj: 'puntuación', icon: 'msg', prep: 'a', to: 'evals', ox: 985, oy: 478, src: '<code>experiment.py</code> · <code>_wrap_evaluator</code>' },
+    { n: 6, fail: true, from: 'evals', verb: 'emiten', obj: 'métrica sin declarar', icon: 'chart', prep: 'a', to: 'exp', ox: 735, oy: 488, src: '<code>dataset.py</code> · <code>class MetricInfo</code>' },
+    { n: 7, fail: true, from: 'exp', verb: 'guarda', obj: 'scores', icon: 'file', prep: 'en', to: 'data', ox: 650, oy: 395, src: 'recorrido «Un experimento», paso 8' },
+    { n: 8, from: 'bff', verb: 'lee', obj: 'scores', icon: 'file', prep: 'de', to: 'data', ox: 560, oy: 285, src: 'el BFF no tiene base de datos' },
+    { n: 9, fail: true, from: 'ui', verb: 'muestra', obj: 'dashboard', icon: 'chart', prep: 'a', to: 'editor', ox: 215, oy: 290, src: 'la métrica no aparece' },
+  ],
+  notes: [
+    { n: 6, x: 470, y: 640, tx: 706, ty: 520, lines: ['verificado en el código:', 'el nombre no está en metrics'] },
+    { n: 7, x: 190, y: 560, tx: 440, ty: 500, lines: ['la base solo escribe un aviso;', 'el run termina como correcto'] },
+    { n: 9, x: 30, y: 490, tx: 190, ty: 312, lines: ['sin error ni hueco visible:', 'la métrica simplemente no está'] },
+  ],
+};
+const EVALS_EXTRA = `<div class="callout bad"><b>Dónde se pierde</b><span>Entre los pasos 6 y 7. El evaluador emite un nombre que no está en <code>metrics</code>; la base escribe un aviso y sigue.</span><small>Evidencia: verificado en el código de esta sesión.</small></div>
+  <div class="callout"><b>Qué lo evita</b><span>Declarar cada métrica en <code>MetricInfo</code> y probar el registro del dataset.</span></div>
+  <div class="callout"><b>Fuera de esta historia</b><small>El replay de cada sample y el juez LLM: son otra historia. Aquí solo va el camino de una métrica.</small></div>`;
+
+const PIECES = [
+  ['Entradas', [['sampler', 'Sampler diario', 'elige sesiones reales de prod', ''], ['entradas', 'Entradas de samples', 'cola de anotación, upload, sintético', ''], ['policy', 'Compuerta evalsUse', 'una bandera por uso', 'reglas']]],
+  ['Control', [['dashboard', 'Backoffice UI', 'donde se lanza y se lee', ''], ['bff', 'backofficebff /evals', 'API de evals', 'secuencia'], ['registry', 'Registro de datasets', '18 datasets', ''], ['dataset', 'DatasetDefinition', 'la forma de un dataset', 'datos']]],
+  ['Ejecución', [['restate', 'Worker durable', 'reintentos acotados', 'estados'], ['experiment', 'Experiment', 'orquesta una corrida', 'secuencia'], ['aibackend', 'Servicios que se reproducen', 'endpoints de replay', ''], ['evaluators', 'Evaluadores', 'puntúan cada item', 'reglas'], ['judge', 'Judges, batch y judge test', 'LLM-as-judge', '']]],
+  ['Datos', [['datalayer', 'datalayer (evals)', 'datasets, samples, runs, scores', 'datos'], ['promptrepo', 'Prompt Repository', 'el prompt fijado', '']]],
+  ['Lectura y mejora', [['blind', 'Blind review', 'A/B ciego entre modelos', ''], ['monitoring', 'Monitoring continuo', 'calidad en el tiempo', ''], ['optimizer', 'Optimizer', 'propone prompts mejores', ''], ['local', 'Plano local', 'una persona, una máquina', '']]],
+];
+const EDGES = [['sampler', 'policy', 'filtra instituciones con evals apagado'], ['sampler', 'entradas', 'propone sesiones'], ['entradas', 'policy', 'comprueba cada sesión'], ['entradas', 'datalayer', 'crea samples'], ['dashboard', 'bff', 'lanza experimentos y anota'], ['bff', 'registry', 'busca la definición del dataset'], ['registry', 'dataset', 'guarda'], ['bff', 'restate', 'encola el run'], ['restate', 'experiment', 'ejecuta el run'], ['experiment', 'dataset', 'usa runner y evaluadores'], ['experiment', 'aibackend', 'el runner reproduce'], ['aibackend', 'promptrepo', 'pide el prompt fijado'], ['experiment', 'evaluators', 'puntúa cada item'], ['evaluators', 'judge', 'los jueces llaman al LLM'], ['experiment', 'datalayer', 'guarda items y scores'], ['bff', 'datalayer', 'lee para el dashboard'], ['bff', 'judge', 're-juzga en lote'], ['optimizer', 'experiment', 'lanza candidatos'], ['optimizer', 'promptrepo', 'lee el prompt semilla'], ['blind', 'datalayer', 'lee salidas de runs'], ['monitoring', 'datalayer', 'lee scores en el tiempo'], ['local', 'bff', 'descarga y empuja scores']];
+const PAGE_OF = { experiment: '#pieza-servicio', datalayer: '#pieza-datos', restate: '#pieza-estados', policy: '#pieza-reglas' };
+const IN_STORY = { dashboard: '1, 9', bff: '2, 3, 8', restate: '3, 4', experiment: '4–7', evaluators: '5, 6', datalayer: '7, 8' };
+const titleOf = Object.fromEntries(PIECES.flatMap(([, ps]) => ps.map((p) => [p[0], p[1]])));
+
+function atlasView() {
+  let sel = 'experiment';
+  const draw = () => {
+    const near = new Set(EDGES.filter((e) => e[0] === sel || e[1] === sel).flatMap((e) => [e[0], e[1]]));
+    $('view').innerHTML = `<div class="canvas" data-wf="2">
+        <div class="thesis"><h1>Qué existe</h1><p>18 piezas en cinco carriles. Elige una para ver solo sus conexiones; las demás se atenúan.</p></div>
+        <div class="lanes"><svg id="wires" aria-hidden="true"></svg>${PIECES.map(([lane, ps]) => `<div class="lane"><h3>${lane}</h3>${ps.map(([id, t, line, kind]) => `<button class="card ${id === sel ? '' : near.has(id) ? 'near' : 'far'}" data-id="${id}" aria-pressed="${id === sel}"><b>${esc(t)}</b><span>${esc(line)}</span><span class="chips">${kind ? `<span class="chip ok">${kind}</span>` : '<span class="chip warn">sin diagrama</span>'}${IN_STORY[id] ? `<span class="chip">historia · ${IN_STORY[id]}</span>` : ''}</span></button>`).join('')}</div>`).join('')}</div></div>
+      <aside class="side" data-wf="3">
+        <h3>Pieza elegida</h3>
+        <div class="callout"><b>${esc(titleOf[sel])}</b><small>${PAGE_OF[sel] ? 'Tiene página con diagrama.' : 'Su página no está en este preview.'}</small></div>
+        ${PAGE_OF[sel] ? `<a href="${PAGE_OF[sel]}"><button style="width:100%">Abrir la página de la pieza</button></a>` : ''}
+        <h3>Sale</h3><ul class="io">${EDGES.filter((e) => e[0] === sel).map((e) => `<li><b>→ ${esc(titleOf[e[1]])}</b><br><span>${esc(e[2])}</span></li>`).join('') || '<li><span>Nada sale de esta pieza.</span></li>'}</ul>
+        <h3>Entra</h3><ul class="io">${EDGES.filter((e) => e[1] === sel).map((e) => `<li><b>← ${esc(titleOf[e[0]])}</b><br><span>${esc(e[2])}</span></li>`).join('') || '<li><span>Nada entra a esta pieza.</span></li>'}</ul>
+        <div class="callout"><b>7 de 18 con diagrama</b><small>El atlas dice a qué pieza le falta profundidad. Hoy ese dato no existe.</small></div></aside>`;
+    document.querySelectorAll('.card').forEach((c) => { c.onclick = () => { sel = c.dataset.id; draw(); }; });
+    const host = document.querySelector('.lanes').getBoundingClientRect(), box = (id) => { const r = document.querySelector(`.card[data-id="${id}"]`).getBoundingClientRect(); return { l: r.left - host.left, r: r.right - host.left, y: r.top - host.top + r.height / 2, t: r.top - host.top, b: r.bottom - host.top, cx: r.left - host.left + r.width / 2 }; };
+    $('wires').innerHTML = '<defs><marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8cc4ee"/></marker></defs>' + EDGES.filter((e) => e[0] === sel || e[1] === sel).map(([f, t]) => {
+      const a = box(f), b = box(t);
+      if (Math.abs(a.cx - b.cx) < 10) { const up = b.y < a.y; return `<path d="M${a.cx} ${up ? a.t : a.b}L${b.cx} ${up ? b.b : b.t}" stroke="#8cc4ee" stroke-width="1.8" fill="none" marker-end="url(#w)"/>`; }
+      const fwd = b.cx > a.cx, x1 = fwd ? a.r : a.l, x2 = fwd ? b.l : b.r, dx = (x2 - x1) / 2;
+      return `<path d="M${x1} ${a.y}C${x1 + dx} ${a.y} ${x2 - dx} ${b.y} ${x2} ${b.y}" stroke="#8cc4ee" stroke-width="1.8" fill="none" marker-end="url(#w)"/>`;
+    }).join('');
+  };
+  draw();
+}
+
+// ---------- the page of a piece: one technical diagram, chosen by what the piece is ----------
+function seqSvg(lanes, msgs) {
+  const W = 800, gap = (W - 140) / (lanes.length - 1), x = (i) => 70 + i * gap, H = 70 + msgs.length * 54 + 20;
+  let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagrama de secuencia"><defs><marker id="s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9d3dc"/></marker><marker id="sf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ef7a70"/></marker></defs>`;
+  lanes.forEach((l, i) => { out += `<rect x="${x(i) - 56}" y="8" width="112" height="30" rx="8" fill="#181e25" stroke="#333d49"/><text x="${x(i)}" y="28" text-anchor="middle" fill="#eef1f4" font-size="12.5" font-weight="600">${esc(l)}</text><path d="M${x(i)} 38V${H - 8}" stroke="#333d49" stroke-dasharray="3 5"/>`; });
+  msgs.forEach((m, k) => {
+    const y = 78 + k * 54, a = x(m[0]), b = x(m[1]), col = m[3] ? '#ef7a70' : '#c9d3dc';
+    out += `<path d="M${a} ${y}H${b + (b > a ? -3 : 3)}" stroke="${col}" stroke-width="1.7" ${m[4] ? 'stroke-dasharray="5 4"' : ''} marker-end="url(#${m[3] ? 'sf' : 's'})"/><circle cx="${a}" cy="${y}" r="10" fill="#12161b" stroke="${col}" stroke-width="1.5"/><text x="${a}" y="${y + 4}" text-anchor="middle" fill="${col}" font-size="11" font-weight="700">${k + 1}</text><text x="${Math.min(a, b) + 18}" y="${y - 10}" fill="${col}" font-size="12.5">${esc(m[2])}</text>`;
+  });
+  return out + '</svg>';
+}
+const ER_SVG = (() => {
+  const box = (x, y, name, fields, dashed) => `<rect x="${x}" y="${y}" width="170" height="${34 + fields.length * 20}" rx="9" fill="#181e25" stroke="#333d49" ${dashed ? 'stroke-dasharray="4 4"' : ''}/><text x="${x + 12}" y="${y + 22}" fill="#eef1f4" font-size="13.5" font-weight="700">${name}</text><path d="M${x} ${y + 32}h170" stroke="#333d49"/>${fields.map((f, i) => `<text x="${x + 12}" y="${y + 50 + i * 20}" fill="#9aa5b1" font-size="12">${f}</text>`).join('')}`;
+  const link = (d, label, lx, ly) => `<path d="${d}" stroke="#c9d3dc" stroke-width="1.6" fill="none"/><text x="${lx}" y="${ly}" text-anchor="middle" fill="#9aa5b1" font-size="12">${label}</text>`;
+  return `<svg viewBox="0 0 760 400" role="img" aria-label="Modelo de datos de evals: dataset, sample, run, item y score">
+    ${link('M200 78H295', '1 — N', 247, 68)}${link('M380 122V200', '1 — N', 408, 165)}${link('M465 78H560', 'define', 512, 68)}${link('M560 248H465', '1 — N', 512, 238)}${link('M380 284V350H200', '1 — N', 290, 340)}
+    ${box(30, 40, 'dataset', ['nombre', 'schemas'])}${box(295, 40, 'sample', ['input', 'gold · metadata'])}${box(560, 40, 'DatasetDefinition', ['runner', 'evaluadores'], true)}
+    ${box(560, 210, 'run', ['config', 'baseline · candidate'])}${box(295, 210, 'item', ['output', 'sample · run'])}${box(30, 310, 'score', ['métrica', 'valor'])}
+    <text x="645" y="140" text-anchor="middle" fill="#9aa5b1" font-size="11.5">vive en el código, no en la base</text></svg>`;
+})();
+const STATE_SVG = (() => {
+  const st = (x, y, name, w = 150) => `<rect x="${x}" y="${y}" width="${w}" height="44" rx="22" fill="#181e25" stroke="#333d49"/><text x="${x + w / 2}" y="${y + 27}" text-anchor="middle" fill="#eef1f4" font-size="13.5" font-weight="600">${name}</text>`;
+  const arr = (d, label, lx, ly, col = '#c9d3dc', mk = 't') => `<path d="${d}" stroke="${col}" stroke-width="1.7" fill="none" marker-end="url(#${mk})"/><text x="${lx}" y="${ly}" text-anchor="middle" fill="${col === '#c9d3dc' ? '#9aa5b1' : col}" font-size="12">${label}</text>`;
+  return `<svg viewBox="0 0 760 360" role="img" aria-label="Estados de un run: encolado, en ejecución, puntuando, guardado; un fallo vuelve a ejecución con reintentos acotados">
+    <defs><marker id="t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c9d3dc"/></marker><marker id="tw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e8b04a"/></marker></defs>
+    <circle cx="40" cy="92" r="8" fill="#c9d3dc"/>${arr('M50 92H86', '', 0, 0)}
+    ${st(90, 70, 'encolado')}${arr('M240 92H286', '', 0, 0)}<text x="263" y="62" text-anchor="middle" fill="#9aa5b1" font-size="12">responde 202</text>
+    ${st(290, 70, 'en ejecución')}${arr('M440 92H486', '', 0, 0)}<text x="463" y="62" text-anchor="middle" fill="#9aa5b1" font-size="12">por pasos</text>
+    ${st(490, 70, 'puntuando')}${arr('M565 114V196', 'scores listos', 615, 160)}
+    ${st(490, 200, 'guardado')}
+    ${st(240, 230, 'reintento', 130)}${arr('M330 114V226', 'falla un paso', 384, 176, '#e8b04a', 'tw')}${arr('M270 230C250 180 280 140 318 116', 'acotado', 236, 172, '#e8b04a', 'tw')}
+    <text x="90" y="328" fill="#9aa5b1" font-size="12.5">Deducido de los pasos 3 a 8 del recorrido. Los nombres de estado no se han leído en el código.</text></svg>`;
+})();
+const PAGES = {
+  'pieza-servicio': { type: 'Servicio', title: 'Experiment', sum: 'Valida la config, toma los samples, ejecuta el runner de cada uno, corre los evaluadores y guarda los scores. Al final agrega.',
+    slots: [['Secuencia de su operación', 1], ['Qué entra y qué sale', 1], ['Qué puede fallar', 1], ['Código anclado', 1]], dt: 'Una corrida, de punta a punta', dn: 'secuencia · generada del recorrido «Un experimento», pasos 4 a 8', ev: ['ok', 'leído en el código'],
+    diagram: seqSvg(['Worker durable', 'Experiment', 'Replay', 'Evaluadores', 'Juez LLM', 'datalayer'], [[0, 1, 'ejecuta el run'], [1, 5, 'lee los ids de los samples', 0, 1], [1, 2, 'reproduce con el prompt fijado'], [1, 3, 'pide puntuar: output, gold, metadata'], [3, 4, 'una llamada por item'], [3, 1, 'devuelve Evaluation, o nada', 1], [1, 5, 'guarda items y scores']]),
+    facts: [['Orfandad', 'una config con <code>_orphan</code> se nombra <code>no-aiConfig</code>'], ['<code>input</code>', 'solo llega al evaluador si su firma lo declara']],
+    risks: [['bad', 'Una métrica sin declarar desaparece sin error', 'verificado'], ['warn', 'Un judge no recibe input si no lo declara', 'verificado']],
+    code: [['experiment.py', 'class Experiment', 'el orquestador'], ['experiment.py', 'def _wrap_evaluator', 'decide qué recibe un evaluador']] },
+  'pieza-datos': { type: 'Almacén de datos', title: 'datalayer (dominio evals)', sum: 'Dueño de todos los datos de evals. El BFF no tiene base propia: todo pasa por datalayer con un token interno.',
+    slots: [['Modelo de datos', 1], ['Quién escribe y quién lee', 1], ['Qué puede fallar', 0], ['Código anclado', 1]], dt: 'Qué guarda', dn: 'modelo de datos · entidades leídas, relaciones deducidas', ev: ['warn', 'relaciones deducidas'],
+    diagram: ER_SVG,
+    facts: [['Escriben', 'Entradas de samples (crea samples) · Experiment (guarda items y scores)'], ['Leen', 'backofficebff · Blind review · Monitoring continuo'], ['Subgrafo', '<code>datalayer-domain-evals</code>, en Rust']],
+    risks: [['warn', 'Sin punto crítico escrito para esta pieza', 'falta']],
+    code: [['_client.py', 'def get_client', 'cliente interno'], ['domain-evals/DOMAIN.md', '# evals', 'reglas del dominio']] },
+  'pieza-estados': { type: 'Servicio con estado', title: 'Worker durable · un run', sum: 'Un run largo no depende de un pod del BFF. El worker lo ejecuta por pasos acotados y reintenta.',
+    slots: [['Estados por los que pasa', 1], ['Qué dispara cada cambio', 1], ['Qué puede fallar', 1], ['Código anclado', 0]], dt: 'La vida de un run', dn: 'estados · deducido, sin verificar', ev: ['warn', 'deducido'],
+    diagram: STATE_SVG,
+    facts: [['Arranca', 'el BFF lo encola y responde 202'], ['Reintentos', 'acotados']],
+    risks: [['warn', 'El re-juzgado en lote vive en un solo pod: un reinicio pierde la pasada', 'leído']],
+    code: [] },
+  'pieza-reglas': { type: 'Regla de negocio', title: 'Compuerta evalsUse', sum: 'Cada institución tiene una bandera para evals y otra para entrenamiento. El BFF comprueba cada sesión antes de aceptarla como sample.',
+    slots: [['Tabla de decisión', 1], ['Dónde se aplica', 1], ['Qué puede fallar', 1], ['Código anclado', 1]], dt: '¿Entra esta sesión como sample?', dn: 'tabla de decisión · una fila por caso', ev: ['ok', 'leído en el código'],
+    diagram: `<table class="rules"><thead><tr><th>evalsUse de la institución</th><th>Resultado</th><th>Evidencia</th></tr></thead><tbody>
+      <tr><td><code>false</code></td><td><b>No entra</b><small>el sampler la filtra antes, y el BFF la vuelve a comprobar</small></td><td><span class="chip ok">leído</span></td></tr>
+      <tr><td><code>null</code></td><td><b>Entra</b><small>null significa permitido</small></td><td><span class="chip ok">leído</span></td></tr>
+      <tr><td>Sin bandera fijada<small>cuentas sandbox, de prueba y demo</small></td><td><b style="color:var(--danger)">Entra</b><small>se lee como permitida; es el punto crítico de esta pieza</small></td><td><span class="chip bad">riesgo abierto</span></td></tr>
+      <tr><td>Cualquiera, y la retención dice <code>delete</code></td><td><b>Sin leer</b><small>la retención es una segunda comprobación, aparte</small></td><td><span class="chip warn">falta leer</span></td></tr></tbody></table>`,
+    facts: [['Valor', '<code>null</code> permite, <code>false</code> prohíbe'], ['Entrenamiento', 'bandera aparte: <code>trainingUse</code>']],
+    risks: [['warn', 'Una institución sin banderas se lee como permitida', 'leído']],
+    code: [['session_prep.py', 'async def _check_session_retention', 'la compuerta, sesión por sesión']] },
+};
+function pieceView(key) {
+  const p = PAGES[key];
+  $('view').innerHTML = `<nav class="rail" data-wf="2">
+      <a href="#atlas" style="color:var(--muted);font-size:13px;display:flex;align-items:center;min-height:28px">← Atlas</a>
+      <h3>Cuatro tipos de pieza</h3>
+      <nav aria-label="Pieza">${Object.entries(PAGES).map(([k, q]) => `<a href="#${k}" ${k === key ? 'aria-current="page"' : ''}><b>${esc(q.title.split(' · ')[0])}</b><small>${q.type}</small></a>`).join('')}</nav>
+      <h3>Lo que esta página debe tener</h3>
+      <ul class="slots">${p.slots.map(([s, ok]) => `<li class="${ok ? 'yes' : 'no'}"><i>${ok ? '✓' : '!'}</i><span>${s}${ok ? '' : ' · falta'}</span></li>`).join('')}</ul></nav>
+    <div class="canvas" data-wf="3">
+      <div class="phead"><span class="eyebrow">${p.type}</span><h1>${esc(p.title)}</h1><p>${esc(p.sum)}</p></div>
+      <section class="diagram"><header><b>${esc(p.dt)}</b><span>${esc(p.dn)}</span><span class="chip ${p.ev[0]}" style="flex:none">${p.ev[1]}</span></header><div class="body">${p.diagram}</div></section></div>
+    <aside class="side" data-wf="4">
+      <h3>Datos</h3><dl class="facts">${p.facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+      <h3>Puntos críticos</h3>${p.risks.map(([c, t, e]) => `<div class="callout ${c === 'bad' ? 'bad' : ''}"><span>${esc(t)}</span><small>${e}</small></div>`).join('')}
+      <h3>Código</h3>${p.code.length ? `<ul class="code">${p.code.map(([f, pat, n]) => `<li><code>${f}</code> · <code>${pat}</code><small>${n}</small></li>`).join('')}</ul>` : '<div class="callout"><small>Sin ancla todavía. La página lo marca como falta en vez de callarlo.</small></div>'}</aside>`;
+}
+
+// ---------- a captured app (kind: screens): as today, plus a numbered route ----------
+function appView() {
+  const shot = (t, d, cls = '', err = '') => `<div class="shot ${cls}"><div class="ph"><i class="t"></i><i></i><i style="width:80%"></i>${err ? '<i class="e"></i>' : '<i style="width:55%"></i>'}<i class="b"></i></div><b>${t}</b><small>${d}</small></div>`;
+  const hop = (n, a, dash = '') => `<div class="hop ${dash}">${n ? `<span class="num">${n}</span>` : '<span style="height:22px"></span>'}<div class="ln"></div><span>${a}</span></div>`;
+  $('view').innerHTML = `<div class="canvas" data-wf="2">
+      <div class="thesis"><h1>Una persona entra y revisa un pedido</h1><p>Capturas reales tomadas con el navegador. La ruta numerada es la historia; lo demás es lo que existe alrededor.</p></div>
+      <div class="flowrow"><h3 style="color:#5aa9e6">Entrar</h3><div class="shots">${shot('Inicio de sesión', 'capturada hoy')}${hop(1, 'escribe correo y clave')}${shot('Pedidos', 'capturada hoy', 'changed')}${hop(2, 'toca «Pedido 1042»')}${shot('Detalle del pedido', 'capturada hace 9 días')}${hop(0, 'sin explorar: toca «Devolver»', 'dash')}</div></div>
+      <div class="flowrow"><h3 style="color:#e0a63a">Errores</h3><div class="shots">${shot('Clave incorrecta', 'capturada hoy', '', 1)}${hop(0, 'toca «Reintentar» → Inicio de sesión')}${shot('Sin conexión', 'capturada hace 9 días', '', 1)}</div></div></div>
+    <aside class="side" data-wf="3">
+      <h3>La ruta</h3>
+      <ol class="sent"><li><button aria-pressed="false" id="r1"><span class="num">1</span><span><b>La persona escribe correo y clave en Inicio de sesión</b><em>llega a Pedidos</em></span></button></li><li><button aria-pressed="false" id="r2"><span class="num">2</span><span><b>La persona toca «Pedido 1042» en Pedidos</b><em>llega a Detalle del pedido</em></span></button></li></ol>
+      <h3>Estado del mapa</h3>
+      <div class="callout"><b>1 pantalla cambió</b><small>Pedidos: 3 líneas nuevas en el árbol de accesibilidad desde la captura anterior.</small></div>
+      <div class="callout"><b>1 rama sin explorar</b><small>«Devolver» queda punteada hasta que se capture.</small></div>
+      <div class="callout"><b>Lo que no cambia</b><small>Este modo ya funcionaba. Solo gana la ruta numerada, que usa el mismo componente que la historia.</small></div></aside>`;
+  ['r1', 'r2'].forEach((id) => { $(id).onclick = () => { const on = $(id).getAttribute('aria-pressed') === 'true'; ['r1', 'r2'].forEach((o) => $(o).setAttribute('aria-pressed', 'false')); $(id).setAttribute('aria-pressed', String(!on)); }; });
+}
+
+// ---------- a live session (kind: session): the same story component, filled as the session goes ----------
+const SESSION_STORY = {
+  alt: 'Historia de una sesión en 6 pasos: la persona reporta un defecto, Claude escribe una prueba que falla, cambia el visor, la prueba pasa y guarda el cambio',
+  thesis: 'Las etiquetas de las flechas ya no tapan las piezas',
+  lede: 'Lo que pasó en esta sesión, en orden. El mapa se llena mientras se trabaja: cada paso sale de la conversación.',
+  scope: ['sesión', '6 pasos', '1 fallo esperado'],
+  actors: {
+    persona: { x: 100, y: 350, icon: 'person', name: 'persona' },
+    claude: { x: 400, y: 170, icon: 'system', name: 'Claude' },
+    prueba: { x: 870, y: 170, icon: 'system', name: 'prueba en navegador' },
+    visor: { x: 870, y: 570, icon: 'system', name: 'visor' },
+    repo: { x: 400, y: 570, icon: 'store', name: 'repositorio' },
+  },
+  groups: [{ name: 'Verificar', x: 540, y: 50, w: 480, h: 290 }, { name: 'Cambiar', x: 290, y: 480, w: 730, h: 190 }],
+  sentences: [
+    { n: 1, from: 'persona', verb: 'reporta', obj: 'captura del defecto', icon: 'file', prep: 'a', to: 'claude', ox: 250, oy: 205, src: 'mensaje 1' },
+    { n: 2, from: 'claude', verb: 'escribe', obj: 'escenario nuevo', icon: 'doc', prep: 'en', to: 'prueba', ox: 640, oy: 105, src: '<code>viewer-check.ts</code>' },
+    { n: 3, fail: true, from: 'prueba', verb: 'devuelve', obj: 'fallo esperado', icon: 'msg', prep: 'a', to: 'claude', ox: 640, oy: 235, src: 'antes del arreglo' },
+    { n: 4, from: 'claude', verb: 'cambia', obj: 'colocación de etiquetas', icon: 'doc', prep: 'en', to: 'visor', ox: 620, oy: 410, src: '<code>viewer.html</code>' },
+    { n: 5, from: 'prueba', verb: 'comprueba', obj: '64 escenarios', icon: 'list', prep: 'en', to: 'visor', ox: 950, oy: 390, src: 'todos pasan' },
+    { n: 6, from: 'claude', verb: 'guarda', obj: 'commit', icon: 'file', prep: 'en', to: 'repo', ox: 330, oy: 385, src: 'commit local' },
+  ],
+  notes: [{ n: 3, x: 566, y: 300, tx: 618, ty: 272, lines: ['el fallo es parte del método:', 'la prueba existe antes del arreglo'] }],
+};
+const SESSION_EXTRA = `<div class="sec"><h3>Decisiones</h3><ul><li>Las piezas se dibujan antes que las flechas</li><li class="old">Estimar la altura de la tarjeta</li><li>Medir la tarjeta real · reemplaza la anterior</li></ul></div>
+  <div class="sec"><h3>Pendiente</h3><ul><li>Las flechas aún cruzan tarjetas</li></ul></div>
+  <div class="callout"><b>Mismo componente que «entender»</b><small>Una sesión es una historia que se escribe sola. Las piezas que toca abren su página igual.</small></div>`;
+
+// ---------- which case is on screen ----------
+const CASES = {
+  historia: { map: 'evals', tab: 'historia', run: () => storyView(EVALS_STORY, EVALS_EXTRA) },
+  atlas: { map: 'evals', tab: 'atlas', run: atlasView },
+  'pieza-servicio': { map: 'evals', tab: 'pieza', run: () => pieceView('pieza-servicio') },
+  'pieza-datos': { map: 'evals', tab: 'pieza', run: () => pieceView('pieza-datos') },
+  'pieza-estados': { map: 'evals', tab: 'pieza', run: () => pieceView('pieza-estados') },
+  'pieza-reglas': { map: 'evals', tab: 'pieza', run: () => pieceView('pieza-reglas') },
+  app: { map: 'app', tab: 'app', run: appView },
+  sesion: { map: 'sesion', tab: 'sesion', run: () => storyView(SESSION_STORY, SESSION_EXTRA) },
+};
+const MAPS = {
+  evals: { title: 'Framework de evals', kind: 'sistema', tabs: [['historia', 'Historia', '#historia'], ['atlas', 'Atlas', '#atlas'], ['pieza', 'Pieza', '#pieza-servicio']], scope: EVALS_STORY.scope },
+  app: { title: 'Tienda · web', kind: 'pantallas', tabs: [['app', 'Pantallas', '#app']], scope: ['5 pantallas', '1 cambió', '1 sin explorar'] },
+  sesion: { title: 'Sesión · etiquetas del visor', kind: 'sesión', tabs: [['sesion', 'Historia', '#sesion']], scope: SESSION_STORY.scope },
+};
+function show() {
+  const c = CASES[location.hash.slice(1)] || CASES.historia, m = MAPS[c.map];
+  $('title').textContent = m.title;
+  $('kind').textContent = m.kind;
+  $('tabs').innerHTML = m.tabs.map(([k, t, h]) => `<a href="${h}" ${k === c.tab ? 'aria-current="page"' : ''}>${t}</a>`).join('');
+  $('scope').innerHTML = m.scope.map((s) => `<span class="chip">${s}</span>`).join('');
+  $('live').hidden = c.map !== 'sesion';
+  c.run();
+}
+addEventListener('hashchange', show);
+show();
+</script>
+</body>
+</html>

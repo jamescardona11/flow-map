@@ -1,0 +1,18 @@
+{
+  "kit": "none",
+  "artifact_url": null,
+  "round": 1,
+  "final": false,
+  "decisions": [],
+  "needs_definition": [],
+  "calls": [
+    "A map opens on the story of one flow, titled with a claim",
+    "The atlas draws only the arrows of the chosen piece",
+    "The type of a piece fixes its diagram: service -> sequence, store -> data model, stateful -> states, rule -> decision table",
+    "A page lists what it must have and marks what is missing",
+    "Red means 'fails here' only; amber means 'deduced or missing' only",
+    "The session mode uses the same story part as the system mode",
+    "The app mode stays as it is and gains the numbered route",
+    "No kit: the colours of the Flow Map viewer"
+  ]
+}

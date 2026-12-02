@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="es">
+<title>Flow Map · niveles de un mapa</title>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Serif:wght@400&display=swap">
+
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f1;
+  --surface: #ffffff;
+  --well: #efefe8;
+  --ink: #1c1c17;
+  --ink-soft: #5d5d52;
+  --line: #e2e2d8;
+  --green: #1f5e3b;
+  --green-tint: #e4efe6;
+  --blue: #1d4e9e;
+  --blue-tint: #e6eefb;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-sans); }
+a { color: var(--green); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+.page { max-width: 1180px; margin: 0 auto; padding-block: 36px 80px; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 36px; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h1 { font-family: var(--font-serif); font-weight: 400; font-size: clamp(30px, 5vw, 44px); line-height: 1.15; letter-spacing: -0.01em; }
+h2 { font-size: 20px; line-height: 28px; font-weight: 600; }
+h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
+p { margin: 0; max-width: 72ch; }
+.eyebrow { font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.soft { color: var(--ink-soft); }
+.lede { font-size: 17px; line-height: 1.6; color: var(--ink-soft); }
+section { display: flex; flex-direction: column; gap: 14px; }
+.section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.section-head span { font-size: 13px; color: var(--ink-soft); }
+#status { font-size: 13px; color: var(--ink-soft); }
+
+.decision { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.decision[data-chosen] { box-shadow: 0 0 0 2px var(--green); }
+.decision-head { display: flex; gap: 12px; align-items: flex-start; }
+.decision-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.qid { font: 500 12px/18px var(--font-mono); color: var(--ink-soft); background: var(--well); border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.options.text { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.option { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 18px; background: var(--well); cursor: pointer; min-width: 0; }
+.option:has(input:checked) { background: var(--green-tint); box-shadow: 0 0 0 2px var(--green); }
+.option input { position: absolute; opacity: 0; pointer-events: none; }
+.option:has(input:focus-visible) { outline: 2px solid var(--green); outline-offset: 2px; }
+.option img { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.option-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; line-height: 20px; }
+.option-title::before { content: ""; width: 16px; height: 16px; flex-shrink: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink-soft); background: var(--surface); }
+.option:has(input:checked) .option-title::before { box-shadow: inset 0 0 0 5px var(--green); }
+.option-text { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+.suggested { font-size: 12px; font-weight: 600; color: var(--blue); background: var(--blue-tint); border-radius: 999px; padding: 0 8px; line-height: 20px; margin-left: auto; white-space: nowrap; }
+.zoom { align-self: flex-start; border: 0; background: none; padding: 0; font: 600 12px var(--font-sans); color: var(--green); cursor: zoom-in; min-height: 24px; }
+.why { font-size: 14px; color: var(--ink-soft); }
+.decision-foot { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.note { flex: 1 1 320px; min-height: 40px; resize: vertical; border: 0; border-radius: 14px; background: var(--well); padding: 9px 12px; font: 14px/20px var(--font-sans); color: var(--ink); }
+.btn { height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--well); font: 600 13px var(--font-sans); color: var(--ink); cursor: pointer; }
+.btn:hover { background: var(--line); }
+.saved { font-size: 12px; color: var(--ink-soft); min-height: 18px; }
+.try { align-self: flex-start; display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border-radius: 999px; background: var(--green); color: #f3f7f1; font: 600 13px var(--font-sans); text-decoration: none; }
+.going { background: var(--surface); border-radius: 24px; box-shadow: 0 0 0 1px var(--line); padding: 18px 22px; display: flex; flex-direction: column; gap: 10px; }
+.going ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.note-only { box-shadow: none; background: transparent; padding: 0; }
+
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+figure > button { padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 16px; display: block; width: 100%; }
+figure img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+figcaption { font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+figcaption b { color: var(--ink); }
+.steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px 16px; }
+.steps figure.wide { grid-column: 1 / -1; }
+.step-n { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 11px; background: var(--ink); color: var(--surface); font-size: 12px; font-weight: 700; }
+.flow { margin: 0; padding: 14px 18px; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre; }
+.change .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.change .pair figcaption b { text-transform: none; }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.empty { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); padding: 18px 20px; color: var(--ink-soft); }
+
+details.fold { background: var(--surface); border-radius: 20px; box-shadow: 0 0 0 1px var(--line); }
+details.fold > summary { list-style: none; cursor: pointer; padding: 16px 20px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: "+"; width: 20px; flex-shrink: 0; font-weight: 700; color: var(--ink-soft); }
+details.fold[open] > summary::before { content: "−"; }
+details.fold > summary h3 { font-size: 16px; }
+details.fold > summary span { font-size: 13px; color: var(--ink-soft); }
+.fold-body { padding: 0 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+/* The built screen, live: the board in an iframe at its real width, scaled down to fit the column. */
+.stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.stage-bar { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--well); font: 600 13px var(--font-sans); color: var(--ink); cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.stage-full { margin-left: auto; }
+.stage-view { overflow: hidden; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+.stage-view iframe { display: block; border: 0; margin: 0 auto; transform-origin: 0 0; }
+#proto { width: 96vw; height: 94vh; max-height: none; }
+#proto iframe { display: block; width: 100%; height: calc(94vh - 58px); border: 0; }
+ul.points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+
+.table-wrap { overflow-x: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 20px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid var(--line); }
+thead th { border-top: 0; background: var(--well); font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well); border-radius: 6px; padding: 1px 5px; overflow-wrap: anywhere; }
+
+#offline { display: none; background: var(--blue-tint); color: #183f7e; border-radius: 16px; padding: 12px 16px; font-size: 14px; line-height: 20px; flex-direction: column; gap: 8px; }
+#offline.on { display: flex; }
+#offline details summary { cursor: pointer; font-weight: 600; }
+/* The floating "copy my answers" button of the local page: always in view, so handing the answers to Claude is one click. */
+#dock { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 32px); }
+#dock[hidden], #dock-panel[hidden] { display: none; }
+#dock.inline { position: static; align-items: flex-start; }
+#dock-panel { width: min(420px, calc(100vw - 32px)); max-height: 40vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 28px rgba(28, 28, 23, .18); }
+#dock-text { margin: 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); color: var(--ink); }
+.dock-bar { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px; box-shadow: 0 8px 28px rgba(28, 28, 23, .22); }
+#dock-count { padding: 0 6px 0 10px; font: 600 13px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
+#dock-toggle { height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink); font: 600 13px var(--font-sans); cursor: pointer; }
+#dock-copy { height: 44px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--green); color: #f3f7f1; font: 700 14px var(--font-sans); cursor: pointer; }
+#dock-toggle:hover { background: var(--line); }
+#dock-copy:hover { filter: brightness(1.12); }
+@media (max-width: 520px) { .dock-bar { flex-wrap: wrap; justify-content: flex-end; } }
+#offline pre { margin: 8px 0 0; white-space: pre-wrap; font: 13px/18px var(--font-mono); background: var(--surface); border-radius: 10px; padding: 8px 10px; color: var(--ink); }
+
+dialog { border: 0; padding: 0; width: min(1440px, 96vw); max-height: 94vh; border-radius: 16px; background: var(--surface); box-shadow: 0 24px 64px rgba(0,0,0,.35); }
+dialog::backdrop { background: rgba(20, 20, 16, .72); }
+dialog img { display: block; width: 100%; height: auto; }
+dialog .bar { position: sticky; top: 0; display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 14px; }
+dialog .bar span { flex: 1; min-width: 0; }
+</style>
+
+<main class="page" data-round="1">
+  <header style="display: flex; flex-direction: column; gap: 10px;">
+    <p class="eyebrow">Flow Map · Niveles de un mapa · Sin kit · Página de diseño</p>
+    <h1>Tres niveles para entender un sistema, y cómo quedan los tres modos</h1>
+    <p class="lede">Un preview navegable de lo que proponemos: la historia de un flujo como portada, el atlas para moverse y una página por pieza con el diagrama técnico que le toca. El contenido es el framework de evals; la app y la sesión son ejemplos.</p>
+    <p id="status">Cargando…</p>
+  </header>
+
+  <div id="offline" role="status">
+    <span>Aquí tus notas se guardan solo en este navegador. Para dárselas a Claude, pega el texto de abajo en el chat, o publica la página.</span>
+    <details><summary>Ver mis notas como texto</summary><pre id="offline-text"></pre></details>
+  </div>
+
+  <section id="result" aria-labelledby="result-title">
+    <div class="section-head"><h2 id="result-title">Resultado actual</h2><span>Ocho casos en un solo tablero. Cambia de caso con los botones; dentro, todo se puede pulsar.</span></div>
+    <div class="stage" data-board="proto/MapLevels.html" data-height="900">
+      <div class="stage-bar">
+        <div class="chips" role="group" aria-label="Caso">
+          <button type="button" class="chip" data-hash="#historia" aria-pressed="true">0 · Historia</button>
+          <button type="button" class="chip" data-hash="#atlas" aria-pressed="false">1 · Atlas</button>
+          <button type="button" class="chip" data-hash="#pieza-servicio" aria-pressed="false">2 · Pieza: servicio</button>
+          <button type="button" class="chip" data-hash="#pieza-datos" aria-pressed="false">2 · Pieza: datos</button>
+          <button type="button" class="chip" data-hash="#pieza-estados" aria-pressed="false">2 · Pieza: estados</button>
+          <button type="button" class="chip" data-hash="#pieza-reglas" aria-pressed="false">2 · Pieza: reglas</button>
+          <button type="button" class="chip" data-hash="#app" aria-pressed="false">Modo app</button>
+          <button type="button" class="chip" data-hash="#sesion" aria-pressed="false">Modo sesión</button>
+        </div>
+        <button type="button" class="btn stage-full">Pantalla completa</button>
+      </div>
+      <div class="stage-view"><iframe src="proto/MapLevels.html#historia" title="El preview, en vivo"></iframe></div>
+      <p class="soft">En Historia: pulsa un paso o las flechas para reproducirla, y una pieza con «abrir pieza» para bajar de nivel. En Atlas: elige una pieza para ver solo sus conexiones. La app «Tienda» es inventada.</p>
+    </div>
+    <article class="decision note-only" data-id="r1-feedback">
+      <div class="decision-foot">
+        <textarea class="note" rows="1" maxlength="2000" placeholder="¿Qué debería cambiar en estos casos?" aria-label="Qué debería cambiar en estos casos"></textarea>
+        <button type="button" class="btn comment">Comentar</button>
+      </div>
+      <p class="saved" aria-live="polite"></p>
+    </article>
+  </section>
+
+  <section id="decided" aria-labelledby="decided-title">
+    <div class="section-head"><h2 id="decided-title">Decidido</h2><span>Todo lo decidí yo en esta ronda. Comenta cualquier línea para cambiarla.</span></div>
+    <h3>Tú elegiste</h3>
+    <p class="empty">Nada todavía: pediste un preview, así que no había opciones que elegir.</p>
+    <h3>Decisiones que tomé</h3>
+    <div class="table-wrap"><table class="my-calls">
+      <thead><tr><th>Qué estaba abierto</th><th>Qué hice</th><th>Por qué</th></tr></thead>
+      <tbody>
+        <tr><td>Qué se ve al abrir un mapa</td><td>La historia de un flujo, con una tesis como título</td><td>El mapa de hoy abre en un inventario de 19 cajas; nadie sabe qué concluir.</td></tr>
+        <tr><td>Flechas del atlas</td><td>Solo las de la pieza elegida; los verbos van al panel</td><td>22 flechas con etiqueta a la vez fue lo que se pisaba en tu captura.</td></tr>
+        <tr><td>Qué diagrama lleva cada pieza</td><td>Lo fija el tipo: servicio → secuencia, datos → modelo, con estado → estados, regla → tabla de decisión</td><td>Si lo elige el agente cada vez, vuelve a salir un mapa sin gráficos.</td></tr>
+        <tr><td>Qué pasa cuando falta profundidad</td><td>La página lista lo que debe tener y marca lo que falta; el atlas cuenta «7 de 18 con diagrama»</td><td>Hoy una pieza vacía y una completa se ven igual.</td></tr>
+        <tr><td>Significado del color</td><td>Rojo solo para «aquí falla»; ámbar solo para «deducido o falta»</td><td>En el visor actual el color significa cuatro cosas distintas.</td></tr>
+        <tr><td>Modo sesión</td><td>Usa el mismo componente de historia que el modo sistema</td><td>Dijiste que se comportan parecido; así se mantienen juntos.</td></tr>
+        <tr><td>Modo app</td><td>Queda como está y solo gana la ruta numerada</td><td>Funcionaba; no hay razón para rehacerlo.</td></tr>
+        <tr><td>Estilo</td><td>Los colores del visor de Flow Map, sin kit</td><td>Es un preview de ese producto, no de una pantalla de Cerebro.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="evidence" aria-labelledby="evidence-title">
+    <div class="section-head"><h2 id="evidence-title">Evidencia</h2><span>Abre solo lo que necesites.</span></div>
+    <details class="fold">
+      <summary><h3>Qué casos se pueden mapear</h3><span>Qué pregunta responde cada uno y con qué componente</span></summary>
+      <div class="fold-body"><div class="table-wrap"><table>
+        <thead><tr><th>Caso</th><th>Pregunta</th><th>Nivel y componente</th></tr></thead>
+        <tbody>
+          <tr><td>Un flujo de punta a punta</td><td>¿Qué pasa, en qué orden?</td><td>0 · historia numerada</td></tr>
+          <tr><td>Un fallo o un incidente</td><td>¿Dónde se rompe y qué lo prueba?</td><td>0 · historia con pasos en rojo y notas</td></tr>
+          <tr><td>El efecto de un cambio</td><td>¿Qué pasos son nuevos o distintos?</td><td>0 · historia «to-be»</td></tr>
+          <tr><td>Un sistema entero</td><td>¿Qué existe y qué habla con qué?</td><td>1 · atlas</td></tr>
+          <tr><td>Una operación de un servicio</td><td>¿Quién llama a quién?</td><td>2 · secuencia</td></tr>
+          <tr><td>Un almacén de datos</td><td>¿Qué guarda, quién escribe y quién lee?</td><td>2 · modelo de datos</td></tr>
+          <tr><td>Algo con ciclo de vida</td><td>¿Por qué estados pasa?</td><td>2 · estados</td></tr>
+          <tr><td>Una regla de negocio</td><td>¿Qué decide en cada caso?</td><td>2 · tabla de decisión</td></tr>
+          <tr><td>Una app web o móvil</td><td>¿Qué pantallas hay y cómo se llega?</td><td>pantallas con ruta numerada</td></tr>
+          <tr><td>Una sesión con Claude</td><td>¿Qué se hizo y qué se decidió?</td><td>0 · historia que se llena sola</td></tr>
+        </tbody>
+      </table></div></div>
+    </details>
+    <details class="fold">
+      <summary><h3>El plan</h3><span>Cuatro pasos, en el orden recomendado</span></summary>
+      <div class="fold-body"><ul class="points">
+        <li><b>1 · Esquema.</b> Un campo que dice si el mapa es de pantallas, de sistema o de sesión, con un núcleo común y una extensión por tipo. Hoy una pieza se guarda disfrazada de pantalla.</li>
+        <li><b>2 · Página de pieza.</b> Huecos fijos por tipo y secuencia generada desde los recorridos. El chequeo falla si falta un diagrama sin motivo.</li>
+        <li><b>3 · Vista historia.</b> El componente numerado en el visor, compartido por sistema y sesión.</li>
+        <li><b>4 · Skill por tarea.</b> Un archivo por modo, cada uno con su «listo cuando».</li>
+      </ul></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Supuestos que siguen en pie</h3><span>Lo que el preview muestra sin haberlo comprobado</span></summary>
+      <div class="fold-body"><ul class="points">
+        <li>Los estados de un run y las relaciones del modelo de datos están deducidos del mapa de evals, no leídos en el código. El preview los marca en ámbar a propósito.</li>
+        <li>La historia de la métrica omite el replay y el juez; son 9 pasos de un camino, no todo el experimento.</li>
+        <li>Las posiciones de la historia están puestas a mano. El componente real necesita colocarlas solo.</li>
+      </ul></div>
+    </details>
+    <details class="fold">
+      <summary><h3>Accesibilidad y límites</h3><span>Qué se midió y qué no</span></summary>
+      <div class="fold-body"><ul class="points">
+        <li>Contraste de texto mínimo 6.6:1 en los ocho casos; ningún control por debajo de 24 px.</li>
+        <li>No se midió el uso con teclado ni con lector de pantalla.</li>
+        <li>No hay versión estrecha: es una herramienta de lienzo, pensada para escritorio.</li>
+      </ul></div>
+    </details>
+  </section>
+
+</main>
+
+<dialog id="proto" aria-label="Preview navegable">
+  <div class="bar"><span id="proto-title"></span><button type="button" class="btn" id="proto-close">Cerrar</button></div>
+  <iframe id="proto-frame" title="Preview navegable"></iframe>
+</dialog>
+
+<dialog id="viewer" aria-label="Imagen a tamaño completo">
+  <div class="bar"><span id="viewer-title"></span><button type="button" class="btn" id="viewer-close">Cerrar</button></div>
+  <img id="viewer-img" alt="">
+</dialog>
+
+<aside id="dock" hidden aria-live="polite">
+  <div id="dock-panel" hidden><pre id="dock-text"></pre></div>
+  <div class="dock-bar">
+    <span id="dock-count"></span>
+    <button type="button" id="dock-toggle" aria-expanded="false">Notas</button>
+    <button type="button" id="dock-copy">Copiar mis notas para Claude</button>
+  </div>
+</aside>
+
+<script>
+// Choices and notes are saved to the artifact's db ("choices/<decision id>") so Claude can read them back for the
+// next round; comments open the platform's own composer. Opened outside claude.ai, the page still works: the choices
+// are kept in this browser (they survive a reload) and shown as text to paste into the chat.
+// Every string the script shows. Translate them here, with the markup.
+const TEXT = {
+  answered: (done, total) => `${done} de ${total} respondidas`,
+  savedForClaude: ' · guardado para que Claude lo lea',
+  allAnswered: ' · todo respondido: dile a Claude que construya la versión final',
+  savedLocal: 'Guardado en este navegador',
+  saved: 'Guardado',
+  viewOnly: 'Puedes ver esta página pero no responderla.',
+  notSaved: 'No se guardó. Inténtalo de nuevo.',
+  commentsNeedPublish: 'Los comentarios se abren en la página publicada',
+  answersTo: (title) => `Mis notas sobre "${title}":`,
+  copy: 'Copiar mis notas para Claude',
+  copied: 'Copiado: pégalo en el chat',
+  copyByHand: 'Selecciona el texto de arriba y cópialo',
+  prototype: ' · preview navegable',
+};
+const decisions = [...document.querySelectorAll('.decision[data-id]')];
+const state = {};
+let db = null, comments = null, owner = false;
+
+// Without the db the answers live in this browser only; storage can be blocked, so it is never required.
+const LOCAL_KEY = 'choices:' + location.pathname;
+function localLoad() { try { Object.assign(state, JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}')); } catch (e) {} }
+function localSave() { try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch (e) {} }
+
+function optionLabel(article, value) {
+  const el = article.querySelector(`.option[data-option="${value}"] .option-title`);
+  return el ? el.firstChild.textContent.trim() : value;
+}
+
+// A decision or question is answered by a pick; a comment box (note-only) by a note. Only the first two are counted.
+function isAnswered(article) {
+  const s = state[article.dataset.id] || {};
+  return article.querySelector('.option') ? !!s.option : !!(s.note && s.note.trim());
+}
+
+function answersText() {
+  return decisions.map((a) => {
+    const s = state[a.dataset.id] || {};
+    const pick = s.option ? optionLabel(a, s.option) : '';
+    return `${a.dataset.id}: ${pick || '—'}${s.note ? ' · ' + s.note.trim() : ''}`;
+  }).join('\n');
+}
+
+function render() {
+  // Comment boxes and before/after rows (untouched means keep) are not counted as open questions.
+  const counted = decisions.filter((a) => !a.classList.contains('note-only') && !a.classList.contains('change'));
+  const done = counted.filter(isAnswered).length;
+  for (const article of decisions) {
+    const s = state[article.dataset.id] || {};
+    article.toggleAttribute('data-chosen', isAnswered(article));
+    for (const input of article.querySelectorAll('input[type=radio]')) input.checked = input.value === s.option;
+    const note = article.querySelector('.note');
+    if (note && document.activeElement !== note) note.value = s.note || '';
+  }
+  const allDone = counted.length > 0 && done === counted.length;
+  document.getElementById('status').hidden = !counted.length;
+  document.getElementById('status').textContent = TEXT.answered(done, counted.length) + (db ? TEXT.savedForClaude : '') + (allDone ? TEXT.allAnswered : '');
+  const text = answersText();
+  document.getElementById('offline-text').textContent = text;
+  document.getElementById('dock-text').textContent = text;
+  document.getElementById('dock-count').textContent = counted.length ? TEXT.answered(done, counted.length) : '';
+}
+
+async function save(article) {
+  const id = article.dataset.id;
+  const s = state[id] || {};
+  const saved = article.querySelector('.saved');
+  if (!db) { localSave(); if (saved) saved.textContent = TEXT.savedLocal; return; }
+  try {
+    await db.doc('choices/' + id).set({ option: s.option || null, note: s.note || '', owner, at: new Date().toISOString() });
+    saved.textContent = TEXT.saved;
+  } catch (e) {
+    saved.textContent = e && e.code === 'permission_denied' ? TEXT.viewOnly : TEXT.notSaved;
+  }
+}
+
+function update(article, patch) {
+  const id = article.dataset.id;
+  state[id] = { ...state[id], ...patch };
+  render();
+  save(article);
+}
+
+for (const article of decisions) {
+  article.addEventListener('change', (e) => { if (e.target.type === 'radio') update(article, { option: e.target.value }); });
+  const note = article.querySelector('.note');
+  if (note) note.addEventListener('change', () => update(article, { note: note.value }));
+  const btn = article.querySelector('.comment');
+  if (btn) btn.addEventListener('click', async () => {
+    if (!comments) { btn.textContent = TEXT.commentsNeedPublish; btn.disabled = true; return; }
+    try { await comments.openComposer({ element: article }); } catch { btn.hidden = true; }
+  });
+}
+
+function showOffline() {
+  if (!decisions.length) return;
+  const dock = document.getElementById('dock');
+  const feedback = document.querySelector('#result .note-only');
+  if (document.getElementById('decide')) document.getElementById('offline').classList.add('on');
+  // A design page has only its comment box to hand over: the button sits under it, not floating over the screen.
+  else if (feedback) { feedback.after(dock); dock.classList.add('inline'); }
+  document.getElementById('dock').hidden = false;
+}
+
+async function connect() {
+  const use = window.claude && window.claude.use;
+  if (use) {
+    [db, comments] = await Promise.all([use('db'), use('comments')]);
+    const user = await use('user');
+    owner = user ? await user.isOwner() : false;
+  }
+  if (!db) { localLoad(); showOffline(); render(); return; }
+  db.collection('choices').onSnapshot((snap) => {
+    for (const d of snap.docs) if (d.exists) state[d.id] = { ...d.data() };
+    render();
+  }, () => { localLoad(); showOffline(); db = null; render(); });
+}
+render();
+connect();
+
+// The floating button of the local page: the answers as text, ready to paste into the chat.
+const dockPanel = document.getElementById('dock-panel');
+const dockCopy = document.getElementById('dock-copy');
+document.getElementById('dock-toggle').addEventListener('click', (e) => {
+  dockPanel.hidden = !dockPanel.hidden;
+  e.currentTarget.setAttribute('aria-expanded', String(!dockPanel.hidden));
+});
+dockCopy.addEventListener('click', async () => {
+  const text = TEXT.answersTo(document.querySelector('h1').textContent.trim()) + '\n' + answersText();
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      ok = document.execCommand('copy'); ta.remove();
+    } catch (e) {}
+  }
+  if (!ok) dockPanel.hidden = false;
+  dockCopy.textContent = ok ? TEXT.copied : TEXT.copyByHand;
+  setTimeout(() => { dockCopy.textContent = TEXT.copy; }, 2500);
+});
+
+// The live screen. The board keeps its real width and is scaled to the column; a state or width chip loads it again,
+// in a new iframe, because a board reads its state from the hash only when it starts.
+for (const stage of document.querySelectorAll('.stage')) {
+  const view = stage.querySelector('.stage-view');
+  const title = view.querySelector('iframe').title;
+  let hash = '#historia', width = 1440;
+  function fit() {
+    const frame = view.querySelector('iframe');
+    const height = width < 600 ? 844 : Number(stage.dataset.height) || 900;
+    const scale = Math.min(1, view.clientWidth / width);
+    frame.style.width = width + 'px';
+    frame.style.height = height + 'px';
+    frame.style.transform = `scale(${scale})`;
+    view.style.height = height * scale + 'px';
+  }
+  stage.addEventListener('click', (e) => {
+    const chip = e.target.closest('.chip');
+    if (e.target.closest('.stage-full')) openProto(stage.dataset.board + hash, title);
+    if (!chip) return;
+    for (const other of chip.parentElement.children) other.setAttribute('aria-pressed', String(other === chip));
+    if ('hash' in chip.dataset) hash = chip.dataset.hash; else width = Number(chip.dataset.width);
+    const frame = document.createElement('iframe');
+    frame.title = title;
+    frame.src = stage.dataset.board + hash;
+    view.replaceChildren(frame);
+    fit();
+  });
+  new ResizeObserver(fit).observe(view);
+}
+
+// Prototypes open inside the page, so they load from the same place as the pictures; pictures open at full size.
+const proto = document.getElementById('proto');
+function openProto(src, title) {
+  document.getElementById('proto-frame').src = src;
+  document.getElementById('proto-title').textContent = title + TEXT.prototype;
+  proto.showModal();
+}
+const viewer = document.getElementById('viewer');
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a.try');
+  const b = e.target.closest('[data-src]');
+  if (!a && !b) return;
+  e.preventDefault();
+  if (a) {
+    openProto(a.getAttribute('href'), a.textContent);
+  } else {
+    const img = document.getElementById('viewer-img');
+    img.src = b.dataset.src;
+    img.alt = (b.querySelector('img') || {}).alt || '';
+    document.getElementById('viewer-title').textContent = b.dataset.title || '';
+    viewer.showModal();
+  }
+});
+document.getElementById('proto-close').addEventListener('click', () => { proto.close(); document.getElementById('proto-frame').src = 'about:blank'; });
+document.getElementById('viewer-close').addEventListener('click', () => viewer.close());
+viewer.addEventListener('click', (e) => { if (e.target === viewer) viewer.close(); });
+</script>
+
+</html>
