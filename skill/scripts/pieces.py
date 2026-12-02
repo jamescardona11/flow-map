@@ -234,7 +234,7 @@ def check(arch, mp):
         story = arch["story"]
         if not isinstance(story, dict): bad.append("story: must be an object {flow, claim}")
         else:
-            declared = set(tour_ids) - {t.get("id") for t in _items(arch, "traces", "pieces.json", bad)}  # a trace is a capture, not a flow somebody wrote
+            declared = {t["id"] for t in tours if not t.get("real")}  # a trace is a capture, not a flow somebody wrote
             if story.get("flow") not in declared: bad.append(f"story: flow {story.get('flow')!r} is not the id of a walkthrough of pieces.json")
             if not _is_text(story.get("claim")): bad.append("story: needs a claim (text)")
     for c in cards:

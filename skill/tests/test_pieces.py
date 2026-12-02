@@ -22,6 +22,11 @@ import pieces  # noqa: E402
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "test" / "map-examples"  # the two example stories, read by the app's browser check too
 
+
+def example(name):
+    return json.loads((EXAMPLES / name / "pieces.json").read_text())
+
+
 SOURCE = {
     "title": "Shop",
     "nodes": [
@@ -133,7 +138,7 @@ class PiecesTest(unittest.TestCase):
         for name, claim, flow, step_count in (("evals-story", "A metric that is not declared disappears without error", "experiment", 8),
                                               ("session-story", "A reported defect becomes a test and then a fix", "session", 6)):
             with self.subTest(example=name):
-                source = json.loads((EXAMPLES / name / "pieces.json").read_text())
+                source = example(name)
                 built = []
                 for run in ("first", "again"):  # the same source in two folders: nothing in the map depends on the folder or the time
                     root = Path(self.tmp.name) / f"{name}-{run}"
@@ -150,7 +155,7 @@ class PiecesTest(unittest.TestCase):
                 self.assertEqual(built[0]["placed"], [])  # the app works the places out; the map stores none
                 self.assertEqual(built[0], built[1])
 
-        source = json.loads((EXAMPLES / "evals-story" / "pieces.json").read_text())
+        source = example("evals-story")
         (self.root / "traces").mkdir()
         (self.root / "traces" / "run.json").write_text(json.dumps([{"at": 0, "name": "RUN_STARTED", "data": ""}]))
         with_trace = {**source, "traces": [{"id": "real-run", "title": "A real run", "file": "traces/run.json", "rules": [{"match": "^RUN_STARTED$", "piece": "runner"}]}]}
@@ -168,7 +173,7 @@ class PiecesTest(unittest.TestCase):
                 self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
 
     def test_refuses_a_failing_step_with_no_note_or_with_a_sureness_it_does_not_know_naming_the_step(self):
-        source = json.loads((EXAMPLES / "evals-story" / "pieces.json").read_text())
+        source = example("evals-story")
         self.write(source)
         self.assertEqual(pieces.problems(str(self.root)), [])  # the two failing steps of the example are fine as written
         fail = source["walkthroughs"][0]["steps"][5]["fails"]  # step 6

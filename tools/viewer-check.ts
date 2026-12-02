@@ -255,6 +255,7 @@ const EXAMPLE_STORIES: { name: string; claim: string; pieces: Record<string, str
       { piece: "viewer", from: "claude", text: "Changes the viewer" }, { piece: "tests", from: "viewer", text: "The test runs against the change" },
       { piece: "claude", from: "tests", text: "The test passes" }, { piece: "repo", from: "claude", text: "Saves the change" }] },
 ];
+const storyRoot = () => mkdtemp(join(tmpdir(), "fe-story-"));
 const readExample = async (name: string) => JSON.parse(await readFile(join(import.meta.dirname, "..", "test", "map-examples", name, "pieces.json"), "utf8"));
 // The server with one map open and a Chromium page of 1440 x 900 on it. `open` makes the server show another map folder.
 async function openedMap(root: string, folder: string) {
@@ -2960,7 +2961,7 @@ const scenarios: Record<string, () => Promise<string>> = {
   async storyOpensFirst() {
     const problems: string[] = [];
     for (const story of EXAMPLE_STORIES) {
-      const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+      const root = await storyRoot();
       const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
       try {
         await until(`${story.name} opens on its story`, () => storyIsShown(w.page));
@@ -3006,7 +3007,7 @@ const scenarios: Record<string, () => Promise<string>> = {
   async storyLayoutIsClean() {
     const problems: string[] = [];
     for (const story of EXAMPLE_STORIES) {
-      const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+      const root = await storyRoot();
       const source = await readExample(story.name);
       const w = await openedMap(root, await buildPiecesMap(root, source));
       try {
@@ -3024,7 +3025,7 @@ const scenarios: Record<string, () => Promise<string>> = {
         await w.page.reload();
         await until(`${story.name} opens on its story again`, () => storyIsShown(w.page));
         if (JSON.stringify(await storyGeometry(w.page)) !== JSON.stringify(first)) problems.push(`${story.name}: opened again, something is in another place`);
-        const again = await mkdtemp(join(tmpdir(), "fe-story-"));
+        const again = await storyRoot();
         try {
           await w.open(await buildPiecesMap(again, source));
           await w.page.goto(w.base + "/");
@@ -3044,7 +3045,6 @@ const scenarios: Record<string, () => Promise<string>> = {
     const pieceIds = Object.keys(EXAMPLE_STORIES[0]!.pieces).concat("sampler").sort();
     const atlasShown = (page: Page) => page.evaluate(() => { const s = document.getElementById("story"); return (!s || s.getClientRects().length === 0) && Array.from(document.querySelectorAll("#canvas .node")).some((n) => n.getClientRects().length > 0); });
     const idsOf = (shown: Record<string, number[]>) => Object.keys(shown).map((id) => id.replace(/^node-/, "")).sort();  // the id of a node element is the piece id with a prefix
-    const rootOf = () => mkdtemp(join(tmpdir(), "fe-story-"));
     const cases: { what: string; folder: (root: string) => Promise<string>; story: boolean; expectCount: number }[] = [
       { what: "a map with a story", folder: (root) => buildPiecesMap(root, source), story: true, expectCount: pieceIds.length },
       { what: "a map of pieces built before the story existed", expectCount: pieceIds.length, story: false, folder: async (root) => {
@@ -3062,12 +3062,12 @@ const scenarios: Record<string, () => Promise<string>> = {
         return folder;
       } }];
     // the atlas of the same pieces with no story is the picture the atlas of the story must give
-    const baselineRoot = await rootOf();
+    const baselineRoot = await storyRoot();
     const baseline = await openedMap(baselineRoot, await buildPiecesMap(baselineRoot, withoutStory));
     let expected: Record<string, number[]>;
     try { await until("the baseline atlas is drawn", () => atlasShown(baseline.page)); expected = await atlasPieces(baseline.page); } finally { await baseline.close(); }
     for (const c of cases) {
-      const root = await rootOf();
+      const root = await storyRoot();
       const folder = await c.folder(root);
       const w: OpenedMap = await openedMap(root, folder);
       const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
@@ -3102,7 +3102,7 @@ const scenarios: Record<string, () => Promise<string>> = {
   async storyReplaySteps() {
     const problems: string[] = [];
     for (const { story, how } of [{ story: EXAMPLE_STORIES[0]!, how: "buttons" as const }, { story: EXAMPLE_STORIES[1]!, how: "keys" as const }]) {
-      const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+      const root = await storyRoot();
       const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
       try {
         await until(`${story.name} opens on its story`, () => storyIsShown(w.page));
@@ -3122,7 +3122,7 @@ const scenarios: Record<string, () => Promise<string>> = {
   // Show all, or Escape, leaves the replay with the story as it opened; Back stops at step 1 and Next at the last step (the arrow keys too); in the atlas the keys do not touch the story
   async storyReplayLeavesAndStopsAtTheEnds() {
     const problems: string[] = [], story = EXAMPLE_STORIES[1]!, total = story.steps.length;
-    const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+    const root = await storyRoot();
     const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
     const say = (problem: string) => problems.push(problem);
     const check = async (what: string, at: number | null) => replayProblems(story, await replayLook(w.page), at).forEach((p) => say(`${what}: ${p}`));
@@ -3167,7 +3167,7 @@ const scenarios: Record<string, () => Promise<string>> = {
   // A step of the list, clicked, takes the replay to that step: from every step shown, from another step, forwards and backwards
   async storyReplayJumpsToClickedStep() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!;
-    const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+    const root = await storyRoot();
     const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
     try {
       await until("the story is drawn", () => storyIsShown(w.page));

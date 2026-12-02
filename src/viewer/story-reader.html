@@ -3,7 +3,7 @@
      nothing is random, and the order the map was loaded in does not matter. The atlas underneath is the viewer's own and is not touched.
      The replay (Back, Next, Show all and the keys) is only a look: it marks the current step and dims the later ones, nothing moves and nothing is kept. -->
 <style>
-  #story { position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; background:var(--bg); display:flex; gap:32px; align-items:flex-start; padding:26px clamp(24px, 4vw, 48px) 60px; }
+  #story { --fail:#ff9c9c; position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; background:var(--bg); display:flex; gap:32px; align-items:flex-start; padding:26px clamp(24px, 4vw, 48px) 60px; }
   #story .main { flex:1; min-width:0; }
   #story h1 { margin:0 0 18px; font-size:24px; line-height:1.25; font-weight:650; max-width:900px; }
   #story .drawing { position:relative; }
@@ -28,12 +28,13 @@
   #story .num[aria-current], #story li[aria-current] .num { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
   #story .sp[aria-current] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(140,196,238,.25); }
   #story .stag [data-label][aria-current] { color:var(--accent); }
+  #story path[data-arrow] { fill:none; stroke:var(--edge); stroke-width:1.6; }
   #story path[aria-current] { stroke:var(--accent); stroke-width:2.6; }
   /* a step that fails: red, and nothing else in the story is red. These rules come after the replay's so that the current step keeps its red */
-  #story path.fail { stroke:#ff9c9c; }
-  #story .num.fail, #story li.fail .num { border-color:#ff9c9c; color:#ff9c9c; }
-  #story .num.fail[aria-current], #story li.fail[aria-current] .num { background:#ff9c9c; border-color:#ff9c9c; color:var(--accent-ink); }
-  #story .stag [data-label].fail, #story .stag [data-label].fail[aria-current], #story li.fail b { color:#ff9c9c; }
+  #story path.fail { stroke:var(--fail); }
+  #story .num.fail, #story li.fail .num { border-color:var(--fail); color:var(--fail); }
+  #story .num.fail[aria-current], #story li.fail[aria-current] .num { background:var(--fail); border-color:var(--fail); color:var(--accent-ink); }
+  #story .stag [data-label].fail, #story .stag [data-label].fail[aria-current], #story li.fail b { color:var(--fail); }
   #story li span.failure { display:block; margin-top:3px; color:var(--edge); font-size:12.5px; line-height:1.4; }
   #story li span.failure .ev { display:inline-block; margin-left:6px; padding:0 6px; border:1px solid var(--line2); border-radius:999px; color:var(--muted); font-size:11.5px; }
   #story li.fail.later { opacity:.65; }  /* the note of a failing line stays readable when the replay dims it */
@@ -45,6 +46,7 @@
   const flow = DATA.kind === 'system' && DATA.story && (meta.walkthroughs || []).find(t => t.id === DATA.story.flow && !t.real);
   const steps = flow ? flow.steps.filter(s => byId[s.piece]) : [];
   if (!steps.length || !DATA.story.claim) return;
+  const story = $('story');
 
   const PIECE_W = 150, PIECE_H = 48, SLOT_W = 290, MIN_SLOTS = 3, LAYER_PITCH = 140, SHIFT = 14, GAP = 8;
   const plain = step => (step.title || byId[step.piece].title).replace(/^\s*\d+\s*·\s*/, '');
@@ -54,11 +56,11 @@
   function placePieces() {
     const ids = [];
     steps.forEach(s => [s.from, s.piece].forEach(id => { if (id && !ids.includes(id)) ids.push(id); }));
-    const next = Object.fromEntries(ids.map(id => [id, []]));
-    const reaches = (a, b, seen = new Set()) => a === b || (!seen.has(a) && seen.add(a) && next[a].some(n => reaches(n, b, seen)));
+    const successors = Object.fromEntries(ids.map(id => [id, []]));
+    const reaches = (a, b, seen = new Set()) => a === b || (!seen.has(a) && seen.add(a) && successors[a].some(n => reaches(n, b, seen)));
     const forward = steps.map(s => {
       if (!s.from || reaches(s.piece, s.from)) return false;
-      next[s.from].push(s.piece);
+      successors[s.from].push(s.piece);
       return true;
     });
     const layer = Object.fromEntries(ids.map(id => [id, 0]));
@@ -72,7 +74,8 @@
 
   // The arrow of a step: down from the bottom of its origin to the top of its piece; one that goes back up leaves the top and reaches the bottom.
   // Two pieces with arrows both ways keep them apart by a few pixels.
-  function arrowOf(step, at, both) {
+  function arrowOf(step, at) {
+    const both = steps.some(t => t.from === step.piece && t.piece === step.from);
     const a = at[step.from], b = at[step.piece], down = b.y > a.y, shift = both ? (down ? SHIFT : -SHIFT) : 0;
     const start = { x: a.x + shift, y: a.y + (down ? PIECE_H : 0) }, end = { x: b.x + shift, y: b.y + (down ? 0 : PIECE_H) };
     const k = Math.max(30, Math.abs(end.y - start.y) / 2) * (down ? 1 : -1);
@@ -80,39 +83,39 @@
   }
 
   // The replay: no step (every step shown) or step k. It only marks and dims what is already drawn.
-  let at = null;
+  let shown = null;
   const counter = el('span', 'where'), back = el('button', '', 'Back'), next = el('button', '', 'Next'), showAll = el('button', '', 'Show all');
   const mark = (e, current, later) => { if (current) e.setAttribute('aria-current', 'step'); else e.removeAttribute('aria-current'); e.classList.toggle('later', later); };
   function replay(k) {
     const named = new Set(steps.slice(0, k ?? steps.length).flatMap(s => [s.piece, s.from])), now = k && steps[k - 1];
+    const lines = story.querySelectorAll('ol[data-steps] > li');
     steps.forEach((s, i) => {
       const n = i + 1, current = n === k, later = k !== null && n > k;
-      $('story').querySelectorAll(`[data-arrow="${n}"], [data-label="${n}"], [data-badge="${n}"]`).forEach(e => mark(e, current, later));
-      mark($('story').querySelectorAll('ol[data-steps] > li')[i], current, later);
+      story.querySelectorAll(`[data-arrow="${n}"], [data-label="${n}"], [data-badge="${n}"]`).forEach(e => mark(e, current, later));
+      mark(lines[i], current, later);
     });
-    $('story').querySelectorAll('[data-piece]').forEach(e => mark(e, !!now && (e.dataset.piece === now.piece || e.dataset.piece === now.from), !named.has(e.dataset.piece)));
+    story.querySelectorAll('[data-piece]').forEach(e => mark(e, !!now && (e.dataset.piece === now.piece || e.dataset.piece === now.from), !named.has(e.dataset.piece)));
     counter.textContent = k === null ? `All ${steps.length} steps` : `Step ${k} of ${steps.length}`;
     back.disabled = k === null || k === 1; next.disabled = k === steps.length; showAll.disabled = k === null;
-    at = k;
+    shown = k;
   }
-  next.onclick = () => replay((at ?? 0) + 1);
-  back.onclick = () => replay(at - 1);
+  next.onclick = () => replay((shown ?? 0) + 1);
+  back.onclick = () => replay(shown - 1);
   showAll.onclick = () => replay(null);
   // a disabled button ignores click(): the keys do nothing at the ends, or when the story shows every step
   addEventListener('keydown', e => {
     const control = { ArrowRight: next, ArrowLeft: back, Escape: showAll }[e.key];
-    if (!control || control.disabled || $('story').hidden || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!control || control.disabled || story.hidden || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     control.click();
   });
 
   function draw() {
-    const section = $('story'), { at, width, height } = placePieces();
-    const both = (s) => steps.some(t => t.from === s.piece && t.piece === s.from);
+    const { at, width, height } = placePieces();
     const drawing = el('div', 'drawing');
     drawing.style.width = width + 'px'; drawing.style.height = height + 'px';
     const svg = svgEl('svg', { width, height });
-    svg.appendChild(svgEl('defs', {})).innerHTML = '<marker id="story-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>';
+    svg.appendChild(svgEl('defs')).innerHTML = '<marker id="story-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>';
     drawing.appendChild(svg);
     const taken = [];
     Object.entries(at).forEach(([id, p]) => {
@@ -131,22 +134,22 @@
     });
     const list = el('ol');
     list.dataset.steps = '';
-    section.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, el('div', 'replay', null, counter, back, next, showAll), list));  // in the page before the tags are measured
+    story.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, el('div', 'replay', null, counter, back, next, showAll), list));  // in the page before the tags are measured
     steps.forEach((s, i) => {
       const failure = s.fails && el('span', 'failure', s.fails.note, el('span', 'ev', EV[s.fails.evidence]));
       const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)), el('div', '', null, el('b', '', plain(s)), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : [])));
       line.onclick = () => replay(i + 1);
       list.appendChild(line);
       if (!s.from) return;
-      const curve = arrowOf(s, at, both(s));
+      const curve = arrowOf(s, at);
       svg.appendChild(svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`,
-        fill: 'none', stroke: '#c9d3dc', 'stroke-width': 1.6, 'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) }));
+        'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) }));
       // the number and the text of the arrow go together, on its line at the spot nearest the middle where they cover no piece or other tag
       const badge = el('span', s.fails ? 'num fail' : 'num', String(i + 1)), label = el('span', s.fails ? 'fail' : '', plain(s)), tag = el('div', 'stag', null, badge, label);
       badge.dataset.badge = i + 1; label.dataset.label = i + 1;
       drawing.appendChild(tag);
       const w = tag.offsetWidth, h = tag.offsetHeight, side = w / 2 + 10;
-      const spots = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8].map(t => {
+      const spots = LABEL_SPOTS.slice(0, 13).map(t => {
         const p = curveAt(curve, t), q = curveAt(curve, t + 0.01), r = curveAt(curve, t - 0.01), len = Math.hypot(q.x - r.x, q.y - r.y) || 1;
         return { p, n: { x: -(q.y - r.y) / len, y: (q.x - r.x) / len } };
       });
@@ -162,14 +165,13 @@
   const button = el('button', '', 'Atlas');
   button.id = 'storyBtn';
   const show = open => {
-    $('story').hidden = !open;
+    story.hidden = !open;
     document.body.classList.toggle('story-open', open);
     button.textContent = open ? 'Atlas' : 'Story';
   };
-  button.onclick = () => show($('story').hidden);
+  button.onclick = () => show(story.hidden);
   document.querySelector('header .tools').prepend(button);
-  $('story').hidden = false;  // drawn while shown: the tags are placed by what the browser measures
+  show(true);  // drawn while shown: the tags are placed by what the browser measures
   draw();
-  show(true);
 })();
 </script>
