@@ -164,6 +164,7 @@ class PiecesTest(unittest.TestCase):
                           ("no claim", {**source, "story": {"flow": story["flow"]}}),
                           ("an empty claim", {**source, "story": {**story, "claim": ""}}),
                           ("a story that is not an object", {**source, "story": "experiment"}),
+                          ("a flow that is a list", {**source, "story": {**story, "flow": ["experiment"]}}),
                           ("a trace as the flow", {**with_trace, "story": {**story, "flow": "real-run"}})):
             with self.subTest(refused=case):
                 self.write(bad)
@@ -179,7 +180,7 @@ class PiecesTest(unittest.TestCase):
         fail = source["walkthroughs"][0]["steps"][5]["fails"]  # step 6
         for case, bad in (("no note", {"evidence": fail["evidence"]}), ("an empty note", {**fail, "note": ""}),
                           ("an unknown sureness", {**fail, "evidence": "sure"}), ("no sureness", {"note": fail["note"]}),
-                          ("a fails that is not an object", True)):
+                          ("a fails that is not an object", True), ("a sureness that is a list", {**fail, "evidence": ["verified"]})):
             with self.subTest(refused=case):
                 changed = json.loads(json.dumps(source))
                 changed["walkthroughs"][0]["steps"][5]["fails"] = bad

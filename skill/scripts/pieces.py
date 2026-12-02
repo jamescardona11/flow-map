@@ -229,13 +229,13 @@ def check(arch, mp):
                 if not isinstance(failure, dict): bad.append(f"walkthrough {t['id']} step {i}: fails must be an object {{note, evidence}}")
                 else:
                     if not _is_text(failure.get("note")): bad.append(f"walkthrough {t['id']} step {i}: fails needs a note (text) that says what shows the failure")
-                    if failure.get("evidence") not in EVIDENCE: bad.append(f"walkthrough {t['id']} step {i}: fails evidence must be one of {sorted(EVIDENCE)}")
+                    if not isinstance(failure.get("evidence"), str) or failure["evidence"] not in EVIDENCE: bad.append(f"walkthrough {t['id']} step {i}: fails evidence must be one of {sorted(EVIDENCE)}")
     if "story" in arch:
         story = arch["story"]
         if not isinstance(story, dict): bad.append("story: must be an object {flow, claim}")
         else:
             declared = {t["id"] for t in tours if not t.get("real")}  # a trace is a capture, not a flow somebody wrote
-            if story.get("flow") not in declared: bad.append(f"story: flow {story.get('flow')!r} is not the id of a walkthrough of pieces.json")
+            if not isinstance(story.get("flow"), str) or story["flow"] not in declared: bad.append(f"story: flow {story.get('flow')!r} is not the id of a walkthrough of pieces.json")
             if not _is_text(story.get("claim")): bad.append("story: needs a claim (text)")
     for c in cards:
         if c.get("piece") not in nodes: bad.append(f"card {c.get('id')}: unknown piece {c.get('piece')}")
