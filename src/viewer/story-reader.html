@@ -4,7 +4,7 @@
      The replay (Back, Next, Show all and the keys) is only a look: it marks the current step and dims the later ones, nothing moves and nothing is kept. -->
 <style>
   #story { --fail:#ff9c9c; position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; background:var(--bg); display:flex; gap:32px; align-items:flex-start; padding:26px clamp(24px, 4vw, 48px) 60px; }
-  #story .main { flex:1; min-width:0; }
+  #story .main { flex:1; min-width:0; overflow-x:auto; }
   #story h1 { margin:0 0 18px; font-size:24px; line-height:1.25; font-weight:650; max-width:900px; }
   #story .drawing { position:relative; }
   #story .drawing svg { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }

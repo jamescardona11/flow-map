@@ -3037,6 +3037,61 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // However wide the drawing is, no piece or text of an arrow is drawn over the list of steps, and what does not fit beside the list scrolls into view
+  async storyDrawingStaysBesideItsSteps() {
+    const problems: string[] = [];
+    const evals = await readExample("evals-story");
+    // the evals story with one more piece named by the runner: its widest layer (the runner's) now has 4 pieces, so the drawing is 1160px wide
+    const fourWide = structuredClone(evals);
+    fourWide.nodes.push({ id: "reports", view: "System", type: "service", title: "Report writer", lines: ["writes the summary"], summary: "Writes the summary of a run." });
+    fourWide.edges.push({ from: "runner", to: "reports", label: "writes the summary", kind: "call" });
+    fourWide.walkthroughs[0].steps.push({ piece: "reports", from: "runner", title: "9 · The summary is written", note: "One page per run." });
+    const cases = [
+      { what: "a story with 4 pieces in one layer at 1440 x 900", source: fourWide, size: { width: 1440, height: 900 } },
+      { what: "the evals story at 1280 x 800", source: evals, size: { width: 1280, height: 800 } },
+    ];
+    for (const c of cases) {
+      const root = await storyRoot();
+      const w = await openedMap(root, await buildPiecesMap(root, c.source));
+      try {
+        await w.page.setViewportSize(c.size);
+        await w.page.reload();
+        await until(`${c.what} opens on its story`, () => storyIsShown(w.page));
+        const seen = await w.page.evaluate(() => {
+          const rect = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+          const meets = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+          const aside = document.querySelector("#story aside")!, main = document.querySelector("#story .main")!;
+          const drawn = Array.from(document.querySelectorAll("#story [data-piece], #story .stag")).map((e) => ({ e, what: e.hasAttribute("data-piece") ? `the piece ${e.getAttribute("data-piece")}` : `the text of step ${e.querySelector("[data-label]")!.getAttribute("data-label")}` }));
+          const listBox = rect(aside), mainBox = rect(main);
+          // what the eye gets: the part of a thing that an ancestor with its own overflow rule cuts off is not seen
+          const seenPart = (e: Element) => {
+            const r = rect(e);
+            let left = r.x, right = r.x + r.w;
+            for (let a = e.parentElement; a && a.id !== "story"; a = a.parentElement) {
+              if (getComputedStyle(a).overflowX === "visible") continue;
+              const b = rect(a);
+              left = Math.max(left, b.x); right = Math.min(right, b.x + b.w);
+            }
+            return { x: left, y: r.y, w: Math.max(0, right - left), h: r.h };
+          };
+          const covered = drawn.filter(({ e }) => meets(seenPart(e), listBox)).map((d) => d.what);
+          // and the part that does not fit must come into view beside the list, by scrolling, not be cut off
+          const unreachable = drawn.filter(({ e }) => {
+            e.scrollIntoView({ block: "nearest", inline: "nearest" });
+            const r = rect(e), side = rect(aside), column = rect(main);
+            return r.x < column.x - 1 || r.x + r.w > column.x + column.w + 1 || meets(r, side);
+          }).map((d) => d.what);
+          return { covered, unreachable, list: listBox, column: mainBox };
+        });
+        const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
+        const box = (b: Box) => `x ${Math.round(b.x)}..${Math.round(b.x + b.w)}`;
+        if (seen.covered.length) say(`${seen.covered.join(", ")} drawn over the list of steps (${box(seen.list)}), the drawing column is ${box(seen.column)}`);
+        if (seen.unreachable.length) say(`${seen.unreachable.join(", ")} cannot be brought into view beside the list`);
+      } finally { await w.close(); }
+    }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // A map with no story opens as it does today; from a story, one control goes to the atlas (the same map of all the pieces) and one comes back
   async storyAtlasToggle() {
     const problems: string[] = [];
