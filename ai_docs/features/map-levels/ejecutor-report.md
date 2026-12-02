@@ -7,6 +7,7 @@ Base: `dd0d4ef` · branch `feat/link-session-from-app` · nothing pushed.
 - **01 — The map opens on the story of one flow**: commit `36270a8`, checklist lines 1–3.
 
 - **02 — Replay the story one step at a time**: commit `2ae7c2f`, checklist lines 1–3 of its story file. See "Story 2" below.
+- **03 — The steps where the flow fails**: commit `22a7fe4`, checklist lines 1–3 of its story file. See "Story 3" below.
 
 ## Checklist (story 1)
 
@@ -91,6 +92,26 @@ Risks seen, no test: the lines of the list are clickable with the mouse only (ke
 
 Environment: the Playwright browser cache (`~/Library/Caches/ms-playwright`) was found in the Trash during this run; the scenarios ran from a copy in the session scratchpad through `PLAYWRIGHT_BROWSERS_PATH`.
 
+## Story 3
+
+Base: `c90ff4a`. Commit `22a7fe4`.
+
+- [x] (1) A failing step is red in its arrow, number, text and list line, and nothing else is; it stays red while the replay marks or dims it. Test: `storyReplaySteps`, extended.
+- [x] (2) Under the line of a failing step the reader sees the note and how sure it is, in the map's words. Test: `storyOpensFirst`, extended.
+- [x] (3) The check refuses a failing step with no note or an unknown sureness, naming the step. Test: `test_refuses_a_failing_step_with_no_note_or_with_a_sureness_it_does_not_know_naming_the_step`.
+
+Evidence: red seen by the supervisor (the unittest in 5 subtests; `storyOpensFirst`, `storyReplaySteps` and, through the shared helper, `storyReplayJumpsToClickedStep`: "not red, expected red", note missing); green run by the supervisor: unittest 160 OK, vitest 146, viewer-check 70 PASS, typecheck 48 errors as before, none outside `tools/viewer-check.ts`. Test files and examples have the same `git hash-object` at red and at green.
+
+Test list: approved by the user, 3 tests against a budget of 3, nothing pruned. Added lines: tests and example 55, code and reference 23.
+
+Seen by eye on the evals example with all steps shown: steps 6 and 7 are red in the drawing and in the list, each with its note and a chip ("checked against the code", "deduced, not checked"); nothing else is red. Steps 6 current and 3 current were looked at by the executor, not by the supervisor.
+
+Decisions taken: a step carries `fails: {note, evidence}`; the red is the viewer's high-severity text red; a dimmed failing line is less dimmed than a plain one (.65 against .4) so its note stays readable; the three phrases for sureness moved to the top level of the viewer so the story view and the "Critical" sheet share them (the only edit to `viewer.html`).
+
+Not verified: the word for `read` in a browser (the example has two failing steps); the real evals map with failing steps (its source has none yet).
+
+Risks seen, no test: none new.
+
 ## Next step
 
-`/cc-review` (it compares against `dd0d4ef`). Next: story 3, failing steps in one colour with a note.
+`/cc-review` (it compares against `dd0d4ef`). Next: story 4, what travels in each step and where it comes from in the code.

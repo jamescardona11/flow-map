@@ -4,7 +4,7 @@
   "lang": "en",
   "uml": false,
   "yolo": false,
-  "round": 3,
+  "round": 4,
   "final": true,
   "artifact": null,
   "decisions": [
@@ -154,7 +154,42 @@
       "status": "decided",
       "choice": "Back, Next, Show all, in English",
       "by": "source"
+    },
+    {
+      "id": "r4-note-in-list",
+      "question": "Where the note of a failing step shows",
+      "status": "decided",
+      "choice": "Under the step in the list, not on the canvas",
+      "by": "assumption"
+    },
+    {
+      "id": "r4-no-summary",
+      "question": "A summary of where the flow fails",
+      "status": "decided",
+      "choice": "Not built",
+      "by": "assumption"
+    },
+    {
+      "id": "r4-example",
+      "question": "Which example has failing steps",
+      "status": "decided",
+      "choice": "The evals example; the session example has none",
+      "by": "assumption"
+    },
+    {
+      "id": "r4-evidence-words",
+      "question": "How sure a failure is",
+      "status": "decided",
+      "choice": "verified, read, deduced",
+      "by": "source"
+    },
+    {
+      "id": "r4-red-only",
+      "question": "Meaning of red",
+      "status": "decided",
+      "choice": "Fails here, nothing else",
+      "by": "source"
     }
   ],
-  "story": 2
+  "story": 3
 }
