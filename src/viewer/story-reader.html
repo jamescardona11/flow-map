@@ -1,6 +1,7 @@
 <!-- The story of one flow: what a map of pieces opens on when its source names a story (map.json `kind: "system"` and `story: {flow, claim}`).
      Appended to the viewer page by map-page.ts. The place of every piece and arrow is worked out here from the steps alone: nothing is stored,
-     nothing is random, and the order the map was loaded in does not matter. The atlas underneath is the viewer's own and is not touched. -->
+     nothing is random, and the order the map was loaded in does not matter. The atlas underneath is the viewer's own and is not touched.
+     The replay (Back, Next, Show all and the keys) is only a look: it marks the current step and dims the later ones, nothing moves and nothing is kept. -->
 <style>
   #story { position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; background:var(--bg); display:flex; gap:32px; align-items:flex-start; padding:26px clamp(24px, 4vw, 48px) 60px; }
   #story .main { flex:1; min-width:0; }
@@ -14,10 +15,20 @@
   #story .sp .num { position:absolute; left:-11px; top:-11px; }
   #story .stag [data-label] { max-width:150px; font-size:12.5px; line-height:1.25; color:var(--fg); }
   #story aside { flex:none; width:340px; }
-  #story ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:12px; }
-  #story li { display:flex; gap:10px; align-items:flex-start; }
+  #story ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  #story li { display:flex; gap:10px; align-items:flex-start; padding:6px 8px; border-radius:8px; cursor:pointer; }
+  #story li:hover { background:var(--panel2); }
   #story li b { display:block; font-size:14px; font-weight:600; }
   #story li span.note { display:block; color:var(--muted); font-size:12.5px; line-height:1.4; }
+  #story .replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:14px; }
+  #story .replay .where { flex-basis:100%; color:var(--muted); font-size:13px; }
+  /* what the replay changes is colour and strength only, never size or place: the drawing must not jump */
+  #story .later { opacity:.4; }
+  #story li[aria-current] { background:var(--raise); box-shadow:inset 0 0 0 1.5px var(--accent); }
+  #story .num[aria-current], #story li[aria-current] .num { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+  #story .sp[aria-current] { border-color:var(--accent); box-shadow:0 0 0 3px rgba(140,196,238,.25); }
+  #story .stag [data-label][aria-current] { color:var(--accent); }
+  #story path[aria-current] { stroke:var(--accent); stroke-width:2.6; }
   body.story-open header .tools > :not(#storyBtn), body.story-open #hint { display:none !important; }
 </style>
 <section id="story" aria-label="Story" hidden></section>
@@ -60,13 +71,40 @@
     return [start, { x: start.x, y: start.y + k }, { x: end.x, y: end.y - k }, end];
   }
 
+  // The replay: no step (every step shown) or step k. It only marks and dims what is already drawn.
+  let at = null;
+  const counter = el('span', 'where'), back = el('button', '', 'Back'), next = el('button', '', 'Next'), showAll = el('button', '', 'Show all');
+  const mark = (e, current, later) => { if (current) e.setAttribute('aria-current', 'step'); else e.removeAttribute('aria-current'); e.classList.toggle('later', later); };
+  function replay(k) {
+    const named = new Set(steps.slice(0, k ?? steps.length).flatMap(s => [s.piece, s.from])), now = k && steps[k - 1];
+    steps.forEach((s, i) => {
+      const n = i + 1, current = n === k, later = k !== null && n > k;
+      $('story').querySelectorAll(`[data-arrow="${n}"], [data-label="${n}"], [data-badge="${n}"]`).forEach(e => mark(e, current, later));
+      mark($('story').querySelectorAll('ol[data-steps] > li')[i], current, later);
+    });
+    $('story').querySelectorAll('[data-piece]').forEach(e => mark(e, !!now && (e.dataset.piece === now.piece || e.dataset.piece === now.from), !named.has(e.dataset.piece)));
+    counter.textContent = k === null ? `All ${steps.length} steps` : `Step ${k} of ${steps.length}`;
+    back.disabled = k === null || k === 1; next.disabled = k === steps.length; showAll.disabled = k === null;
+    at = k;
+  }
+  next.onclick = () => replay((at ?? 0) + 1);
+  back.onclick = () => replay(at - 1);
+  showAll.onclick = () => replay(null);
+  // a disabled button ignores click(): the keys do nothing at the ends, or when the story shows every step
+  addEventListener('keydown', e => {
+    const control = { ArrowRight: next, ArrowLeft: back, Escape: showAll }[e.key];
+    if (!control || control.disabled || $('story').hidden || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    control.click();
+  });
+
   function draw() {
     const section = $('story'), { at, width, height } = placePieces();
     const both = (s) => steps.some(t => t.from === s.piece && t.piece === s.from);
     const drawing = el('div', 'drawing');
     drawing.style.width = width + 'px'; drawing.style.height = height + 'px';
     const svg = svgEl('svg', { width, height });
-    svg.appendChild(svgEl('defs', {})).innerHTML = '<marker id="story-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker>';
+    svg.appendChild(svgEl('defs', {})).innerHTML = '<marker id="story-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>';
     drawing.appendChild(svg);
     const taken = [];
     Object.entries(at).forEach(([id, p]) => {
@@ -85,9 +123,11 @@
     });
     const list = el('ol');
     list.dataset.steps = '';
-    section.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, list));  // in the page before the tags are measured
+    section.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, el('div', 'replay', null, counter, back, next, showAll), list));  // in the page before the tags are measured
     steps.forEach((s, i) => {
-      list.appendChild(el('li', '', null, el('span', 'num', String(i + 1)), el('div', '', null, el('b', '', plain(s)), ...(s.note ? [el('span', 'note', s.note)] : []))));
+      const line = el('li', '', null, el('span', 'num', String(i + 1)), el('div', '', null, el('b', '', plain(s)), ...(s.note ? [el('span', 'note', s.note)] : [])));
+      line.onclick = () => replay(i + 1);
+      list.appendChild(line);
       if (!s.from) return;
       const curve = arrowOf(s, at, both(s));
       svg.appendChild(svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`,
@@ -107,6 +147,7 @@
       tag.style.left = spot.x - w / 2 + 'px'; tag.style.top = spot.y - h / 2 + 'px';
       taken.push({ x: spot.x - w / 2 - GAP / 2, y: spot.y - h / 2 - GAP / 2, w: w + GAP, h: h + GAP });
     });
+    replay(null);
   }
 
   const button = el('button', '', 'Atlas');

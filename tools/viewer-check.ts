@@ -286,6 +286,53 @@ const buttonsNamed = (page: Page, name: string) => page.evaluate((n: string) => 
 const pressButton = (page: Page, name: string) => page.evaluate((n: string) => (Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === n && b.getClientRects().length > 0) as HTMLElement).click(), name);
 // The pieces of the atlas, where each one is in the canvas (independent of the zoom)
 const atlasPieces = (page: Page) => page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll("#canvas .node")).filter((n) => n.getClientRects().length > 0).map((n) => [n.id, [(n as HTMLElement).offsetLeft, (n as HTMLElement).offsetTop]])));
+// The replay of a story, as the reader sees it. The current step is marked with aria-current="step"; "dimmed" is the opacity the eye gets
+// (the element's own times its ancestors'); the counter is the one text inside #story that reads "Step k of N" or "All N steps".
+const replayLook = (page: Page) => page.evaluate(() => {
+  const story = document.getElementById("story")!;
+  const all = (selector: string) => Array.from(story.querySelectorAll(selector));
+  const strength = (e: Element) => { let o = 1; for (let n: Element | null = e; n && n !== story; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return Math.round(o * 100) / 100; };
+  const look = (e: Element) => ({ current: e.getAttribute("aria-current") === "step", strength: strength(e) });
+  const control = (name: string) => {
+    const b = (Array.from(document.querySelectorAll("button")) as HTMLButtonElement[]).find((x) => x.textContent?.trim() === name && x.getClientRects().length > 0);
+    return b ? { disabled: b.disabled || b.getAttribute("aria-disabled") === "true" } : null;
+  };
+  const numbered = (selector: string, attribute: string) => all(selector).map((e) => ({ n: Number(e.getAttribute(attribute)), ...look(e) }));
+  return {
+    counters: all("*").filter((e) => e.children.length === 0 && /^(Step \d+ of \d+|All \d+ steps)$/.test(e.textContent?.trim() ?? "")).map((e) => e.textContent!.trim()),
+    items: all("ol[data-steps] > li").map(look), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), badges: numbered("[data-badge]", "data-badge"),
+    pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...look(e) })),
+    back: control("Back"), next: control("Next"), showAll: control("Show all"),
+  };
+});
+type ReplayLook = Awaited<ReturnType<typeof replayLook>>;
+// What a replay at step `at` (null: every step shown) must look like, worked out from the steps written in EXAMPLE_STORIES: the current step is marked, the steps after it
+// are dimmed, the ones up to it stay at full strength, and a piece is dimmed only while no step up to the current one names it.
+function replayProblems(story: (typeof EXAMPLE_STORIES)[number], look: ReplayLook, at: number | null): string[] {
+  const problems: string[] = [], total = story.steps.length;
+  const counter = at === null ? `All ${total} steps` : `Step ${at} of ${total}`;
+  if (JSON.stringify(look.counters) !== JSON.stringify([counter])) problems.push(`the counter reads ${JSON.stringify(look.counters)}, expected ${JSON.stringify([counter])}`);
+  const upTo = story.steps.slice(0, at ?? total), named = new Set<string | null>(upTo.flatMap((s) => [s.piece, s.from]));
+  const current = new Set<string | null>(at === null ? [] : [story.steps[at - 1]!.piece, story.steps[at - 1]!.from]);
+  const judge = (what: string, e: { current: boolean; strength: number }, isCurrent: boolean, full: boolean) => {
+    if (e.current !== isCurrent) problems.push(`${what} is ${e.current ? "" : "not "}marked as current`);
+    if (full ? e.strength !== 1 : e.strength >= 1) problems.push(`${what} is at strength ${e.strength}, expected ${full ? "full" : "dimmed"}`);
+  };
+  if (look.items.length !== total) problems.push(`the list has ${look.items.length} lines, expected ${total}`);
+  look.items.forEach((e, i) => judge(`line ${i + 1} of the list`, e, i + 1 === at, at === null || i + 1 <= at));
+  [["the arrow of step", look.arrows], ["the text of step", look.labels], ["the number of step", look.badges]].forEach(([what, list]) =>
+    (list as ReplayLook["arrows"]).forEach((e) => judge(`${what} ${e.n}`, e, e.n === at, at === null || e.n <= at)));
+  look.pieces.forEach((e) => judge(`the piece ${e.id}`, e, current.has(e.id), named.has(e.id)));
+  return problems;
+}
+// Positions of the drawing alone: the list and the controls may take any room, the pieces and arrows must not move
+const drawingGeometry = async (page: Page) => { const g = await storyGeometry(page); return JSON.stringify({ drawing: g.drawing, pieces: g.pieces, labels: g.labels, badges: g.badges, arrows: g.arrows }); };
+const REPLAY_KEYS = { Next: "ArrowRight", Back: "ArrowLeft", "Show all": "Escape" };
+async function replayPress(page: Page, how: "buttons" | "keys", move: keyof typeof REPLAY_KEYS) {
+  if (how === "keys") return page.keyboard.press(REPLAY_KEYS[move]);
+  if ((await buttonsNamed(page, move)) !== 1) throw new Error(`the story does not offer one control named ${move}`);
+  await pressButton(page, move);
+}
 
 const scenarios: Record<string, () => Promise<string>> = {
   // SP1: a map that was never linked can still ask Claude (the app's own worker)
@@ -3029,6 +3076,91 @@ const scenarios: Record<string, () => Promise<string>> = {
         }
       } finally { await w.close(); }
     }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Next and Back (the buttons on one story, the arrow keys on the other) go from every step shown to step 1, on to the last step and back: the current step is marked, the later ones
+  // are dimmed, the earlier ones stay at full strength, and nothing in the drawing moves
+  async storyReplaySteps() {
+    const problems: string[] = [];
+    for (const { story, how } of [{ story: EXAMPLE_STORIES[0]!, how: "buttons" as const }, { story: EXAMPLE_STORIES[1]!, how: "keys" as const }]) {
+      const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+      const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+      try {
+        await until(`${story.name} opens on its story`, () => storyIsShown(w.page));
+        const still = await drawingGeometry(w.page), total = story.steps.length;
+        const path = [null, ...story.steps.map((_, i) => i + 1), ...story.steps.map((_, i) => total - 1 - i).filter((k) => k >= 1)];
+        for (const [i, at] of path.entries()) {
+          if (i > 0) await replayPress(w.page, how, i <= total ? "Next" : "Back");
+          const wrong = replayProblems(story, await replayLook(w.page), at);
+          if (await drawingGeometry(w.page) !== still) wrong.push("something in the drawing is in another place");
+          if (wrong.length) { problems.push(`${story.name} (${how}), ${at === null ? "all steps" : `step ${at}`} reached by ${i === 0 ? "opening" : i <= total ? "Next" : "Back"}: ${wrong.join("; ")}`); break; }
+        }
+      } finally { await w.close(); }
+    }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Show all, or Escape, leaves the replay with the story as it opened; Back stops at step 1 and Next at the last step (the arrow keys too); in the atlas the keys do not touch the story
+  async storyReplayLeavesAndStopsAtTheEnds() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[1]!, total = story.steps.length;
+    const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const say = (problem: string) => problems.push(problem);
+    const check = async (what: string, at: number | null) => replayProblems(story, await replayLook(w.page), at).forEach((p) => say(`${what}: ${p}`));
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      const opening = JSON.stringify(await replayLook(w.page)), still = await drawingGeometry(w.page);
+      const first = await replayLook(w.page);
+      if (first.back?.disabled !== true || first.next?.disabled !== false) say(`with every step shown, Back should be disabled and Next enabled: ${JSON.stringify({ back: first.back, next: first.next })}`);
+      await replayPress(w.page, "buttons", "Next");
+      await check("after Next", 1);
+      if ((await replayLook(w.page)).back?.disabled !== true) say("Back can be pressed at step 1");
+      await replayPress(w.page, "keys", "Back");
+      await check("the left key at step 1", 1);
+      for (let k = 2; k <= total; k++) await replayPress(w.page, "buttons", "Next");
+      await check("at the last step", total);
+      if ((await replayLook(w.page)).next?.disabled !== true) say("Next can be pressed at the last step");
+      await replayPress(w.page, "keys", "Next");
+      await check("the right key at the last step", total);
+      for (const leave of ["Show all", "Escape"] as const) {
+        for (let k = total; k > 3; k--) await replayPress(w.page, "buttons", "Back");
+        await check(`before leaving with ${leave}`, 3);
+        if (leave === "Show all") await replayPress(w.page, "buttons", "Show all"); else await w.page.keyboard.press("Escape");
+        await check(`after ${leave}`, null);
+        if (JSON.stringify(await replayLook(w.page)) !== opening) say(`after ${leave} the story does not look as it did when it opened`);
+        if (await drawingGeometry(w.page) !== still) say(`after ${leave} something in the drawing is in another place`);
+        await replayPress(w.page, "buttons", "Next");  // the next round starts again from the last step
+        for (let k = 2; k <= total; k++) await replayPress(w.page, "buttons", "Next");
+      }
+      await replayPress(w.page, "buttons", "Show all");
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is drawn", () => w.page.evaluate(() => Array.from(document.querySelectorAll("#canvas .node")).some((n) => n.getClientRects().length > 0)));
+      await w.page.keyboard.press("ArrowRight");
+      await w.page.keyboard.press("Escape");
+      await pressButton(w.page, "Story");
+      await until("the story is back", () => storyIsShown(w.page));
+      await check("back from the atlas after ArrowRight and Escape there", null);
+      if (JSON.stringify(await replayLook(w.page)) !== opening) say("back from the atlas the story does not look as it did when it opened");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // A step of the list, clicked, takes the replay to that step: from every step shown, from another step, forwards and backwards
+  async storyReplayJumpsToClickedStep() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!;
+    const root = await mkdtemp(join(tmpdir(), "fe-story-"));
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      const still = await drawingGeometry(w.page);
+      for (const { at, on } of [{ at: 5, on: "b" }, { at: 2, on: "span.num" }, { at: 8, on: "" }, { at: 1, on: "b" }]) {
+        await w.page.locator(`#story ol[data-steps] > li:nth-child(${at}) ${on}`.trim()).first().click();
+        const wrong = replayProblems(story, await replayLook(w.page), at);
+        if (await drawingGeometry(w.page) !== still) wrong.push("something in the drawing is in another place");
+        if (wrong.length) problems.push(`clicking ${on ? `the ${on} of ` : ""}line ${at}: ${wrong.join("; ")}`);
+      }
+    } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
