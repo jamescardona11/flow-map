@@ -1,0 +1,26 @@
+## Context
+Flow Map maps are read at three depths instead of as an inventory: the story of a flow (level 0), the atlas of what exists (level 1) and the page of a piece with the diagram that fits its type (level 2). For people who want to understand a system, a captured app or a Claude session. The design preview is in `ui/`.
+Stack: existing project (the Flow Map app in TypeScript, the `flow-map` skill in Python; they share only the map folder, ADR 0001).
+Expensive decisions: the contract of the map folder changes (a map says its kind: screens, system or session). Maps written before the change keep opening.
+
+Rules every story follows: no diagram is placed by hand, the same data gives the same drawing; the type of a piece fixes its diagram; red means "fails here" and nothing else.
+
+Done for the whole backlog: the evals map (monobloco, `ai_docs/features/evals-framework/flow-map`) is rebuilt with a story, pages and depth, and passes the check.
+
+## Backlog
+1. As a reader of a system map, I want to open the map on the numbered story of one flow, laid out by the app, so that I know in what order things happen without reading every arrow.
+2. As a reader of a system map, I want to replay the story one step at a time, so that I can follow it at my own pace. Requires: #1
+3. As a reader of a system map, I want the steps where the flow fails marked in one colour, each with a note saying what shows it, so that I see where it breaks and how sure that is. Requires: #1
+4. As a reader of a system map, I want each step to say what travels and where it comes from in the code, so that I can check a step instead of trusting it. Requires: #1
+5. As an author of a map, I want the check to reject a story that is too long, has a condition in a verb or has a step with no source, so that every story stays readable and checkable. Requires: #4
+6. As a reader of a system map, I want to open a piece from the story and see the sequence of its main operation, drawn from the story, so that I understand how that piece works inside. Requires: #1
+7. As a reader of a system map, I want the page of a piece to list what it must have and to mark what is missing or only deduced, so that I know how far to trust it. Requires: #6
+8. As an author of a map, I want the check to fail when a piece lacks its diagram and gives no reason, so that no map is delivered without depth. Requires: #7
+9. As a reader of a system map, I want the page of a data store to show what it stores and who writes and reads it, so that I understand the data without opening the code. Requires: #6
+10. As a reader of a system map, I want the page of a piece with a life cycle to show the states it goes through, so that I know what can happen to it and when. Requires: #6
+11. As a reader of a system map, I want the page of a rule to show its decision table, so that I see what it decides in each case. Requires: #6
+12. As a reader of a system map, I want the atlas to show only the arrows of the piece I choose and how many pieces have depth, so that I find my way without a tangle. Requires: #7
+13. As a person following a Claude session, I want the session map to open on the story of what happened, so that I follow a session the same way I read a system. Requires: #1
+14. As a person asking Claude for a map, I want Claude to settle the claim, the scenario and the reader before it draws, so that the map answers my question instead of listing everything. Requires: #1
+15. As a person who captured an app, I want to mark a numbered route through its screens, so that I can show one journey on top of everything that exists. Requires: #1
+16. As a reader of a system map, I want the steps of a story grouped by phase, so that I see the stages of the flow before its steps. Requires: #1

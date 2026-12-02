@@ -1,0 +1,132 @@
+{
+  "slug": "map-levels",
+  "stage": "story",
+  "lang": "en",
+  "uml": false,
+  "yolo": false,
+  "round": 2,
+  "final": true,
+  "artifact": null,
+  "decisions": [
+    {
+      "id": "r1-order",
+      "question": "Order and list of the stories",
+      "status": "decided",
+      "choice": "as proposed",
+      "by": "user"
+    },
+    {
+      "id": "r1-a1",
+      "question": "Language of the files",
+      "status": "decided",
+      "choice": "English, although we talk in Spanish",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a2",
+      "question": "The schema and the layout trial",
+      "status": "decided",
+      "choice": "No story of their own: they are inside story 1, the trial as its first step",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a3",
+      "question": "First story",
+      "status": "decided",
+      "choice": "The story view, the smallest thing usable end to end",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a4",
+      "question": "Rebuilding the evals map",
+      "status": "decided",
+      "choice": "The done condition of the backlog, not a story",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a5",
+      "question": "Session maps and the depth check",
+      "status": "decided",
+      "choice": "Session maps warn, they do not fail",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a6",
+      "question": "Maps written before the change",
+      "status": "decided",
+      "choice": "They keep opening; a system map gets the new form when it is built again",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a7",
+      "question": "Fixed titles the skill writes in Spanish (Resumen, Qué es…)",
+      "status": "decided",
+      "choice": "They follow the language of the person who asks; labels of the app stay in English",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a8",
+      "question": "Numbered route in a screen map",
+      "status": "decided",
+      "choice": "Last story",
+      "by": "assumption"
+    },
+    {
+      "id": "r1-a9",
+      "question": "Where the story drawing comes from",
+      "status": "decided",
+      "choice": "A part of the app, not the explain-domain skill",
+      "by": "assumption"
+    },
+    {
+      "id": "r2-which-flow",
+      "question": "Which flow is the story",
+      "status": "decided",
+      "choice": "The source names it; not the first one",
+      "by": "assumption"
+    },
+    {
+      "id": "r2-claim",
+      "question": "Where the claim comes from",
+      "status": "decided",
+      "choice": "A new field of the story, not the title of the flow",
+      "by": "assumption"
+    },
+    {
+      "id": "r2-step-text",
+      "question": "Text of a step",
+      "status": "decided",
+      "choice": "The text it has today; who, verb and what travels come in #4",
+      "by": "assumption"
+    },
+    {
+      "id": "r2-contract",
+      "question": "How the contract is checked",
+      "status": "decided",
+      "choice": "A schema plus example maps tested by both sides; no validation library",
+      "by": "assumption"
+    },
+    {
+      "id": "r2-old-maps",
+      "question": "Maps built before this change",
+      "status": "decided",
+      "choice": "Open as today even with flows",
+      "by": "source"
+    },
+    {
+      "id": "r2-phases",
+      "question": "Groups of steps by phase",
+      "status": "decided",
+      "choice": "Added to the backlog as #16; out of story 1",
+      "by": "assumption"
+    },
+    {
+      "id": "r2-evals-copy",
+      "question": "Browser check",
+      "status": "decided",
+      "choice": "On a copy of the evals map",
+      "by": "assumption"
+    }
+  ],
+  "story": 1
+}

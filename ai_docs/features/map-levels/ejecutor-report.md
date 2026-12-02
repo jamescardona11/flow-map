@@ -1,0 +1,74 @@
+# Ejecutor report: map-levels
+
+Base: `dd0d4ef` · branch `feat/link-session-from-app` · nothing pushed.
+
+## Stories
+
+- **01 — The map opens on the story of one flow**: commit `36270a8`, checklist lines 1–3.
+
+## Checklist
+
+- [x] (1) A system map with a story opens on it: claim as title, each piece once, one numbered arrow per step, the steps listed beside the drawing.
+  Tests: `test_builds_a_map_of_kind_system_with_the_story_of_one_flow_…` (skill) and scenario `storyOpensFirst` (browser).
+- [x] (2) On the two example stories at 1440 × 900 no text covers another text or a piece, and the drawing is the same when opened again or built again.
+  Test: scenario `storyLayoutIsClean`.
+- [x] (3) A map with no story opens as today; "Atlas" reaches the map of all pieces and "Story" comes back.
+  Test: scenario `storyAtlasToggle`.
+
+## Evidence
+
+- Baseline: `npm test` 146 passed · `python3 -m unittest discover -s skill/tests` 158 OK · `node tools/viewer-check.ts` 64 PASS.
+- Red, seen by the supervisor: the unittest failed in 7 subtests (`None != 'system'` twice, five refusals not raised); the three scenarios failed with `timed out: … opens on its story`.
+- Green, run by the supervisor: unittest 159 OK · vitest 146 passed · viewer-check 67 PASS, exit 0 · typecheck 48 errors, all in `tools/viewer-check.ts`, the same number as before, none in another file.
+- The test files and the two examples have the same `git hash-object` after the code as at the red check.
+- Real map: a copy of the evals map (19 pieces) with a story added to its source, built by the skill and opened in Chromium: claim shown, 9 pieces, 8 arrows, 8 steps, no label over a piece or a label, no page error; "Atlas" shows the 19 pieces.
+
+## Test list
+
+Approved by the user. 4 tests against a budget of 4. Added lines: tests 231, examples 369, code about 145. The tests outweigh the code; each of the four is the only proof of a checklist line (line 1 has two because the skill and the app share no code), and the two examples are named by criterion 2.
+
+## Pruned
+
+Nothing.
+
+## Risks seen, no test
+
+- The browser scenarios do not run with `npm test`; they run only when launched by hand.
+- The app does not check invalid example maps. The plan asked both sides to; no criterion did. Invalid stories are refused by the skill only.
+- The live updater may drop the `story` field when it rewrites a source. Not touched here; it matters for story 13.
+- A note of a step shows its backticks as written (`` `POST /experiments` ``); the story view does not format them.
+- A story with more than about 6 layers is taller than a 900 px window and scrolls.
+- Within a layer, pieces are ordered by the first step that names them, so a larger story can have crossing arrows. In the session example one arrow ends close to two parallel ones; nothing is covered, but it is not tidy.
+
+## Decisions taken
+
+- Three browser scenarios instead of the one the skill allows: the viewer has no other place to observe what is drawn.
+- `kind: "system"` is written only for a source with no `session`; a session map is built exactly as before.
+- The number of a step comes from its position; a leading "N · " in its title is removed in the story view.
+- `story.flow` must be a declared walkthrough, not a trace.
+- The examples live once, in `test/map-examples/`, and both sides read them.
+
+## Executor
+
+`--agent=s` (Sonnet), supervised: red and green were run by the supervisor.
+
+## Deviations
+
+- No correction was needed.
+- The commit message does not follow the `type(scope):` style of the repo. Changing it means amending, which needs the user's word.
+- The plan's "schema of the map" was delivered as the two new fields in `skill/references/schema.md` and `pieces.md`, not as a separate schema file.
+
+## Not verified
+
+- Other window sizes, and stories other than the two examples and the real evals flow.
+- Keyboard and screen-reader use of the story view.
+- How the story view looks next to the design board beyond the parts in this story (no icons, no phases, no notes on the drawing: those are later stories).
+
+## Refactor suggestions
+
+- Order the pieces of a layer by their parents, to reduce crossings in larger stories.
+- `viewer.html` and `tools/viewer-check.ts` are each over 3,000 lines; the `data-*` names of the story view are a contract between the view and the scenarios.
+
+## Next step
+
+`/cc-review` (it compares against `dd0d4ef`). Next: story 2, replay one step at a time.
