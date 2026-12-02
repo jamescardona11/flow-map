@@ -112,6 +112,22 @@ Not verified: the word for `read` in a browser (the example has two failing step
 
 Risks seen, no test: none new.
 
+## After the review
+
+`/cc-review` ran on `dd0d4ef..aa4ff4f` (Spec, Standards, Backend, Frontend; static reading only). `/simplify` followed, commit `340d2ee`: one name per thing in the story view, the red and the arrow look in one place, the viewer's label spots shared, a trace told by its own mark. It closed ST3 and ST4.
+
+Findings fixed, each as its own run in "reproduce a finding" mode, red and green run by the supervisor:
+
+- **BE1** — commit `21fdb4c`. A story flow or a sureness that is not a text is refused with a message, not a crash. Two rows added to the existing refusal tables; unittest 160 OK.
+- **FE1** — commit `2cd95c6`. The atlas keys are not heard while the story covers it. Scenario `storyKeepsTheAtlasKeysOut`. The red showed more than the reviewer said: `t` started the tour over the story and swallowed ArrowRight; `s` started the study; `e` turned Connections off. Tab, Enter and Space on the story's buttons were checked in a browser by the executor, not by the supervisor.
+- **FE2** — commit `0c8b3dd`. A story wider than its column scrolls beside the list. Scenario `storyDrawingStaysBesideItsSteps`. Reproduced with 4 pieces in one layer at 1440 × 900. Not reproduced for the evals example at 1280 × 800: only empty space of the drawing box went past the column; that row stays as a guard.
+
+Final suites after FE2: unittest 160 OK, vitest 146, viewer-check 72 PASS, typecheck 48 errors as before.
+
+Left by FE2, not fixed: in a wide story the piece at the edge is cut with nothing that says it scrolls, and the horizontal scrollbar sits below the fold at 900 px.
+
+Open from the review: BE4 (decision: `kind` in map.json against the catalog's own kinds; also ST2), BE2, BE3, SP1, ST1, ST5, FE3, FE4, FE5 (confirmed in passing: Tab walks the atlas under the story), and the questions SP2, SP3, Q1. The same crash as BE1 remains for the `evidence` of risks and decisions, which is older than this work.
+
 ## Next step
 
-`/cc-review` (it compares against `dd0d4ef`). Next: story 4, what travels in each step and where it comes from in the code.
+Next: story 4, what travels in each step and where it comes from in the code.
