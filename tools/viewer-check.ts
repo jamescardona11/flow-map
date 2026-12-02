@@ -3182,6 +3182,47 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // While the story is shown the keys of the atlas (t tour, s cards, e connections, 0 fit, + and - zoom) do nothing, so the reader's arrow keys and Escape drive the replay alone;
+  // in the atlas of the same map the tour still starts on t
+  async storyKeepsTheAtlasKeysOut() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, total = story.steps.length;
+    const source = { ...(await readExample(story.name)), cards: [{ id: "q1", q: "What happens to a metric that is not declared?", a: "It disappears without an error.", piece: "scorers" }] };
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    const say = (problem: string) => problems.push(problem);
+    const quiet = () => new Promise((r) => setTimeout(r, 700));  // the zoom keys animate for about a third of a second
+    const atlasState = async () => ({
+      pieces: await atlasPieces(w.page),
+      view: await w.page.evaluate(() => ({ canvas: document.getElementById("canvas")!.style.transform, zoom: document.getElementById("zlabel")!.textContent, connections: document.getElementById("edgesBtn")!.getAttribute("aria-checked") })),
+    });
+    const bodyClasses = (page: Page) => page.evaluate(() => Array.from(document.body.classList).filter((c) => c === "touring" || c === "studying"));
+    const tourIsHidden = (page: Page) => page.evaluate(() => document.getElementById("tour")!.getClientRects().length === 0);
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await w.page.keyboard.press("t");
+      await w.page.keyboard.press("ArrowRight");
+      const classes = await bodyClasses(w.page), look = await replayLook(w.page);
+      if (classes.length) say(`with the story shown, t and ArrowRight leave body with the classes ${JSON.stringify(classes)}`);
+      if (!(await tourIsHidden(w.page))) say("with the story shown, t shows the tour");
+      if (JSON.stringify(look.counters) !== JSON.stringify([`Step 1 of ${total}`])) say(`with the story shown, t and ArrowRight leave the counter at ${JSON.stringify(look.counters)}, expected Step 1 of ${total}`);
+
+      await w.page.reload();
+      await until("the story is drawn again", () => storyIsShown(w.page));
+      const before = JSON.stringify(await atlasState());
+      for (const key of ["s", "e", "0", "+", "-"]) await w.page.keyboard.press(key);
+      await quiet();
+      if ((await bodyClasses(w.page)).length) say(`with the story shown, s e 0 + - leave body with the classes ${JSON.stringify(await bodyClasses(w.page))}`);
+      await pressButton(w.page, "Atlas");
+      await quiet();
+      const after = JSON.stringify(await atlasState());
+      if (after !== before) say(`the atlas changed while the story was shown: before ${before}, after ${after}`);
+
+      await w.page.keyboard.press("t");
+      if (!(await bodyClasses(w.page)).includes("touring") || (await tourIsHidden(w.page))) say("in the atlas, t does not start the tour");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
 };
 
 const wanted = process.argv.slice(2);

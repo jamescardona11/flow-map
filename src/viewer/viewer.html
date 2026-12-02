@@ -1412,6 +1412,12 @@ viewEl.addEventListener('wheel', e => {
   } else if (e.shiftKey && !e.deltaX) { tx -= e.deltaY; applyView(); }
   else { tx -= e.deltaX; ty -= e.deltaY; applyView(); }
 }, { passive: false });
+// While the story covers the atlas, the atlas keys (t, s, e, 0, +, -...) are not heard. This sits here, before the other key handlers, because the capture
+// ones (tour, cards) run in the order they are registered and the story's script comes after them. The keys the story and focus use pass.
+addEventListener('keydown', e => {
+  if (!document.body.classList.contains('story-open') || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Enter', ' '].includes(e.key)) e.stopImmediatePropagation();
+}, true);
 addEventListener('keydown', e => {
   if (e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '0') fit();
