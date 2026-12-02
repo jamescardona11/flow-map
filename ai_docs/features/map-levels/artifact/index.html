@@ -134,9 +134,9 @@ code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well)
 
 <main class="page" data-lang="en" data-final="true">
   <header style="display: flex; flex-direction: column; gap: 10px;">
-    <p class="eyebrow"><span>Flow Map · Story 1 · Round 2</span><span class="final-badge" data-i18n="final">Final</span></p>
+    <p class="eyebrow"><span>Flow Map · Story 2 · Round 3</span><span class="final-badge" data-i18n="final">Final</span></p>
     <h1>Levels of a map</h1>
-    <p class="lede">Story 1 of 16, refined: the map opens on the numbered story of one flow, laid out by the app. Nothing is asked of you here; comment on any line to change it.</p>
+    <p class="lede">Story 2 of 16, refined: replay the story one step at a time. Story 1 is built. Nothing is asked of you here; comment on any line to change it.</p>
     <p id="status" data-i18n="loading">Loading choices…</p>
   </header>
 
@@ -158,54 +158,48 @@ code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well)
   <section id="result" aria-labelledby="result-title">
     <div class="section-head"><h2 id="result-title" data-i18n="resultTitle">Result</h2><span data-i18n="resultHint">What you would take away today.</span></div>
     <article class="card">
-      <p class="story-line">As a <b>reader of a system map</b>, I want <b>to open the map on the numbered story of one flow, laid out by the app</b>, so that <b>I know in what order things happen without reading every arrow</b>.</p>
+      <p class="story-line">As a <b>reader of a system map</b>, I want <b>to replay the story one step at a time</b>, so that <b>I can follow it at my own pace</b>.</p>
       <div class="block"><h3 data-i18n="criteria">Acceptance criteria</h3>
-        <ul class="criteria gwt"><li><span><b>Given</b> a system map whose source names one of its flows as the story and gives it a claim, <b>when</b> the reader opens the map, <b>then</b> the first thing shown is the story: the claim as the title, each piece of that flow drawn once with its name, one arrow per step with its number and its text, and the same steps listed in order beside the drawing.</span></li><li><span><b>Given</b> the two example stories kept with the tests (the evals flow, 8 steps; a session of 6 steps), <b>when</b> each is opened in a 1440 × 900 window, <b>then</b> no text covers another text or a piece, and opening it again, or building the map again from the same source, puts every piece and every arrow in the same place.</span></li><li><span><b>Given</b> a map with no story (a screen map, or a map of pieces built before this change), <b>when</b> it is opened, <b>then</b> it shows what it shows today; and from a story the reader reaches that same map of all pieces with one control named "Atlas", and comes back with "Story".</span></li></ul></div>
-      <div class="block"><h3 data-i18n="plan">Plan</h3><ul class="points"><li>Start with a throwaway trial of the automatic layout on the two example stories. It is kept only if both come out with no overlap. If they do not after one more attempt, stop and report before building anything else: the rest of the backlog depends on this answer.</li><li>The contract of the map folder is written once: a schema of the map (what exists today, plus the kind of the map and its story) and example maps, valid and invalid. The skill and the app each check those examples with their own code (ADR 0001). A map that says no kind is read as it is read today.</li><li>Skill: the source of a map of pieces takes the story (which flow, and its claim), the build copies it to the map with the kind <code>system</code>, and the check refuses a story that names an unknown flow or has no claim.</li><li>App: a story view that works out the place of every piece and arrow from the steps alone, with no stored positions, and reuses the label placement that already keeps labels off the cards. It is the opening view of a map with a story, with "Atlas" beside it. A step that names no origin puts its number on the piece.</li><li>Check in a real browser, on a copy of the evals map with only the story added to its source.</li></ul></div>
-      <div class="block"><h3 data-i18n="outOfScope">Out of scope</h3><ul class="points"><li>Replaying the story step by step (#2), the colour for failing steps and their notes (#3), what travels and the code source of a step (#4), the limits on a story (#5), opening a piece from the story (#6), groups of steps by phase (#16).</li><li>Session maps: the session example is a test example only. The live updater is not touched (#13).</li><li>Any change to the atlas, to the page of a piece or to a screen map.</li><li>The recipe of the skill (#14). The reference of the source gains the new fields and nothing else.</li><li>Dragging or saving positions in the story view.</li><li>Converting existing maps. The evals map is rebuilt at the end of the backlog, not here.</li></ul></div>
-      <div class="block"><h3 data-i18n="suggestions">Suggestions (your call)</h3><ul class="points"><li>The viewer is one file of about 3,200 lines whose layout is only checked in a browser. Writing the story layout as a function with no page around it would let "the same data gives the same drawing" be tested without a browser.</li><li>The browser checks live in a file that already fails the type check (48 errors, none from this work). New scenarios can be added there without fixing them; fixing them is a separate change.</li></ul></div>
+        <ul class="criteria gwt"><li><span><b>Given</b> a story is open and shows all its steps, <b>when</b> the reader presses "Next" (or the right arrow key), <b>then</b> the replay starts at step 1: the arrow, the number and the pieces of that step and its line in the list are marked as current, the steps after it are dimmed in the drawing and in the list, and a counter reads "Step 1 of N". Each further "Next" moves one step forward, and "Back" (or the left arrow key) one step back.</span></li><li><span><b>Given</b> the replay is on a step, <b>when</b> the reader presses "Show all" (or Escape), <b>then</b> the story shows every step as it did when it opened and the counter reads "All N steps"; "Back" cannot be pressed at step 1 and "Next" cannot be pressed at the last step.</span></li><li><span><b>Given</b> a story is open, <b>when</b> the reader clicks a step in the list, <b>then</b> the replay goes to that step.</span></li></ul></div>
+      <div class="block"><h3 data-i18n="plan">Plan</h3><ul class="points"><li>App only: the replay is a state of the story view (no step, or step k). Nothing is stored and nothing in the map folder changes.</li><li>The drawing is not laid out again during a replay: pieces and arrows keep their place, only their look changes, so the reader's eye does not jump.</li><li>The steps before the current one stay at full strength, the current one is marked, the later ones are dimmed. A piece is dimmed only while no step up to the current one names it.</li><li>The keys act only while the story view is the one shown; in the atlas they keep doing what they do today.</li><li>Check in a real browser on the two example stories.</li></ul></div>
+      <div class="block"><h3 data-i18n="outOfScope">Out of scope</h3><ul class="points"><li>Playing by itself on a timer, and any animation of something travelling along an arrow.</li><li>The colour for failing steps and their notes (#3), what travels and the code source (#4), opening a piece (#6), phases (#16).</li><li>Any change to the walkthrough of the atlas (the existing "tour"), to the skill or to the map folder.</li><li>Remembering the step between visits or putting it in the address.</li></ul></div>
+      <div class="block"><h3 data-i18n="suggestions">Suggestions (your call)</h3><ul class="points"><li>The atlas already has a step-by-step walkthrough with its own Back and Next. Once the story replay exists the two overlap for a map with a story; removing the old one from such maps is a decision for after #6.</li></ul></div>
     </article>
     <div class="export">
-      <script type="text/plain" id="md-source" data-filename="01-story-view.md"># 01: The map opens on the story of one flow
+      <script type="text/plain" id="md-source" data-filename="02-story-replay.md"># 02: Replay the story one step at a time
 
 ## Story
-As a reader of a system map, I want to open the map on the numbered story of one flow, laid out by the app, so that I know in what order things happen without reading every arrow.
+As a reader of a system map, I want to replay the story one step at a time, so that I can follow it at my own pace.
 
-Requires: none
-UI: decided → `ui/boards/MapLevels.html`, state `historia`. Only what the criteria name is built here: the claim, the pieces, the numbered arrows and the list of steps.
+Requires: #1
+UI: decided → `ui/boards/MapLevels.html`, state `historia`, the &quot;Reproducir&quot; block. Only the replay controls and the dimming are built here.
 
 ## Acceptance criteria
-- [ ] Given a system map whose source names one of its flows as the story and gives it a claim, when the reader opens the map, then the first thing shown is the story: the claim as the title, each piece of that flow drawn once with its name, one arrow per step with its number and its text, and the same steps listed in order beside the drawing.
-- [ ] Given the two example stories kept with the tests (the evals flow, 8 steps; a session of 6 steps), when each is opened in a 1440 × 900 window, then no text covers another text or a piece, and opening it again, or building the map again from the same source, puts every piece and every arrow in the same place.
-- [ ] Given a map with no story (a screen map, or a map of pieces built before this change), when it is opened, then it shows what it shows today; and from a story the reader reaches that same map of all pieces with one control named &quot;Atlas&quot;, and comes back with &quot;Story&quot;.
+- [ ] Given a story is open and shows all its steps, when the reader presses &quot;Next&quot; (or the right arrow key), then the replay starts at step 1: the arrow, the number and the pieces of that step and its line in the list are marked as current, the steps after it are dimmed in the drawing and in the list, and a counter reads &quot;Step 1 of N&quot;. Each further &quot;Next&quot; moves one step forward, and &quot;Back&quot; (or the left arrow key) one step back.
+- [ ] Given the replay is on a step, when the reader presses &quot;Show all&quot; (or Escape), then the story shows every step as it did when it opened and the counter reads &quot;All N steps&quot;; &quot;Back&quot; cannot be pressed at step 1 and &quot;Next&quot; cannot be pressed at the last step.
+- [ ] Given a story is open, when the reader clicks a step in the list, then the replay goes to that step.
 
 ## Plan
-- Start with a throwaway trial of the automatic layout on the two example stories. It is kept only if both come out with no overlap. If they do not after one more attempt, stop and report before building anything else: the rest of the backlog depends on this answer.
-- The contract of the map folder is written once: a schema of the map (what exists today, plus the kind of the map and its story) and example maps, valid and invalid. The skill and the app each check those examples with their own code (ADR 0001). A map that says no kind is read as it is read today.
-- Skill: the source of a map of pieces takes the story (which flow, and its claim), the build copies it to the map with the kind `system`, and the check refuses a story that names an unknown flow or has no claim.
-- App: a story view that works out the place of every piece and arrow from the steps alone, with no stored positions, and reuses the label placement that already keeps labels off the cards. It is the opening view of a map with a story, with &quot;Atlas&quot; beside it. A step that names no origin puts its number on the piece.
-- Check in a real browser, on a copy of the evals map with only the story added to its source.
+- App only: the replay is a state of the story view (no step, or step k). Nothing is stored and nothing in the map folder changes.
+- The drawing is not laid out again during a replay: pieces and arrows keep their place, only their look changes, so the reader&#x27;s eye does not jump.
+- The steps before the current one stay at full strength, the current one is marked, the later ones are dimmed. A piece is dimmed only while no step up to the current one names it.
+- The keys act only while the story view is the one shown; in the atlas they keep doing what they do today.
+- Check in a real browser on the two example stories.
 
 ## Out of scope
-- Replaying the story step by step (#2), the colour for failing steps and their notes (#3), what travels and the code source of a step (#4), the limits on a story (#5), opening a piece from the story (#6), groups of steps by phase (#16).
-- Session maps: the session example is a test example only. The live updater is not touched (#13).
-- Any change to the atlas, to the page of a piece or to a screen map.
-- The recipe of the skill (#14). The reference of the source gains the new fields and nothing else.
-- Dragging or saving positions in the story view.
-- Converting existing maps. The evals map is rebuilt at the end of the backlog, not here.
+- Playing by itself on a timer, and any animation of something travelling along an arrow.
+- The colour for failing steps and their notes (#3), what travels and the code source (#4), opening a piece (#6), phases (#16).
+- Any change to the walkthrough of the atlas (the existing &quot;tour&quot;), to the skill or to the map folder.
+- Remembering the step between visits or putting it in the address.
 
 ## Suggestions (your call)
-- The viewer is one file of about 3,200 lines whose layout is only checked in a browser. Writing the story layout as a function with no page around it would let &quot;the same data gives the same drawing&quot; be tested without a browser.
-- The browser checks live in a file that already fails the type check (48 errors, none from this work). New scenarios can be added there without fixing them; fixing them is a separate change.
+- The atlas already has a step-by-step walkthrough with its own Back and Next. Once the story replay exists the two overlap for a map with a story; removing the old one from such maps is a decision for after #6.
 
 ## Decisions
-- r2-which-flow: the source names the flow that is the story; it is not &quot;the first one&quot; (assumption: a map with several flows would otherwise change what it opens on when the list is reordered).
-- r2-claim: the claim is a new field of the story, not the title of the flow (assumption: the flow title names the scenario, &quot;One experiment&quot;; the claim says what the map asserts).
-- r2-step-text: a step shows the text it has today; splitting it into who, verb and what travels is #4 (assumption: keeps this story to the skeleton).
-- r2-contract: the contract is a schema plus example maps that both sides test, with no validation library added (assumption: the app has no runtime dependency and the skill uses the standard library only).
-- r2-old-maps: a map built before this change opens as today even if it has flows (by a source: backlog decision r1-a6).
-- r2-phases: groups of steps by phase were in the approved preview and in no story; added to the backlog as #16 (assumption: taken from the preview, not invented).
-- r2-evals-copy: the browser check uses a copy of the evals map, because that map lives in another repository and is not committed there (assumption).
+- r3-keep-past: past steps stay at full strength and only later ones are dimmed (assumption: the reader sees what has happened so far; set aside: showing the current step alone).
+- r3-no-relayout: the drawing does not move during a replay (assumption: follows the backlog rule &quot;the same data gives the same drawing&quot;).
+- r3-no-autoplay: no timer (assumption: the story says &quot;at my own pace&quot;).
+- r3-labels: controls are &quot;Back&quot;, &quot;Next&quot; and &quot;Show all&quot;, in English like the rest of the app (by a source: AGENTS.md).
 </script>
       <div class="export-bar">
         <button type="button" class="btn primary" id="save-md" data-i18n="saveFile">Save as file</button>
@@ -228,6 +222,9 @@ UI: decided → `ui/boards/MapLevels.html`, state `historia`. Only what the crit
     <div class="table-wrap"><table class="my-calls">
       <thead><tr><th data-i18n="thCall">Call</th><th data-i18n="thDid">What I did</th><th data-i18n="thWhy">Why</th></tr></thead>
       <tbody>
+        <tr><td>Steps already played</td><td>Stay at full strength; later ones are dimmed</td><td>The reader sees what has happened so far. Set aside: the current step alone.</td></tr>
+        <tr><td>The drawing during a replay</td><td>It does not move</td><td>The same data gives the same drawing.</td></tr>
+        <tr><td>Playing by itself</td><td>No timer</td><td>The story says at my own pace. Set aside: an auto-play button.</td></tr>
         <tr><td>Which flow is the story</td><td>The source names it; not the first one</td><td>A map with several flows would change what it opens on when the list is reordered. Set aside: the first flow.</td></tr>
         <tr><td>Where the claim comes from</td><td>A new field of the story, not the title of the flow</td><td>The flow title names the scenario; the claim says what the map asserts. Set aside: reuse the title.</td></tr>
         <tr><td>Text of a step</td><td>The text it has today; who, verb and what travels come in #4</td><td>Keeps this story to the skeleton. Set aside: split the sentence now.</td></tr>

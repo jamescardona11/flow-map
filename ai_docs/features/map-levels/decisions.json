@@ -4,7 +4,7 @@
   "lang": "en",
   "uml": false,
   "yolo": false,
-  "round": 2,
+  "round": 3,
   "final": true,
   "artifact": null,
   "decisions": [
@@ -126,7 +126,35 @@
       "status": "decided",
       "choice": "On a copy of the evals map",
       "by": "assumption"
+    },
+    {
+      "id": "r3-keep-past",
+      "question": "Steps already played",
+      "status": "decided",
+      "choice": "Stay at full strength; later ones are dimmed",
+      "by": "assumption"
+    },
+    {
+      "id": "r3-no-relayout",
+      "question": "The drawing during a replay",
+      "status": "decided",
+      "choice": "It does not move",
+      "by": "assumption"
+    },
+    {
+      "id": "r3-no-autoplay",
+      "question": "Playing by itself",
+      "status": "decided",
+      "choice": "No timer",
+      "by": "assumption"
+    },
+    {
+      "id": "r3-labels",
+      "question": "Names of the controls",
+      "status": "decided",
+      "choice": "Back, Next, Show all, in English",
+      "by": "source"
     }
   ],
-  "story": 1
+  "story": 2
 }

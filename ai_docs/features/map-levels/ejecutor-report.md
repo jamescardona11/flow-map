@@ -6,7 +6,9 @@ Base: `dd0d4ef` · branch `feat/link-session-from-app` · nothing pushed.
 
 - **01 — The map opens on the story of one flow**: commit `36270a8`, checklist lines 1–3.
 
-## Checklist
+- **02 — Replay the story one step at a time**: commit `2ae7c2f`, checklist lines 1–3 of its story file. See "Story 2" below.
+
+## Checklist (story 1)
 
 - [x] (1) A system map with a story opens on it: claim as title, each piece once, one numbered arrow per step, the steps listed beside the drawing.
   Tests: `test_builds_a_map_of_kind_system_with_the_story_of_one_flow_…` (skill) and scenario `storyOpensFirst` (browser).
@@ -69,6 +71,26 @@ Nothing.
 - Order the pieces of a layer by their parents, to reduce crossings in larger stories.
 - `viewer.html` and `tools/viewer-check.ts` are each over 3,000 lines; the `data-*` names of the story view are a contract between the view and the scenarios.
 
+## Story 2
+
+Base: `d4eca04`. Commit `2ae7c2f`. Only `src/viewer/story-reader.html` (+47 −6) and `tools/viewer-check.ts` (+132) changed.
+
+- [x] (1) "Next"/"Back" or the arrow keys replay one step at a time; the current step is marked, later ones dimmed, the counter reads "Step k of N". Test: `storyReplaySteps`.
+- [x] (2) "Show all" or Escape bring back every step; "Back" stops at step 1 and "Next" at the last. Test: `storyReplayLeavesAndStopsAtTheEnds`.
+- [x] (3) A click on a step of the list goes to that step. Test: `storyReplayJumpsToClickedStep`.
+
+Evidence: red seen by the supervisor (no counter, no "Next" control, no marks); green run by the supervisor: viewer-check 70 PASS, vitest 146, unittest 159 OK, typecheck 48 errors as before, none outside `tools/viewer-check.ts`. The test file has the same `git hash-object` at red and at green.
+
+Test list: approved by the user, 3 tests against a budget of 3, with one case added inside test 2 by the supervisor (the keys do nothing to the story while the atlas is shown). Tests 132 lines, code 47: each scenario is the only proof of one line.
+
+Seen by eye on the evals example at steps 1, 5 and 8: the current step is clear, later steps are dimmed and readable, disabled buttons look unavailable, nothing moves. The session example was not looked at by eye.
+
+Changes to story 1 that came with it: the lines of the list got padding, a hover and a smaller gap, and the arrowhead takes the colour of its arrow.
+
+Risks seen, no test: the lines of the list are clickable with the mouse only (keyboard users have Back, Next and the arrow keys); the viewer's keys `t`, `e`, `f`, `0`, `+`, `-` still act over the story view, as before this story.
+
+Environment: the Playwright browser cache (`~/Library/Caches/ms-playwright`) was found in the Trash during this run; the scenarios ran from a copy in the session scratchpad through `PLAYWRIGHT_BROWSERS_PATH`.
+
 ## Next step
 
-`/cc-review` (it compares against `dd0d4ef`). Next: story 2, replay one step at a time.
+`/cc-review` (it compares against `dd0d4ef`). Next: story 3, failing steps in one colour with a note.
