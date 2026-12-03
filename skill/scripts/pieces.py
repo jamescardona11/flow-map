@@ -161,6 +161,11 @@ def _is_text(value):
     return isinstance(value, str) and bool(value)
 
 
+def _one_of(value, allowed):
+    """A text that is one of `allowed`. A list or an object is not, and must not reach the set: it cannot be looked up there."""
+    return isinstance(value, str) and value in allowed
+
+
 def _today():
     return datetime.date.today()
 
@@ -236,13 +241,13 @@ def check(arch, mp):
                 if not isinstance(failure, dict): bad.append(f"walkthrough {t['id']} step {i}: fails must be an object {{note, evidence}}")
                 else:
                     if not _is_text(failure.get("note")): bad.append(f"walkthrough {t['id']} step {i}: fails needs a note (text) that says what shows the failure")
-                    if not isinstance(failure.get("evidence"), str) or failure["evidence"] not in EVIDENCE: bad.append(f"walkthrough {t['id']} step {i}: fails evidence must be one of {sorted(EVIDENCE)}")
+                    if not _one_of(failure.get("evidence"), EVIDENCE): bad.append(f"walkthrough {t['id']} step {i}: fails evidence must be one of {sorted(EVIDENCE)}")
     if "story" in arch:
         story = arch["story"]
         if not isinstance(story, dict): bad.append("story: must be an object {flow, claim}")
         else:
             declared = {t["id"] for t in tours if not t.get("real")}  # a trace is a capture, not a flow somebody wrote
-            if not isinstance(story.get("flow"), str) or story["flow"] not in declared: bad.append(f"story: flow {story.get('flow')!r} is not the id of a walkthrough of pieces.json")
+            if not _one_of(story.get("flow"), declared): bad.append(f"story: flow {story.get('flow')!r} is not the id of a walkthrough of pieces.json")
             if not _is_text(story.get("claim")): bad.append("story: needs a claim (text)")
     for c in cards:
         if c.get("piece") not in nodes: bad.append(f"card {c.get('id')}: unknown piece {c.get('piece')}")
@@ -254,7 +259,7 @@ def check(arch, mp):
         for d in items:
             if not _is_text(d.get("title")): bad.append(f"{kind} {d['id']}: needs a title (text)")
             _check_life(f"{kind} {d['id']}", d, STATUSES + ("replaced",) if kind == "decisions" else STATUSES, bad)
-            if d.get("evidence") not in EVIDENCE: bad.append(f"{kind} {d['id']}: evidence must be one of {sorted(EVIDENCE)}")
+            if not _one_of(d.get("evidence"), EVIDENCE): bad.append(f"{kind} {d['id']}: evidence must be one of {sorted(EVIDENCE)}")
             if not d.get("nodes"): bad.append(f"{kind} {d['id']}: name at least one piece")
             if any("|" in t for t in _items(d, "tags", f"{kind} {d['id']}", bad)): bad.append(f"{kind} {d['id']}: a tag cannot hold the character |")
             for n in _items(d, "nodes", f"{kind} {d['id']}", bad):
@@ -281,9 +286,9 @@ def _find_place(repo, files, path, pattern):
     return lines, next((k for k, line in enumerate(lines) if re.search(pattern, line)), None)
 
 
-def step_code_problems(arch):
+def step_code_problems(arch, files=None):
     """The steps whose `code` is not found under `repo`, as lines that name the walkthrough and the step. Nothing is looked for when the map says no `repo`."""
-    repo, files, bad = arch.get("repo"), {}, []
+    repo, files, bad = arch.get("repo"), {} if files is None else files, []
     if not repo: return bad
     for t in arch.get("walkthroughs", []):
         for i, st in enumerate(t["steps"] if isinstance(t["steps"], list) else [], 1):  # a `steps` that is not a list is `check`'s problem
@@ -295,9 +300,9 @@ def step_code_problems(arch):
     return bad
 
 
-def read_code(arch, lock, accept):
+def read_code(arch, lock, accept, files=None):
     """Finds each code anchor by its pattern, not by a line number, and says if the code under it changed since it was accepted."""
-    repo, seen, out, files = arch.get("repo", ""), lock.setdefault("code", {}), {}, {}
+    repo, seen, out, files = arch.get("repo", ""), lock.setdefault("code", {}), {}, {} if files is None else files
     for n in arch["nodes"]:
         for a in n.get("code", []):
             key, found = f"{n['id']}#{a['path']}#{a['pattern']}", {"path": a["path"], "note": a.get("note", "")}
@@ -417,7 +422,8 @@ def build(folder, accept):
     bad += bad_uml + read_sections(full)
     if bad: raise flowmap.FlowMapError("pieces.json has problems; nothing was written:\n  " + "\n  ".join(bad))
     lock = _read_json(lpath) if os.path.exists(lpath) else {}
-    code = read_code(arch, lock, accept)
+    files = {}  # the code files read for this build, once each
+    code = read_code(arch, lock, accept, files)
     existing = {s["id"]: s for s in mp["screens"]}
     nodes, gloss = {n["id"]: n for n in arch["nodes"]}, glossary(arch)
     with tempfile.TemporaryDirectory() as tmp:
@@ -468,5 +474,5 @@ def build(folder, accept):
     stale = [f"{k} ({a['path']})" for k, v in code.items() for a in v if a["stale"]]
     print(f"built {len(arch['nodes'])} pieces, {len(arch['edges'])} arrows · {len(full['walkthroughs'])} walkthroughs · {len(arch.get('cards', []))} cards · {len(arch.get('glossary', []))} terms · {len(arch.get('decisions', []))} decisions · {len(arch.get('risks', []))} risks")
     print(f"changes since the last build: {len(changed)}" + "".join(f"\n  {m['op']} {m['what']} {m['id']}" for m in changed[:12]))
-    for line in step_code_problems(full): print(line)  # reported, not refused: as the code of a piece that is not found
+    for line in step_code_problems(full, files): print(line)  # reported, not refused: as the code of a piece that is not found
     if stale: print("code changed under:", ", ".join(stale), "\n  review those pieces, then run: flowmap.py pieces <folder> --accept")
