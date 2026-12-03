@@ -279,6 +279,22 @@ Seen by eye (supervisor): five entities in a grid of three columns, the long fie
 
 Not true of the examples: neither example has `entities`, so the real example store says "data model · missing" and "Nobody reads it."; no browser scenario shows a model.
 
+## Story 10 (`--yolo`: test list pruned by the supervisor)
+
+Commit `a099ff6`. Skill only.
+
+- [x] (1) A piece that lists `states` and `transitions` gets a "States" section: one box per state, one labelled arrow per transition. Test: `test_a_piece_page_draws_one_box_for_each_state_and_one_arrow_for_each_transition_…`.
+- [x] (2) The same source gives the same drawing; no states, no section (also none on session maps). Test: `test_the_same_source_gives_the_same_states_drawing_twice_…`.
+- [x] (3) Malformed states or transitions are refused naming the piece and the problem: 11 rows added to the malformed-source table.
+
+Evidence: red seen by the supervisor (174 tests, 13 failures, no existing line changed); green run by the supervisor: unittest 174 OK, vitest 146, viewer-check 74 PASS, typecheck 48 as before; same `git hash-object` of the test file at red and green; `PYTHONHASHSEED` 1 and 2 give identical pages. Added lines: tests 113, code 137.
+
+Decisions: first state is the start; a transition into the start never counts for layers; `states` is optional and adds no line to "What this page has"; unreachable states go in column 0; two loops on one state are nested.
+
+Seen by eye (supervisor): the 7-state example reads, with no line over a box; lines cross each other and a label sits close to a neighbouring stub. A 12-state, 20-transition drawing is complete but crowded (tracks over labels); `pieces.md` says it reads well up to about 8 states and 14 transitions.
+
+Risks seen, no test: two stubs in one gap can lie on the same y when their points coincide (not seen in the captures); the layer rule is a Python copy of `placePieces` kept alike by convention only (ADR 0001 forbids sharing code); `life_cycle` is ~85 lines and should split route planning from drawing if it grows.
+
 ## Next step
 
-Next: story 10, life cycle.
+Next: story 11, decision table.
