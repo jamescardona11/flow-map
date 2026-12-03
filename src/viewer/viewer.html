@@ -186,10 +186,9 @@
   #nav #rcHint { font-size:12px; }
   #rcActs { display:flex; justify-content:flex-end; gap:8px; }
   #mapChanged { position:fixed; top:calc(var(--bar-h) + 12px); left:50%; transform:translateX(-50%); z-index:19; display:flex; gap:10px; align-items:center; background:var(--panel); border:1px solid rgba(232,176,74,.55); color:var(--warn); border-radius:999px; padding:6px 8px 6px 14px; font-size:13px; box-shadow:0 12px 32px rgba(0,0,0,.5); }
-  /* The map is an infinite canvas: nothing scrolls, the world moves with translate + scale. applyView() moves the background dots. */
+  /* The map is an infinite canvas: nothing scrolls, the world moves with translate + scale. The background is plain: dots made the cards and arrows harder to read. */
   #view { flex:1; overflow:hidden; position:relative; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none;
-    background-color:var(--bg); background-image:radial-gradient(circle, #28303a 1.3px, transparent 1.5px);
-    background-size:28px 28px; }
+    background-color:var(--bg); }
   #view.grabbing, #view.grabbing * { cursor:grabbing !important; }
   #canvas { position:absolute; left:0; top:0; transform-origin:0 0; }
   #canvas img { -webkit-user-drag:none; pointer-events:none; }
@@ -1337,9 +1336,6 @@ function syncResolution() {
 }
 function applyView() {
   $('canvas').style.transform = `translate(${tx}px,${ty}px) scale(${zoom})`;
-  // the dot background uses direct style: a CSS variable on #view would invalidate the style of every node on each frame
-  viewEl.style.backgroundPosition = `${tx}px ${ty}px`;
-  viewEl.style.backgroundSize = `${28 * zoom}px ${28 * zoom}px`;
   $('zlabel').textContent = Math.round(zoom * 100) + '%';
   clearTimeout(resTimer); resTimer = setTimeout(syncResolution, 150);  // when the gesture ends, not on every frame
 }
