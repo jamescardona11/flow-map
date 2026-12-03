@@ -213,6 +213,22 @@ Risks seen, no test:
 - The story view still says "no source" for a step that gives a reason.
 - The note the app gives Claude does not list `no_code`.
 
+## Story 6 (run under `--yolo`: the test list was pruned by the supervisor, not read by the user)
+
+Base: `1f5d97a`. Commit `c10757a`.
+
+- [x] (1) A click on a piece of the story opens its page over the story; closing returns to the same replay step; while the page is open the replay keys do nothing. Test: `storyPieceOpensItsPage`.
+- [x] (2) The page of a piece named by steps with an arrow has a "Sequence" section: columns, numbered arrows in story order, the text of each step. Test: `test_a_piece_page_draws_one_column_…`.
+- [x] (3) No section for a piece no step names with an arrow, nor with no story; the same source gives the same page. Test: `test_a_piece_page_has_no_sequence_…`.
+
+Evidence: red seen by the supervisor (unittest 166 with 6 failures; the scenario failing for the missing click and for the arrow key moving the replay); green run by the supervisor: unittest 166 OK, vitest 146 (twice), viewer-check 74 PASS, typecheck 48 errors as before. Test files have the same `git hash-object` at red and at green. One vitest run of the executor failed once and passed three times after: not attributed.
+
+Decisions taken (story file, r8-*): every piece named with an arrow gets a sequence, whatever its type (the story's out-of-scope line said otherwise and was corrected); arrows keep the step number of the story; the heading is "Sequence" among Spanish headings (settle in #14); a step whose origin is its own piece draws nothing; the replay keys are off while a page is open.
+
+Seen by eye (executor, supervisor looked at `runner`): the sequence of `runner` shows 4 (right to left), 5, 6 and 8 under the summary. With five columns the panel scales the drawing to about 0.73, so the text is about 9 px; the enlarged view fixes it. A 150-character title wraps in two lines.
+
+Risks seen, no test: the pieces of the story are clickable with the mouse only; the drawing is estimated by characters, not measured, so very long words are cut.
+
 ## Next step
 
-`/cc-review 012b00d` covers stories 4, 17 and 5 and the second cleanup. Next: story 6, open a piece from the story and see the sequence of its main operation.
+Next: story 7, the page lists what it must have and marks what is missing or deduced.
