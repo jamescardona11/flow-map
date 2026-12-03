@@ -190,13 +190,15 @@
      "from": "gateway",
      "title": "3 · The run is queued",
      "note": "It answers at once.",
-     "travels": "run id"
+     "travels": "run id",
+     "no_code": "The queue belongs to the platform: no code of this repo does the queuing."
     },
     {
      "piece": "runner",
      "from": "worker",
      "title": "4 · The orchestrator starts",
-     "note": "One run at a time."
+     "note": "One run at a time.",
+     "no_code": "The platform starts the orchestrator by itself: no code of this repo calls it."
     },
     {
      "piece": "replay",

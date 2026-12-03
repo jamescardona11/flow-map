@@ -39,6 +39,12 @@ SOURCE = {
 }
 
 
+def story_step(**fields):
+    """A step of the walkthrough `w` api → db with a place in the code; a field set to None is left out."""
+    step = {"piece": "db", "from": "api", "title": "Writes the order", "code": {"path": "a.py", "pattern": "^x"}, **fields}
+    return {key: value for key, value in step.items() if value is not None}
+
+
 @contextlib.contextmanager
 def file_size_limit(nbytes):
     """Every write of this process that would make a file longer than `nbytes` fails midway with OSError (a full disk, in small)."""
@@ -189,6 +195,60 @@ class PiecesTest(unittest.TestCase):
                 with self.assertRaises(flowmap.FlowMapError):
                     pieces.build(str(self.root), accept=False)
                 self.assertEqual(json.loads((self.root / "map.json").read_text())["screens"], [])
+
+    def story_source(self, steps, other_steps=None):
+        """SOURCE with the walkthrough `w` as its story; `other_steps` make a second walkthrough, `other`, that is not the story."""
+        others = [{"id": "other", "title": "Other", "steps": other_steps}] if other_steps is not None else []
+        return {**SOURCE, "walkthroughs": [{"id": "w", "title": "W", "steps": steps}, *others], "story": {"flow": "w", "claim": "Orders are saved"}}
+
+    def assert_refused(self, source, *named):
+        """`--check` and the build both refuse `source` with one line that holds every word of `named`."""
+        self.write(source)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(flowmap.main(["pieces", str(self.root), "--check"]), 1, out.getvalue())
+        self.assertTrue(any(all(word in line for word in named) for line in out.getvalue().splitlines()), out.getvalue())
+        with self.assertRaises(flowmap.FlowMapError) as refused:
+            pieces.build(str(self.root), accept=False)
+        self.assertTrue(any(all(word in line for word in named) for line in str(refused.exception).splitlines()), str(refused.exception))
+
+    def test_refuses_a_story_of_more_than_12_steps_saying_how_many_it_has_and_that_12_is_the_most_and_passes_12_and_a_longer_flow_that_is_not_the_story(self):
+        self.assert_refused(self.story_source([story_step()] * 13), "walkthrough w", "13", "12")
+        self.write(self.story_source([story_step()] * 12))
+        self.assertEqual(pieces.problems(str(self.root)), [])
+        self.write(self.story_source([story_step()] * 2, other_steps=[story_step()] * 13))
+        self.assertEqual(pieces.problems(str(self.root)), [])
+
+    def test_refuses_a_story_step_whose_title_holds_a_condition_word_naming_the_step_and_the_word_and_passes_the_same_letters_inside_other_words(self):
+        def titled(title, **fields): return self.story_source([story_step(), story_step(title=title, **fields)])
+        refused = [
+            ("if", "Writes the order if it is new"), ("unless", "Writes the order unless it exists"), ("otherwise", "Otherwise the order is dropped"),
+            ("else", "Sends the order anywhere else"), ("si", "Guarda el pedido si es nuevo"), ("a menos que", "Guarda el pedido a menos que exista"),
+            ("en caso de", "Avisa en caso de error"),
+            ("if", "Writes the order IF it is new"), ("si", "Si es nuevo, guarda el pedido"), ("en caso de", "Avisa en  caso\nde error"),  # any case, any whitespace
+        ]
+        for word, title in refused:
+            with self.subTest(title=title):
+                self.assert_refused(titled(title), "walkthrough w step 2", f'"{word}"', "no branches")
+        passes = [
+            titled("A signal is sent elsewhere"), titled("Notifica el sí"), titled("No falla sino que avisa"), titled("Shows the diff of a gift"),  # whole words only; "sino" is not a condition
+            titled("Writes the order", note="Only if it is new"),  # the note is not judged
+            self.story_source([story_step()], other_steps=[story_step(title="Writes the order if it is new")]),  # nor is a flow that is not the story
+        ]
+        for source in passes:
+            with self.subTest(source=source["walkthroughs"]):
+                self.write(source)
+                self.assertEqual(pieces.problems(str(self.root)), [])
+
+    def test_refuses_a_story_step_with_no_code_and_no_reason_naming_the_step_and_passes_a_step_that_says_why_it_has_no_code(self):
+        self.assert_refused(self.story_source([story_step(), story_step(code=None)]), "walkthrough w step 2", "no_code")
+        self.assert_refused(self.story_source([story_step(), story_step(code=None, no_code="")]), "walkthrough w step 2", "no_code")  # an empty text is no reason
+        self.assert_refused(self.story_source([story_step()], other_steps=[story_step(code=None, no_code=3)]), "walkthrough other step 1", "no_code")  # the reason is a text in every flow
+        for case, source in (("a reason instead of code", self.story_source([story_step(), story_step(code=None, no_code="A person does it by hand.")])),
+                             ("no code and no reason in a flow that is not the story", self.story_source([story_step()], other_steps=[story_step(code=None)]))):
+            with self.subTest(passes=case):
+                self.write(source)
+                self.assertEqual(pieces.problems(str(self.root)), [])
 
     def test_a_decision_and_a_risk_keep_their_tags_and_a_tag_with_a_bar_is_refused_naming_the_item(self):
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced", "tags": ["shop", "PHI"]}

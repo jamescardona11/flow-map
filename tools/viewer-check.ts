@@ -300,7 +300,7 @@ function evalsWithMorePieces(evals: any, extra: number) {
     const id = `more${i}`;
     source.nodes.push({ id, view: "System", type: "service", title: `Extra piece ${i}`, lines: ["does more"], summary: `Extra piece ${i} of the run.` });
     source.edges.push({ from: "runner", to: id, label: "does more", kind: "call" });
-    source.walkthroughs[0].steps.push({ piece: id, from: "runner", title: `${source.walkthroughs[0].steps.length + 1} · Extra step ${i}`, note: "One more thing the runner starts." });
+    source.walkthroughs[0].steps.push({ piece: id, from: "runner", title: `${source.walkthroughs[0].steps.length + 1} · Extra step ${i}`, note: "One more thing the runner starts.", no_code: "An extra step of the test: it has no code." });
   }
   return source;
 }

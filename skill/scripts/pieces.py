@@ -18,6 +18,10 @@ SEV_ES = {"high": "alta", "medium": "media", "low": "baja"}
 # the life of an item of `nodes`, `decisions` and `risks`: no `status` is `active`; only a decision is `replaced`
 STATUSES = ("active", "done", "outdated")
 LIFE_MARK = {"done": "hecha", "outdated": "obsoleta"}
+# the rules of the walkthrough that is the story: at most STORY_STEPS steps, and no condition word, as a whole word, in the title of a step
+STORY_STEPS = 12
+CONDITION_WORDS = ("if", "unless", "otherwise", "else", "si", "a menos que", "en caso de")
+CONDITION = re.compile(r"(?<!\w)(" + "|".join(r"\s+".join(word.split()) for word in CONDITION_WORDS) + r")(?!\w)", re.IGNORECASE)
 CSS = """body{margin:0;font:15px/1.55 system-ui,sans-serif;background:#0b0d10;color:#eef1f4}.c{padding:26px 30px;max-width:900px}
 small{font:600 12px system-ui;letter-spacing:.08em;text-transform:uppercase;color:#8cc4ee}h1{font:600 26px ui-monospace,Menlo,monospace;margin:6px 0 6px}
 h2{font-size:13px;letter-spacing:.07em;text-transform:uppercase;margin:28px 0 8px;color:#8a95a3}p{margin:0 0 12px}.lead{font-size:17px;color:#cfd6de}
@@ -229,8 +233,19 @@ def check(arch, mp):
         if e["from"] not in nodes or e["to"] not in nodes: bad.append(f"edge {e['from']} → {e['to']}: both ends must be nodes")
         if e.get("kind", "call") not in EDGE_KINDS: bad.append(f"edge {e['from']} → {e['to']}: kind must be one of {sorted(EDGE_KINDS)}")
         pairs.add((e["from"], e["to"]))
+    story = arch.get("story")
+    story_flow = story.get("flow") if isinstance(story, dict) else None  # a flow that is unknown or a trace is refused below, and judged by nothing here
+    declared = {t["id"] for t in tours if not t.get("real")}  # a trace is a capture, not a flow somebody wrote
     for t in tours:
-        for i, st in enumerate(_items(t, "steps", f"walkthrough {t['id']}", bad, required=True), 1):
+        is_story = _one_of(story_flow, declared) and t["id"] == story_flow and not t.get("real")
+        steps = _items(t, "steps", f"walkthrough {t['id']}", bad, required=True)
+        if is_story and len(steps) > STORY_STEPS: bad.append(f"walkthrough {t['id']}: the story has {len(steps)} steps; {STORY_STEPS} is the most")
+        for i, st in enumerate(steps, 1):
+            if is_story:
+                if "code" not in st and "no_code" not in st: bad.append(f"walkthrough {t['id']} step {i}: no code and no reason: say why in no_code")
+                if _is_text(st.get("title")) and (found := CONDITION.search(st["title"])):
+                    bad.append(f"walkthrough {t['id']} step {i}: the title holds the condition \"{' '.join(found.group(1).lower().split())}\"; a story tells one case with no branches")
+            if "no_code" in st and not _is_text(st["no_code"]): bad.append(f"walkthrough {t['id']} step {i}: no_code must be a short text")
             if st["piece"] not in nodes: bad.append(f"walkthrough {t['id']} step {i}: unknown piece {st['piece']}")
             if st.get("from") and (st["from"], st["piece"]) not in pairs: bad.append(f"walkthrough {t['id']} step {i}: no arrow {st['from']} → {st['piece']}")
             if st.get("screen") and st["screen"] not in screens: bad.append(f"walkthrough {t['id']} step {i}: unknown screen {st['screen']}")
@@ -246,7 +261,6 @@ def check(arch, mp):
         story = arch["story"]
         if not isinstance(story, dict): bad.append("story: must be an object {flow, claim}")
         else:
-            declared = {t["id"] for t in tours if not t.get("real")}  # a trace is a capture, not a flow somebody wrote
             if not _one_of(story.get("flow"), declared): bad.append(f"story: flow {story.get('flow')!r} is not the id of a walkthrough of pieces.json")
             if not _is_text(story.get("claim")): bad.append("story: needs a claim (text)")
     for c in cards:

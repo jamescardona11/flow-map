@@ -98,37 +98,43 @@
     {
      "piece": "claude",
      "title": "Receives a defect report",
-     "note": "A label is cut off."
+     "note": "A label is cut off.",
+     "no_code": "The person types the report in the chat."
     },
     {
      "piece": "tests",
      "from": "claude",
      "title": "Writes a test that fails",
-     "note": "It shows the defect."
+     "note": "It shows the defect.",
+     "no_code": "Claude writes it in the working tree, not in code of this map."
     },
     {
      "piece": "viewer",
      "from": "claude",
      "title": "Changes the viewer",
-     "note": "The label gets room."
+     "note": "The label gets room.",
+     "no_code": "Claude edits the viewer in the working tree, not in code of this map."
     },
     {
      "piece": "tests",
      "from": "viewer",
      "title": "The test runs against the change",
-     "note": "Same test."
+     "note": "Same test.",
+     "no_code": "The test runner is started in the session, not by code of this map."
     },
     {
      "piece": "claude",
      "from": "tests",
      "title": "The test passes",
-     "note": "Nothing else broke."
+     "note": "Nothing else broke.",
+     "no_code": "Claude reads the result of the run; no code of this map does it."
     },
     {
      "piece": "repo",
      "from": "claude",
      "title": "Saves the change",
-     "note": "One commit."
+     "note": "One commit.",
+     "no_code": "A person or Claude commits by hand; no code of this map does it."
     }
    ]
   }
