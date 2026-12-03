@@ -42,6 +42,8 @@ main { flex:1; min-height:0; position:relative; overflow:hidden; }
 #world.glide { transition:transform .32s ease; }
 #wires { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }
 .part { position:absolute; border:1.5px dashed color-mix(in srgb, var(--c) 55%, transparent); background:color-mix(in srgb, var(--c) 7%, transparent); border-radius:18px; pointer-events:none; }
+.part .grip { position:absolute; left:0; right:0; top:0; height:44px; pointer-events:auto; cursor:grab; border-radius:18px 18px 0 0; }
+.part .grip:hover { background:color-mix(in srgb, var(--c) 10%, transparent); }
 .part h3 { text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); position:absolute; right:20px; top:16px; font-size:13px; letter-spacing:.09em; text-transform:uppercase; color:var(--c); font-weight:700; }
 
 /* a piece: compact box, icon + name + one line */
@@ -282,7 +284,7 @@ function zoomAt(f, px, py) {
   const z = Math.min(2, Math.max(.25, cam.z * f)), k = z / cam.z; cam.x = px - (px - cam.x) * k; cam.y = py - (py - cam.y) * k; cam.z = z; applyCam(false);
 }
 let drag = null;
-canvas.addEventListener('pointerdown', (e) => { if (e.target.closest('.box,.stag')) return; drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; canvas.classList.add('drag'); canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerdown', (e) => { if (e.target.closest('.box,.stag,.grip')) return; drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y }; canvas.classList.add('drag'); canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointermove', (e) => { if (!drag) return; cam.x = drag.cx + e.clientX - drag.x; cam.y = drag.cy + e.clientY - drag.y; applyCam(false); });
 canvas.addEventListener('pointerup', () => { drag = null; canvas.classList.remove('drag'); });
 canvas.addEventListener('wheel', (e) => {
@@ -299,16 +301,22 @@ let bdrag = null, dragged = false;
 const pieceAt = (id) => (mode === 'story' ? geo.at : geo)[id];
 const syncReset = () => { $('reset').disabled = !Object.keys(custom[mode]).length; };
 const redraw = (keep) => (mode === 'story' ? drawStory(keep) : drawAtlas(keep));
+const piecesOfPart = (pid) => Object.keys(mode === 'story' ? geo.at : geo).filter((id) => PIECE[id] ? PIECE[id].part === pid : geo[id].part === pid);
 world.addEventListener('pointerdown', (e) => {
-  const b = e.target.closest('.box'); if (!b || e.button) return;
-  bdrag = { id: b.dataset.id, x: e.clientX, y: e.clientY, p: { x: pieceAt(b.dataset.id).x, y: pieceAt(b.dataset.id).y }, moved: false }; dragged = false; b.setPointerCapture(e.pointerId);
+  if (e.button) return;
+  const b = e.target.closest('.box'), g = e.target.closest('.grip');   // a piece moves alone, the top strip of a square moves its whole part
+  if (!b && !g) return;
+  const ids = b ? [b.dataset.id] : piecesOfPart(g.parentNode.dataset.part);
+  bdrag = { x: e.clientX, y: e.clientY, from: Object.fromEntries(ids.map((id) => [id, { x: pieceAt(id).x, y: pieceAt(id).y }])), moved: false }; dragged = false;
+  world.setPointerCapture(e.pointerId);   // the square is drawn again while it moves, so the capture stays on the world
 });
 world.addEventListener('pointermove', (e) => {
   if (!bdrag) return; const dx = e.clientX - bdrag.x, dy = e.clientY - bdrag.y;
   if (!bdrag.moved && Math.hypot(dx, dy) < 6) return;   // a tap jitters: it stays a click
-  if (!bdrag.moved) world.querySelector(`.box[data-id="${bdrag.id}"]`).classList.add('moving');
-  bdrag.moved = dragged = true; custom[mode][bdrag.id] = { x: Math.round(bdrag.p.x + dx / cam.z), y: Math.round(bdrag.p.y + dy / cam.z) };
+  bdrag.moved = dragged = true;
+  for (const [id, p0] of Object.entries(bdrag.from)) custom[mode][id] = { x: Math.round(p0.x + dx / cam.z), y: Math.round(p0.y + dy / cam.z) };
   redraw(true); syncReset();
+  world.querySelectorAll('.box.moving').forEach((x) => x.classList.remove('moving')); Object.keys(bdrag.from).forEach((id) => world.querySelector(`.box[data-id="${id}"]`)?.classList.add('moving'));
 });
 world.addEventListener('pointerup', () => { world.querySelectorAll('.box.moving').forEach((b) => b.classList.remove('moving')); bdrag = null; });
 world.addEventListener('click', (e) => { if (dragged) { e.stopPropagation(); dragged = false; } }, true);   // the end of a drag is not a click
@@ -324,8 +332,8 @@ function anchors(a, b, dx = 0) {   // from the side of the box that faces the ot
   }
   const r = side > 0, x1 = r ? a.x + BW : a.x, y1 = a.y + a.h / 2 + dx, x2 = r ? b.x : b.x + BW, y2 = Math.abs(down) > 150 && r && false ? b.y : b.y + b.h / 2 + dx;
   if (Math.abs(down) > 300 && Math.abs(side) < 800) {   // far below: leave by the side, arrive from above
-    const tx = b.x + BW / 2 + dx, ty = b.y;
-    return { d: `M${x1},${y1} C${x1 + 110},${y1} ${tx},${ty - 120} ${tx},${ty}`, mid: { x: x1 + 24, y: y1 - 30 }, align: 'right' };
+    const up = down < 0, tx = b.x + BW / 2 + dx, ty = up ? b.y + b.h : b.y;   // it arrives on the face that looks at the source
+    return { d: `M${x1},${y1} C${x1 + 110},${y1} ${tx},${ty + (up ? 120 : -120)} ${tx},${ty}`, mid: { x: x1 + 24, y: y1 + (up ? 30 : -30) }, align: 'right' };
   }
   const k = Math.min(150, Math.abs(side) / 2);
   return { d: `M${x1},${y1} C${x1 + (r ? k : -k)},${y1} ${x2 - (r ? k : -k)},${y2} ${x2},${y2}`, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 } };
@@ -349,7 +357,7 @@ function drawStory(keep) {   // keep: the pieces stay (one is being dragged); la
   const boxes = Object.entries(geo.at).map(([id, p]) => ({ id, ...p, w: BW, h: BH }));
   geo.lanes.forEach((pid) => {
     const mine = boxes.filter((b) => PIECE[b.id].part === pid), bb = bbox(mine);
-    const z = el('div', 'part', `<h3>${PARTS[pid][0]}</h3>`, { left: bb.x - PAD + 'px', top: bb.y - PAD_TOP + 'px', width: bb.w + 2 * PAD + 'px', height: bb.h + PAD_TOP + PAD + 'px', '--c': PARTS[pid][1] }); z.dataset.part = pid; world.prepend(z);
+    const z = el('div', 'part', `<h3>${PARTS[pid][0]}</h3>`, { left: bb.x - PAD + 'px', top: bb.y - PAD_TOP + 'px', width: bb.w + 2 * PAD + 'px', height: bb.h + PAD_TOP + PAD + 'px', '--c': PARTS[pid][1] }); z.dataset.part = pid; z.prepend(el('div', 'grip')); z.querySelector('.grip').title = 'Drag to move the whole part'; world.prepend(z);
   });
   const pairs = {};
   STORY.steps.forEach((s, i) => { const key = [s.from, s.to].sort().join('>'); (pairs[key] = pairs[key] || []).push(i); });
@@ -427,7 +435,7 @@ function renderPanel() {
 // ---- state: the atlas ----
 function drawAtlas(keep) {
   clearWorld(keep); const { at, parts } = layoutAtlas(); geo = at; if (selected === null && !$('reader').hidden === false && firstAtlas) { selected = 'experiment'; firstAtlas = false; }
-  parts.forEach((pt) => { const z = el('div', 'part', `<h3>${esc(pt.name)}</h3>`, { left: pt.x + 'px', top: pt.y + 'px', width: pt.w + 'px', height: pt.h + 'px', '--c': pt.color }); world.prepend(z); });
+  parts.forEach((pt) => { const z = el('div', 'part', `<h3>${esc(pt.name)}</h3>`, { left: pt.x + 'px', top: pt.y + 'px', width: pt.w + 'px', height: pt.h + 'px', '--c': pt.color }); z.dataset.part = pt.id; z.prepend(el('div', 'grip')); z.querySelector('.grip').title = 'Drag to move the whole part'; world.prepend(z); });
   const boxes = [];
   Object.entries(at).forEach(([id, p]) => {
     let b = keep && world.querySelector(`.box[data-id="${id}"]`);
