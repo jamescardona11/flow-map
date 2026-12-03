@@ -458,6 +458,16 @@ Seen by eye (supervisor): the capture of an atlas with one card of each type sho
 
 Not done: story 21 (the "How sure" column of a decision table shown only where it says something) is written (`21-evidence-column-differs.md`) but not run; neither is the crowding of tags when two steps share one arrow, nor the long id that breaks mid-word. A highlighted rule loses the double look (the `.hl` rule sets 2px for every type).
 
+## Story 21 (`--yolo`: test list pruned by the supervisor)
+
+Commit `c7e9d6b`. Skill only. Found on the acceptance rebuild of the evals map, where nine rows repeated the same words.
+
+- [x] (1) A decision table whose cases all carry the same evidence word shows no "How sure" column and says it once under the question ("All cases: …"; a table of one case counts as all cases agreeing); different words, or only some cases with evidence, keep the column as before; no evidence anywhere shows neither. Test: the decision-table test, extended (tables `sure` and `some`, and the helper `table_of` now returns the line).
+
+Evidence: red seen by the supervisor (182 python tests, exactly 1 failure for the right reason; test_pieces +22/-7); green run by the supervisor: unittest 182 OK, vitest 146, viewer-check 81 PASS and 0 FAIL, typecheck 48 as before; same `git hash-object` of the test file at red and green. Added lines: test 22, code 6.
+
+Risks seen, no test: a table where only some cases carry evidence and they agree keeps the column with a lone mark (the missing mark says something, r22-partial-shows); the new line is a plain paragraph with no style of its own; I did not look at it in a browser.
+
 ## Next step
 
-Next: story 21 (written, ready to run). Then the corrections of the evals map on the copy.
+The backlog has no ready story left. The two layout polishes (two steps on one arrow, a long id breaking mid-word) have no story yet. The corrections of the evals map on the copy are the other open item.
