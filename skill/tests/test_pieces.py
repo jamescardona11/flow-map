@@ -3,11 +3,13 @@ import contextlib
 import io
 import json
 import os
+import re
 import signal
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 
 try:
     import resource
@@ -426,6 +428,77 @@ class PiecesTest(unittest.TestCase):
         self.assertIn("line-through", after)
         self.assertIn("opacity", after)
         for title in ("Queue orders", "No backup"): self.assertEqual(block(after, title), block(before, title))  # a plain item has no new markup
+
+    def built_pages(self, source, name):
+        """Builds `source` in its own map folder and returns the page text of each piece, by id."""
+        root = Path(self.tmp.name) / name
+        flowmap.init(root, title="Example", platform="web")
+        (root / "pieces.json").write_text(json.dumps(source))
+        pieces.build(str(root), accept=False)
+        return {node["id"]: (root / "screens-src" / f"{node['id']}.html").read_text() for node in source["nodes"]}
+
+    @staticmethod
+    def sequence_of(page):
+        """What the Sequence section of a page draws: (columns [(id, x, title)], arrows [(n, from, to, y, text)]), read from the svg; None when the page has no `<h2>Sequence</h2>`."""
+        if "<h2>Sequence</h2>" not in page: return None
+        svg = re.search(r"<svg[^>]*data-sequence.*?</svg>", page, re.S).group(0)
+        words = lambda e: " ".join(" ".join(e.itertext()).split())
+        root = ElementTree.fromstring(svg)
+        columns = [(e.get("data-column"), float(e.get("data-x")), words(e)) for e in root.iter() if e.get("data-column")]
+        arrows = [(int(e.get("data-arrow")), e.get("data-from"), e.get("data-to"), float(e.get("data-y")), words(e)) for e in root.iter() if e.get("data-arrow")]
+        return columns, arrows
+
+    def test_a_piece_page_draws_one_column_for_the_piece_and_one_for_each_piece_it_talks_to_in_the_story_and_one_numbered_arrow_per_step_that_names_it_with_its_text_in_story_order(self):
+        evals, session = example("evals-story"), example("session-story")
+        # worked out from the steps of the examples (EXAMPLE_STORIES of tools/viewer-check.ts): the number is the one of the step in the story, its text has no "N · "
+        memo = {"id": "memo", "view": "System", "type": "note", "title": "memo", "summary": "A note."}
+        note = {**self.story_source([story_step(piece="memo")]), "nodes": SOURCE["nodes"] + [memo], "edges": SOURCE["edges"] + [{"from": "api", "to": "memo", "label": "writes", "kind": "write"}]}
+        cases = [
+            (evals, "runner", ["runner", "worker", "replay", "scorers", "store"], [
+                (4, "worker", "runner", "The orchestrator starts"), (5, "runner", "replay", "The runner replays"),
+                (6, "runner", "scorers", "Every item is scored"), (8, "runner", "store", "The scores are saved")]),  # step 7 (scorers to judge) does not name the runner
+            (evals, "gateway", ["gateway", "console", "catalog", "worker"], [
+                (1, "console", "gateway", "A person launches the experiment"), (2, "gateway", "catalog", "The dataset is looked up"), (3, "gateway", "worker", "The run is queued")]),
+            (evals, "store", ["store", "runner"], [(8, "runner", "store", "The scores are saved")]),  # a data store gets its sequence too
+            (session, "claude", ["claude", "tests", "viewer", "repo"], [  # step 1 has no origin: it is not an arrow
+                (2, "claude", "tests", "Writes a test that fails"), (3, "claude", "viewer", "Changes the viewer"),
+                (5, "tests", "claude", "The test passes"), (6, "claude", "repo", "Saves the change")]),
+            (note, "memo", ["memo", "api"], [(1, "api", "memo", "Writes the order")]),  # whatever the type of the piece
+        ]
+        pages = {}
+        for n, (source, piece_id, column_ids, arrows) in enumerate(cases):
+            with self.subTest(piece=piece_id):
+                key = id(source)
+                pages.setdefault(key, self.built_pages(source, f"case-{n}"))
+                sequence = self.sequence_of(pages[key][piece_id])
+                self.assertIsNotNone(sequence, f"the page of {piece_id} has no <h2>Sequence</h2>")
+                columns, drawn = sequence
+                titles = {node["id"]: node["title"] for node in source["nodes"]}
+                self.assertEqual([(c[0], c[2]) for c in columns], [(c, titles[c]) for c in column_ids])
+                self.assertEqual([c[1] for c in columns], sorted(c[1] for c in columns))  # from left to right, each in its own place
+                self.assertEqual(len({c[1] for c in columns}), len(columns))
+                self.assertEqual([(a[0], a[1], a[2], a[4]) for a in drawn], [(n_, f, t, f"{n_} {text}") for n_, f, t, text in arrows])
+                self.assertEqual([a[3] for a in drawn], sorted(a[3] for a in drawn))  # one row under the other, in the order of the story
+                self.assertEqual(len({a[3] for a in drawn}), len(drawn))
+
+    def test_a_piece_page_has_no_sequence_when_no_story_step_names_it_with_an_arrow_or_the_map_has_no_story_or_only_another_walkthrough_and_the_same_source_built_twice_gives_the_same_page(self):
+        evals, session = example("evals-story"), example("session-story")
+        origin_less = self.story_source([story_step(piece="api", **{"from": None})], other_steps=[story_step()])
+        no_story = {**SOURCE, "walkthroughs": [{"id": "w", "title": "W", "steps": [story_step()]}]}
+        for name, source, piece_ids in (("evals", evals, ["sampler"]),  # no step names it
+                                        ("session", session, ["person"]),
+                                        ("only-an-origin-less-step", origin_less, ["api"]),  # a step with no origin is not an arrow; the other walkthrough is not the story
+                                        ("other-walkthrough", origin_less, ["db"]),
+                                        ("no-story", no_story, ["api", "db"])):  # a walkthrough that is not the story feeds nothing
+            with self.subTest(name):
+                pages = self.built_pages(source, f"none-{name}")
+                for piece_id in piece_ids:
+                    self.assertNotIn("Sequence", pages[piece_id])
+                    self.assertNotIn("data-sequence", pages[piece_id])
+
+        first, again = self.built_pages(evals, "evals-first"), self.built_pages(evals, "evals-again")
+        self.assertIsNotNone(self.sequence_of(first["runner"]))  # the sameness below is of a page that has a drawing
+        self.assertEqual(first, again)
 
     @unittest.skipIf(resource is None, "needs the resource module to make a write fail midway")
     def test_saving_map_json_and_pieces_json_is_atomic_a_failed_write_leaves_the_old_file_and_no_temp_file(self):

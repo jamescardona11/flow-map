@@ -3412,6 +3412,45 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // A click on a piece of the story opens the page of that piece over the story. While it is open the keys of the replay do nothing, and closing it (the Close button or Escape)
+  // leaves the story at the step it was on, looking the same. The page is opened by the click; if the click does nothing it is opened with the viewer's own openNav, so the keys are still judged.
+  async storyPieceOpensItsPage() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, AT = 3;
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const say = (problem: string) => problems.push(problem);
+    const reader = () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return { open: !r.hidden && r.getClientRects().length > 0, piece: r.dataset.piece ?? null }; });
+    const replayIsAtStep = async (what: string) => { const wrong = replayProblems(story, await replayLook(w.page), AT); if (wrong.length) say(`${what}: ${wrong.join("; ")}`); };
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      for (const how of ["the Close button", "Escape"]) {
+        await w.page.locator(`#story ol[data-steps] > li:nth-child(${AT}) b`).first().click();
+        const still = await drawingGeometry(w.page);
+        await w.page.locator('#story [data-piece="runner"]').click();
+        const opened = await until("the page of the piece opens", async () => (await reader()).open, 2000).then(() => true, () => false);
+        if (!opened) {
+          say(`${how}: a click on the piece runner in the story did not open its page`);
+          await w.page.evaluate(() => (globalThis as unknown as { openNav(id: string, fresh: boolean): void }).openNav("runner", true));
+        }
+        const now = await reader();
+        if (!now.open || now.piece !== "runner") say(`${how}: the reader shows ${JSON.stringify(now)}, expected the page of runner`);
+        await until("the page of runner is loaded", async () => (await w.page.frames().find((f) => f.url().endsWith("runner.html"))?.evaluate(() => document.querySelector("h1")?.textContent)) === "Experiment runner", 5000)
+          .catch(() => say(`${how}: the page opened is not the one of the piece runner (its h1 is not "Experiment runner")`));
+        if (!(await storyIsShown(w.page))) say(`${how}: the story is not under the page of the piece`);
+
+        for (const key of ["ArrowRight", "ArrowLeft"]) {
+          await w.page.keyboard.press(key);
+          await replayIsAtStep(`with the page of a piece open, ${key} moved the replay`);
+        }
+        if (how === "Escape") await w.page.keyboard.press("Escape"); else await pressButton(w.page, "Close");
+        if ((await reader()).open) say(`${how} did not close the page of the piece`);
+        await replayIsAtStep(`after ${how} closed the page`);
+        if (await drawingGeometry(w.page) !== still) say(`after ${how} closed the page, something in the drawing of the story is in another place`);
+      }
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
 };
 
 const wanted = process.argv.slice(2);

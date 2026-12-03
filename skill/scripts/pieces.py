@@ -375,14 +375,80 @@ def glossary(arch):
     return gloss
 
 
+# The Sequence of a page: the steps of the story that name the piece with an arrow, drawn as a sequence diagram. All sizes are in px of the viewBox;
+# CHAR_W is an estimate of the width of one character, so a text is wrapped by its length and the drawing never depends on a font.
+SEQ_BOX_W, SEQ_COL_W, SEQ_PAD, SEQ_LINE_H, SEQ_CHAR_W, SEQ_TITLE_CHARS, SEQ_MIN_CHARS = 150, 190, 20, 16, 7, 18, 12
+STEP_NUMBER = re.compile(r"^\s*\d+\s*·\s*")
+
+
+def _wrap(text, width):
+    """The words of `text` in lines of at most `width` characters; a word longer than that is cut."""
+    lines, line = [], ""
+    for word in text.split():
+        while len(word) > width:
+            if line: lines.append(line); line = ""
+            lines.append(word[:width]); word = word[width:]
+        if line and len(line) + 1 + len(word) > width: lines.append(line); line = word
+        else: line = f"{line} {word}".strip()
+    return lines + [line] if line or not lines else lines
+
+
+def _tspans(lines, x):
+    return "".join(f"<tspan x='{x}' dy='{0 if i == 0 else SEQ_LINE_H}'>{html.escape(line)}</tspan>" for i, line in enumerate(lines))
+
+
+def sequence(n, arch, nodes):
+    """The drawing of the steps of the story that name piece `n` with an arrow, or "" when there is none (no story, a session map, or no such step).
+
+    One column for the piece, on the left, then one for each piece it talks to, in the order the steps first name them; one row for each step, in the
+    order of the story, numbered as in the story. A step with no origin, or whose origin is its own piece, is not an arrow. Nothing is placed by hand.
+    """
+    story = arch.get("story")
+    if arch.get("session") or not isinstance(story, dict): return ""
+    steps = next((t["steps"] for t in arch.get("walkthroughs", []) if t["id"] == story.get("flow")), [])
+    arrows = [(i, s) for i, s in enumerate(steps, 1) if s.get("from") and s["from"] != s["piece"] and n["id"] in (s["from"], s["piece"])]
+    if not arrows: return ""
+    columns = [n["id"]]
+    for _, s in arrows:
+        other = s["from"] if s["piece"] == n["id"] else s["piece"]
+        if other not in columns: columns.append(other)
+    x = {c: SEQ_PAD + SEQ_BOX_W // 2 + k * SEQ_COL_W for k, c in enumerate(columns)}
+    width = 2 * SEQ_PAD + SEQ_BOX_W + (len(columns) - 1) * SEQ_COL_W
+    titles = {c: _wrap(nodes[c]["title"], SEQ_TITLE_CHARS) for c in columns}
+    head = 14 + SEQ_LINE_H * max(len(t) for t in titles.values())
+    rows, y = [], 8 + head + 16
+    for i, s in arrows:
+        label = _wrap(STEP_NUMBER.sub("", s.get("title") or nodes[s["piece"]]["title"]), max(SEQ_MIN_CHARS, (width - SEQ_PAD - min(x[s["from"]], x[s["piece"]]) - 16) // SEQ_CHAR_W))
+        line_y = y + 14 + SEQ_LINE_H * (len(label) - 1) + 14
+        rows.append((i, s, label, y, line_y))
+        y = line_y + 14
+    height = y + 4
+    ink, back = "#c9d3dc", "#10161c"
+    out = [f"<svg xmlns='http://www.w3.org/2000/svg' data-sequence='true' viewBox='0 0 {width} {height}' width='{width}' height='{height}' role='img' aria-label='{html.escape('Sequence of ' + n['title'], quote=True)}' font-family='system-ui,sans-serif'>"]
+    for c in columns:
+        out.append(f"<g data-column='{html.escape(c, quote=True)}' data-x='{x[c]}'><line x1='{x[c]}' y1='{8 + head}' x2='{x[c]}' y2='{height - 4}' stroke='#333d49' stroke-dasharray='3 5'/>"
+                   f"<rect x='{x[c] - SEQ_BOX_W // 2}' y='8' width='{SEQ_BOX_W}' height='{head}' rx='8' fill='#181e25' stroke='#333d49'/>"
+                   f"<text x='{x[c]}' y='28' text-anchor='middle' fill='#eef1f4' font-size='13' font-weight='600'>{_tspans(titles[c], x[c])}</text></g>")
+    for i, s, label, top, line_y in rows:
+        start, end = x[s["from"]], x[s["piece"]]
+        d = 1 if end > start else -1
+        out.append(f"<g data-arrow='{i}' data-from='{html.escape(s['from'], quote=True)}' data-to='{html.escape(s['piece'], quote=True)}' data-y='{line_y}'>"
+                   f"<path d='M{start + 10 * d} {line_y}H{end - 8 * d}' stroke='{ink}' stroke-width='1.7' fill='none'/><path d='M{end} {line_y}L{end - 9 * d} {line_y - 4}L{end - 9 * d} {line_y + 4}Z' fill='{ink}'/>"
+                   f"<circle cx='{start}' cy='{line_y}' r='10' fill='#12161b' stroke='{ink}' stroke-width='1.5'/><text x='{start}' y='{line_y + 4}' text-anchor='middle' fill='{ink}' font-size='11' font-weight='700'>{i}</text>"
+                   f"<text x='{min(start, end) + 16}' y='{top + 14}' fill='#eef1f4' font-size='12.5' stroke='{back}' stroke-width='4' paint-order='stroke'>{_tspans(label, min(start, end) + 16)}</text></g>")
+    return "<div class='uml'><div class='box'>" + "".join(out) + "</svg></div></div>"
+
+
 def page(n, arch, code, nodes, gloss, svgs=None):
     esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
+    drawn = sequence(n, arch, nodes)
+    if drawn: h.append("<h2>Sequence</h2>" + drawn)
     if n.get("uml"):
         h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
-        h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
+    if n.get("uml") or drawn: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
     for s in n.get("sections", []):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
