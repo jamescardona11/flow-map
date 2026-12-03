@@ -20,7 +20,7 @@ interface Locator {
   isDisabled(): Promise<boolean>;
   count(): Promise<number>;
   focus(): Promise<void>;
-  click(): Promise<void>;
+  click(options?: { timeout?: number }): Promise<void>;
   first(): Locator;
 }
 interface Frame {
@@ -274,23 +274,10 @@ async function openedMap(root: string, folder: string) {
   return { page, base, open, async close() { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); } };
 }
 type OpenedMap = Awaited<ReturnType<typeof openedMap>>;
-// The story view is the element #story: the claim in its h1, `[data-piece=id]` for each piece, `path[data-arrow=n]` and `[data-label=n]` for each step that
-// names an origin, `[data-badge=n]` for the number of every step, and `ol[data-steps]` for the list. `#story .drawing` holds the pieces and the arrows.
+// The story is a mode of the atlas canvas. Its panel is the element #story: the claim in its h1, the controls, `[data-phases]` and `ol[data-steps]` for the list.
+// What it draws is on the canvas: `.snum[data-story-step=n]` is the number of step n (inside the `.lab` of the arrow the step uses, or on the card of its piece when it has no drawn arrow),
+// the pieces are `#canvas .node` and the arrows `#svg path[data-from][data-to]`.
 const storyIsShown = (page: Page) => page.evaluate(() => { const s = document.getElementById("story"); return !!s && s.getClientRects().length > 0 && !!s.querySelector("h1"); });
-// Where everything of the open story is, so two openings can be compared and the texts can be checked against each other
-const storyGeometry = (page: Page) => page.evaluate(() => {
-  const round = (n: number) => Math.round(n * 100) / 100;
-  const box = (e: Element) => { const r = e.getBoundingClientRect(); return { x: round(r.left), y: round(r.top), w: round(r.width), h: round(r.height) }; };
-  const all = (selector: string) => Array.from(document.querySelectorAll("#story " + selector));
-  return {
-    claim: box(all("h1")[0]!), steps: box(all("ol[data-steps]")[0]!), drawing: box(all(".drawing")[0]!),
-    pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...box(e) })),
-    labels: all("[data-label]").map((e) => ({ n: e.getAttribute("data-label")!, ...box(e) })),
-    travels: all(".stag [data-travels]").map((e) => ({ n: e.getAttribute("data-travels")!, ...box(e) })),
-    badges: all("[data-badge]").map((e) => ({ n: e.getAttribute("data-badge")!, ...box(e) })),
-    arrows: all("path[data-arrow]").map((e) => ({ n: e.getAttribute("data-arrow")!, d: e.getAttribute("d")! })),
-  };
-});
 type Box = { x: number; y: number; w: number; h: number };
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 // The parts of a map of pieces: each square is `.part[data-part=<flow id>]` and its heading is `#zone-<flow id>`. Boxes are the on-screen rectangles
@@ -326,70 +313,46 @@ function partProblems(look: PartsLook, parts: Record<string, { title: string; pi
   }
   return problems;
 }
-// The evals story with `extra` more pieces named by the runner: the layer under the runner then holds 3 + extra pieces side by side
-function evalsWithMorePieces(evals: any, extra: number) {
-  const source = structuredClone(evals);
-  for (let i = 1; i <= extra; i++) {
-    const id = `more${i}`;
-    source.nodes.push({ id, view: "System", type: "service", title: `Extra piece ${i}`, lines: ["does more"], summary: `Extra piece ${i} of the run.` });
-    source.edges.push({ from: "runner", to: id, label: "does more", kind: "call" });
-    source.walkthroughs[0].steps.push({ piece: id, from: "runner", title: `${source.walkthroughs[0].steps.length + 1} · Extra step ${i}`, note: "One more thing the runner starts.", no_code: "An extra step of the test: it has no code." });
-  }
-  return source;
-}
-// The tags that are farther than `max` px from the line of their own arrow. The arrow of step n is sampled along its length with the SVG API, whatever its shape,
-// and the smallest distance to the box of the whole tag (number, text and what travels) is kept.
-const tagsAwayFromTheirArrows = (page: Page, max: number) => page.evaluate((limit: number) => {
-  const story = document.getElementById("story")!;
-  return Array.from(story.querySelectorAll<SVGPathElement>("path[data-arrow]")).flatMap((path) => {
-    const n = path.getAttribute("data-arrow")!, tag = story.querySelector(`[data-label="${n}"]`)!.closest(".stag")!.getBoundingClientRect();
-    const ctm = path.getScreenCTM()!, length = path.getTotalLength();
-    let nearest = Infinity;
-    for (let at = 0; at <= length; at += 2) {
-      const p = path.getPointAtLength(at).matrixTransform(ctm);
-      nearest = Math.min(nearest, Math.hypot(Math.max(tag.left - p.x, 0, p.x - tag.right), Math.max(tag.top - p.y, 0, p.y - tag.bottom)));
-    }
-    return nearest > limit ? [`the tag of step ${n} is ${Math.round(nearest)} px from its arrow`] : [];
-  });
-}, max);
-// Does the drawing fit the column beside the list: no sideways scroll, and every piece and tag inside the column
-const drawingFitsItsColumn = (page: Page) => page.evaluate(() => {
-  const main = document.querySelector("#story .main")!, column = main.getBoundingClientRect();
-  const outside = Array.from(document.querySelectorAll("#story [data-piece], #story .stag")).filter((e) => { const r = e.getBoundingClientRect(); return r.left < column.left - 1 || r.right > column.right + 1; })
-    .map((e) => (e.hasAttribute("data-piece") ? `the piece ${e.getAttribute("data-piece")}` : `the text of step ${e.querySelector("[data-label]")!.getAttribute("data-label")}`));
-  return { scrolls: main.scrollWidth > main.clientWidth + 1, outside, column: { x: column.left, w: column.width }, scrollWidth: main.scrollWidth };
-});
 const buttonsNamed = (page: Page, name: string) => page.evaluate((n: string) => Array.from(document.querySelectorAll("button")).filter((b) => b.textContent?.trim() === n && b.getClientRects().length > 0).length, name);
 const pressButton = (page: Page, name: string) => page.evaluate((n: string) => (Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === n && b.getClientRects().length > 0) as HTMLElement).click(), name);
 // The pieces of the atlas, where each one is in the canvas (independent of the zoom)
 const atlasPieces = (page: Page) => page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll("#canvas .node")).filter((n) => n.getClientRects().length > 0).map((n) => [n.id, [(n as HTMLElement).offsetLeft, (n as HTMLElement).offsetTop]])));
+// The transitions of the fade end before the strength of anything is read
+const settled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))).then(() => true));
 // The replay of a story, as the reader sees it. The current step is marked with aria-current="step"; "dimmed" is the opacity the eye gets
 // (the element's own times its ancestors'); the counter is the one text inside #story that reads "Step k of N" or "All N steps".
-const replayLook = (page: Page) => page.evaluate(() => {
-  const story = document.getElementById("story")!;
-  const all = (selector: string) => Array.from(story.querySelectorAll(selector));
-  const strength = (e: Element) => { let o = 1; for (let n: Element | null = e; n && n !== story; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return Math.round(o * 100) / 100; };
-  // "red" is a hue, not a hex: the red channel is well above the other two. The stroke of an arrow, the text, the border or the fill of a number each can carry it.
-  const hueIsRed = (c: string) => { const n = c.match(/[\d.]+/g)?.map(Number) ?? []; return n.length >= 3 && (n[3] ?? 1) > 0 && n[0]! - Math.max(n[1]!, n[2]!) >= 60; };
-  const isRed = (e: Element | null) => { if (!e) return false; const c = getComputedStyle(e); return [c.color, c.borderTopColor, c.backgroundColor, c.stroke].some(hueIsRed); };
-  const look = (e: Element) => ({ current: e.getAttribute("aria-current") === "step", strength: strength(e), red: isRed(e) });
-  // a line of the list is red when both its number and its title are
-  const lineLook = (e: Element) => ({ ...look(e), red: isRed(e.querySelector(".num")) && isRed(e.querySelector("b")), partlyRed: isRed(e.querySelector(".num")) || isRed(e.querySelector("b")) });
-  const control = (name: string) => {
-    const b = (Array.from(document.querySelectorAll("button")) as HTMLButtonElement[]).find((x) => x.textContent?.trim() === name && x.getClientRects().length > 0);
-    return b ? { disabled: b.disabled || b.getAttribute("aria-disabled") === "true" } : null;
-  };
-  const numbered = (selector: string, attribute: string) => all(selector).map((e) => ({ n: Number(e.getAttribute(attribute)), ...look(e) }));
-  return {
-    counters: all("*").filter((e) => e.children.length === 0 && /^(Step \d+ of \d+|All \d+ steps)$/.test(e.textContent?.trim() ?? "")).map((e) => e.textContent!.trim()),
-    items: all("ol[data-steps] > li:not([data-phase])").map(lineLook), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), travels: numbered(".stag [data-travels]", "data-travels"), badges: numbered("[data-badge]", "data-badge"),
-    pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...look(e) })),
-    back: control("Back"), next: control("Next"), showAll: control("Show all"),
-  };
-});
+// The panel (counter, buttons, list) is in #story; the pieces, the arrows and the numbers of the steps are on the canvas.
+const replayLook = async (page: Page) => {
+  await settled(page);
+  return page.evaluate(() => {
+    const story = document.getElementById("story")!, canvas = document.getElementById("canvas")!;
+    const all = (selector: string) => Array.from(story.querySelectorAll(selector));
+    const onCanvas = (selector: string) => Array.from(canvas.querySelectorAll(selector));
+    const strength = (e: Element, root: Element) => { let o = 1; for (let n: Element | null = e; n && n !== root; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return Math.round(o * 100) / 100; };
+    // "red" is a hue, not a hex: the red channel is well above the other two. The stroke of an arrow, the text, the border or the fill of a number each can carry it.
+    const hueIsRed = (c: string) => { const n = c.match(/[\d.]+/g)?.map(Number) ?? []; return n.length >= 3 && (n[3] ?? 1) > 0 && n[0]! - Math.max(n[1]!, n[2]!) >= 60; };
+    const isRed = (e: Element | null) => { if (!e) return false; const c = getComputedStyle(e); return [c.color, c.borderTopColor, c.backgroundColor, c.stroke].some(hueIsRed); };
+    const look = (e: Element, root: Element) => ({ current: e.getAttribute("aria-current") === "step", strength: strength(e, root), red: isRed(e) });
+    // a line of the list is red when both its number and its title are
+    const lineLook = (e: Element) => ({ ...look(e, story), red: isRed(e.querySelector(".num")) && isRed(e.querySelector("b")), partlyRed: isRed(e.querySelector(".num")) || isRed(e.querySelector("b")) });
+    const control = (name: string) => {
+      const b = (Array.from(document.querySelectorAll("button")) as HTMLButtonElement[]).find((x) => x.textContent?.trim() === name && x.getClientRects().length > 0);
+      return b ? { disabled: b.disabled || b.getAttribute("aria-disabled") === "true" } : null;
+    };
+    return {
+      counters: all("*").filter((e) => e.children.length === 0 && /^(Step \d+ of \d+|All \d+ steps)$/.test(e.textContent?.trim() ?? "")).map((e) => e.textContent!.trim()),
+      items: all("ol[data-steps] > li:not([data-phase])").map(lineLook),
+      arrows: onCanvas("#svg path[data-from][data-to]").map((e) => ({ key: `${e.getAttribute("data-from")}>${e.getAttribute("data-to")}`, ...look(e, canvas) })),
+      numbers: onCanvas(".snum[data-story-step]").map((e) => ({ n: Number(e.getAttribute("data-story-step")), ...look(e, canvas) })),
+      pieces: onCanvas(".node").map((e) => ({ id: e.id.replace(/^node-/, ""), ...look(e, canvas) })),
+      back: control("Back"), next: control("Next"), showAll: control("Show all"),
+    };
+  });
+};
 type ReplayLook = Awaited<ReturnType<typeof replayLook>>;
 // What a replay at step `at` (null: every step shown) must look like, worked out from the steps written in EXAMPLE_STORIES: the current step is marked, the steps after it
-// are dimmed, the ones up to it stay at full strength, and a piece is dimmed only while no step up to the current one names it.
+// are dimmed, the ones up to it stay at full strength, and a piece is dimmed only while no step up to the current one names it. An arrow is the one of every step that goes from
+// its `from` to its `piece`: it is dimmed only while every one of those steps comes after the current step. Pieces and arrows that no step uses are not judged here.
 function replayProblems(story: (typeof EXAMPLE_STORIES)[number], look: ReplayLook, at: number | null): string[] {
   const problems: string[] = [], total = story.steps.length;
   const counter = at === null ? `All ${total} steps` : `Step ${at} of ${total}`;
@@ -406,15 +369,21 @@ function replayProblems(story: (typeof EXAMPLE_STORIES)[number], look: ReplayLoo
     judge(`line ${i + 1} of the list`, e, i + 1 === at, at === null || i + 1 <= at, !!story.steps[i]?.fails);
     if (!story.steps[i]?.fails && e.partlyRed) problems.push(`line ${i + 1} of the list is partly red, the step does not fail`);
   });
-  [["the arrow of step", look.arrows], ["the text of step", look.labels], ["the number of step", look.badges]].forEach(([what, list]) =>
-    (list as ReplayLook["arrows"]).forEach((e) => judge(`${what} ${e.n}`, e, e.n === at, at === null || e.n <= at, !!story.steps[e.n - 1]?.fails)));
-  // what travels is dimmed with its step; only the strength follows the replay, the name is never the marked one nor red
-  look.travels.forEach((e) => judge(`what travels in step ${e.n}`, e, false, at === null || e.n <= at));
-  look.pieces.forEach((e) => judge(`the piece ${e.id}`, e, current.has(e.id), named.has(e.id)));
+  look.numbers.forEach((e) => judge(`the number of step ${e.n}`, e, e.n === at, at === null || e.n <= at, !!story.steps[e.n - 1]?.fails));
+  const stepsOf = (key: string) => story.steps.flatMap((s, i) => (s.from && `${s.from}>${s.piece}` === key ? [i + 1] : []));
+  look.arrows.filter((e) => stepsOf(e.key).length).forEach((e) => {
+    const steps = stepsOf(e.key);
+    judge(`the arrow ${e.key}`, e, at !== null && steps.includes(at), at === null || steps.some((n) => n <= at), steps.some((n) => !!story.steps[n - 1]!.fails));
+  });
+  look.pieces.filter((e) => e.id in story.pieces).forEach((e) => judge(`the piece ${e.id}`, e, current.has(e.id), named.has(e.id)));
   return problems;
 }
-// Positions of the drawing alone: the list and the controls may take any room, the pieces and arrows must not move
-const drawingGeometry = async (page: Page) => { const g = await storyGeometry(page); return JSON.stringify({ drawing: g.drawing, pieces: g.pieces, labels: g.labels, travels: g.travels, badges: g.badges, arrows: g.arrows }); };
+// Positions of what the canvas draws: the list and the controls may take any room, the pieces, the arrows and the tags must not move
+const drawingGeometry = (page: Page) => page.evaluate(() => JSON.stringify({
+  pieces: Object.fromEntries(Array.from(document.querySelectorAll<HTMLElement>("#canvas .node")).map((n) => [n.id, [n.offsetLeft, n.offsetTop]])),
+  arrows: Array.from(document.querySelectorAll("#svg path[data-from][data-to]")).map((e) => e.getAttribute("d")),
+  labels: Array.from(document.querySelectorAll<HTMLElement>("#canvas .lab")).map((e) => [e.offsetLeft, e.offsetTop]),
+}));
 const REPLAY_KEYS = { Next: "ArrowRight", Back: "ArrowLeft", "Show all": "Escape" };
 async function replayPress(page: Page, how: "buttons" | "keys", move: keyof typeof REPLAY_KEYS) {
   if (how === "keys") return page.keyboard.press(REPLAY_KEYS[move]);
@@ -3058,7 +3027,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await w.close(); }
   },
-  // A map whose source names a story opens on it: the claim, each piece once, a numbered arrow for each step that has an origin, the same steps listed beside
+  // A map whose source names a story opens on it: the claim and the steps listed in the panel, each with its text, what travels and where it comes from; a failing step says what shows
+  // the failure and how sure that is. What the story draws is on the canvas (see storyIsTheCanvasOfTheAtlas)
   async storyOpensFirst() {
     const problems: string[] = [];
     for (const story of EXAMPLE_STORIES) {
@@ -3069,49 +3039,27 @@ const scenarios: Record<string, () => Promise<string>> = {
         const seen = await w.page.evaluate(() => {
           const text = (e: Element | null | undefined) => (e?.textContent ?? "").trim();
           const all = (selector: string) => Array.from(document.querySelectorAll("#story " + selector));
-          return {
-            title: text(all("h1")[0]), pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece"), text: text(e) })),
-            arrows: all("path[data-arrow]").map((e) => e.getAttribute("data-arrow")), labels: all("[data-label]").map((e) => ({ n: e.getAttribute("data-label"), text: text(e) })),
-            badges: all("[data-badge]").map((e) => ({ n: e.getAttribute("data-badge"), text: text(e) })), list: all("ol[data-steps] > li").map((e) => text(e)) };
+          return { title: text(all("h1")[0]), list: all("ol[data-steps] > li").map((e) => text(e)) };
         });
-        const geometry = await storyGeometry(w.page);
         const say = (problem: string) => problems.push(`${story.name}: ${problem}`);
         if (seen.title !== story.claim) say(`the title is ${JSON.stringify(seen.title)}, not the claim`);
-        const ids = seen.pieces.map((p) => p.id).sort(), wanted = Object.keys(story.pieces).sort();
-        if (JSON.stringify(ids) !== JSON.stringify(wanted)) say(`the pieces drawn are ${JSON.stringify(ids)}, expected each of ${JSON.stringify(wanted)} once`);
-        for (const p of seen.pieces) if (p.id && !p.text.includes(story.pieces[p.id] ?? "\0")) say(`the piece ${p.id} does not show its name ${story.pieces[p.id]}: ${JSON.stringify(p.text)}`);
-        const withOrigin = story.steps.flatMap((s, i) => (s.from ? [String(i + 1)] : []));
-        if (JSON.stringify(seen.arrows) !== JSON.stringify(withOrigin)) say(`the arrows are ${JSON.stringify(seen.arrows)}, expected one for each step with an origin: ${JSON.stringify(withOrigin)}`);
         story.steps.forEach((s, i) => {
-          const n = String(i + 1), label = seen.labels.find((l) => l.n === n), badge = seen.badges.find((b) => b.n === n);
-          if (s.from && label?.text !== s.text) say(`the arrow of step ${n} says ${JSON.stringify(label?.text)}, expected ${JSON.stringify(s.text)}`);
-          if (badge?.text !== n) say(`the number of step ${n} is ${JSON.stringify(badge?.text)}`);
+          const n = String(i + 1);
           if (!seen.list[i]?.includes(s.text)) say(`item ${n} of the list is ${JSON.stringify(seen.list[i])}, expected ${JSON.stringify(s.text)}`);
           // under a failing step, what shows the failure and how sure that is; under the others, no note of that kind
           if (s.fails) {
             for (const want of [s.fails.note, s.fails.words]) if (!seen.list[i]?.includes(want)) say(`item ${n} of the list does not say ${JSON.stringify(want)}: ${JSON.stringify(seen.list[i])}`);
           } else for (const words of SURENESS_WORDS) if (seen.list[i]?.includes(words)) say(`item ${n} of the list, a step that does not fail, says ${JSON.stringify(words)}`);
-          if (!s.from) {  // no origin: the number sits on the piece
-            const on = geometry.pieces.find((p) => p.id === s.piece), at = geometry.badges.find((b) => b.n === n);
-            if (!on || !at || !overlaps(on, at)) say(`the number of step ${n}, which has no origin, is not on its piece ${s.piece}`);
-          }
         });
         if (seen.list.length !== story.steps.length) say(`the list has ${seen.list.length} items, expected ${story.steps.length}`);
-        const apart = geometry.steps.x >= geometry.drawing.x + geometry.drawing.w - 1 || geometry.steps.x + geometry.steps.w <= geometry.drawing.x + 1;
-        if (overlaps(geometry.steps, geometry.drawing) || !apart) say("the list of steps is not beside the drawing");
         // what travels and where it comes from
         const carried = await w.page.evaluate((places: ({ path: string; pattern: string } | null)[]) => {
           const text = (e: Element) => (e.textContent ?? "").trim();
-          const rect = (e: Element) => e.getBoundingClientRect();
           // amber is a hue (green well above blue, red above green); the red of a failing step (255,156,156) and the blues and greys of the story are not
           const hueIsAmber = (c: string) => { const n = c.match(/[\d.]+/g)?.map(Number) ?? []; return n.length >= 3 && (n[3] ?? 1) > 0 && n[0]! >= 180 && n[1]! - n[2]! >= 60 && n[0]! - n[1]! >= 20; };
           const isAmber = (e: Element) => { const c = getComputedStyle(e); return [c.color, c.borderTopColor, c.backgroundColor, c.stroke, c.fill].some(hueIsAmber); };
           const lines = Array.from(document.querySelectorAll("#story ol[data-steps] > li"));
           return {
-            tags: Array.from(document.querySelectorAll("#story .stag [data-travels]")).map((e) => {
-              const n = e.getAttribute("data-travels")!, label = document.querySelector(`#story [data-label="${n}"]`)!, a = rect(e), b = rect(label);
-              return { n, text: text(e), insideTheText: label.contains(e), touchesTheText: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top };
-            }),
             lines: lines.map((li, i) => {
               const place = places[i], holders = place ? Array.from(li.querySelectorAll("*")).filter((e) => text(e).includes(place.path) && !Array.from(e.children).some((c) => text(c).includes(place.path))) : [];
               return { travels: Array.from(li.querySelectorAll("[data-travels]")).map(text), noSource: text(li).includes("no source"),
@@ -3121,11 +3069,7 @@ const scenarios: Record<string, () => Promise<string>> = {
           };
         }, story.steps.map((s) => s.code ?? null));
         story.steps.forEach((s, i) => {
-          const n = String(i + 1), tag = carried.tags.find((t) => t.n === n), line = carried.lines[i];
-          if (s.travels && s.from) {
-            if (tag?.text !== s.travels) say(`the arrow of step ${n} shows what travels as ${JSON.stringify(tag?.text)}, expected ${JSON.stringify(s.travels)}`);
-            if (tag?.insideTheText || tag?.touchesTheText) say(`what travels in step ${n} is not set apart from the text of the step`);
-          } else if (tag) say(`the arrow of step ${n} shows ${JSON.stringify(tag.text)}, the step says nothing travels`);
+          const n = String(i + 1), line = carried.lines[i];
           if (JSON.stringify(line?.travels) !== JSON.stringify(s.travels ? [s.travels] : [])) say(`item ${n} of the list shows ${JSON.stringify(line?.travels)} as what travels, expected ${JSON.stringify(s.travels ? [s.travels] : [])}`);
           if (s.code) {
             if (line?.noSource) say(`item ${n} of the list says "no source", the step has one`);
@@ -3140,149 +3084,115 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // In a 1440 x 900 window no text covers another text or a piece, the tag of every step touches the line of its own arrow, and the same story is drawn in the same places
-  // when it is opened again or built again. The stories are the two examples and a wide one with 5 pieces in one layer.
-  async storyLayoutIsClean() {
+  // The story is the canvas of the atlas, not a drawing of its own: the same pieces and arrows, the pan and zoom and the header with its tools, and over them the story: the pieces and
+  // arrows that no step uses are faded and each step has its number on its arrow (red when it fails; both numbers on one tag when two steps use one arrow), or on its piece when it has no
+  // arrow. The two cases are the evals story with a ninth step that repeats the arrow of step 2, and the session story, whose first step has no origin.
+  async storyIsTheCanvasOfTheAtlas() {
     const problems: string[] = [];
-    const evals = await readExample("evals-story"), wide = evalsWithMorePieces(evals, 2);
-    const stories = [
-      ...EXAMPLE_STORIES.map((s) => ({ name: s.name, steps: s.steps, readSource: () => readExample(s.name) })),
-      { name: "the story with 5 pieces in one layer", steps: wide.walkthroughs[0].steps as { piece: string; from: string | null }[], readSource: async () => wide },
-    ];
-    for (const story of stories) {
-      const root = await storyRoot();
-      const source = await story.readSource();
-      const w = await openedMap(root, await buildPiecesMap(root, source));
-      try {
-        await until(`${story.name} opens on its story`, () => storyIsShown(w.page));
-        const first = await storyGeometry(w.page);
-        // a number may sit on its own piece when its step has no origin: that is where the story puts it
-        const things: { what: string; box: Box; piece?: string; numberOn?: string }[] = [
-          { what: "the claim", box: first.claim }, { what: "the list of steps", box: first.steps },
-          ...first.pieces.map((p) => ({ what: `the piece ${p.id}`, box: p, piece: p.id })), ...first.labels.map((l) => ({ what: `the text of step ${l.n}`, box: l })),
-          ...first.travels.map((t) => ({ what: `what travels in step ${t.n}`, box: t })),
-          ...first.badges.map((b) => { const step = story.steps[Number(b.n) - 1]!; return { what: `the number of step ${b.n}`, box: b, ...(step.from ? {} : { numberOn: step.piece }) }; })];
-        things.forEach((a, i) => things.slice(i + 1).forEach((b) => {
-          const intended = (a.numberOn !== undefined && a.numberOn === b.piece) || (b.numberOn !== undefined && b.numberOn === a.piece);
-          if (overlaps(a.box, b.box) && !intended) problems.push(`${story.name}: ${a.what} is drawn over ${b.what}`);
-        }));
-        (await tagsAwayFromTheirArrows(w.page, 4)).forEach((away) => problems.push(`${story.name}: ${away}`));
-        await w.page.reload();
-        await until(`${story.name} opens on its story again`, () => storyIsShown(w.page));
-        if (JSON.stringify(await storyGeometry(w.page)) !== JSON.stringify(first)) problems.push(`${story.name}: opened again, something is in another place`);
-        const again = await storyRoot();
-        try {
-          await w.open(await buildPiecesMap(again, source));
-          await w.page.goto(w.base + "/");
-          await until(`${story.name} built again opens on its story`, () => storyIsShown(w.page));
-          if (JSON.stringify(await storyGeometry(w.page)) !== JSON.stringify(first)) problems.push(`${story.name}: built again from the same source, something is in another place`);
-        } finally { await rm(again, { recursive: true, force: true }); }
-      } finally { await w.close(); }
-    }
-    if (problems.length) throw new Error(problems.join(" | "));
-    return "ok";
-  },
-  // A story fits beside its list when it can (no sideways scroll, no piece or text outside the drawing column); one with more pieces in a layer than fit at the smallest spacing
-  // scrolls, and then no piece or text of an arrow is drawn over the list of steps and what does not fit comes into view beside the list, by scrolling
-  async storyDrawingStaysBesideItsSteps() {
-    const problems: string[] = [];
-    const evals = await readExample("evals-story");
-    // the layer under the runner holds 3 pieces in the evals story: with 1, 2 and 3 more it holds 4, 5 and 6 side by side
+    const [evals, session] = EXAMPLE_STORIES as [(typeof EXAMPLE_STORIES)[number], (typeof EXAMPLE_STORIES)[number]];
+    const evalsSource = await readExample(evals.name), sessionSource = await readExample(session.name);
+    evalsSource.walkthroughs[0].steps.push({ piece: "catalog", from: "gateway", title: "9 · The dataset is looked up again", note: "Once more, by name.", no_code: "A step of the test: it has no code." });
+    const extras = (piece: string) => ({ cards: [{ id: "q1", q: "What is looked up?", a: "A dataset.", piece }], glossary: [{ id: "g", term: "term", def: "A word." }],
+      risks: [{ id: "r", title: "Risk title", severity: "high", why: "It breaks.", evidence: "verified", nodes: [piece] }] });
     const cases = [
-      { what: "a story with 4 pieces in one layer at 1440 x 900", source: evalsWithMorePieces(evals, 1), size: { width: 1440, height: 900 }, fits: true },
-      { what: "a story with 5 pieces in one layer at 1440 x 900", source: evalsWithMorePieces(evals, 2), size: { width: 1440, height: 900 }, fits: true },
-      { what: "a story with 6 pieces in one layer at 1440 x 900", source: evalsWithMorePieces(evals, 3), size: { width: 1440, height: 900 }, fits: false },
-      { what: "the evals story at 1280 x 800", source: evals, size: { width: 1280, height: 800 }, fits: true },
+      { what: "the evals story with a ninth step that repeats the arrow of step 2", source: { ...evalsSource, ...extras("scorers") }, unusedPiece: "sampler", unusedArrow: "sampler>store",
+        story: { ...evals, steps: [...evals.steps, { piece: "catalog", from: "gateway", text: "The dataset is looked up again" }] } },
+      { what: "the session story", source: { ...sessionSource, ...extras("claude") }, unusedPiece: "person", unusedArrow: "person>claude", story: session },
     ];
     for (const c of cases) {
       const root = await storyRoot();
       const w = await openedMap(root, await buildPiecesMap(root, c.source));
+      const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
       try {
-        await w.page.setViewportSize(c.size);
-        await w.page.reload();
-        await until(`${c.what} opens on its story`, () => storyIsShown(w.page));
-        const fit = await drawingFitsItsColumn(w.page);
+        await until("it opens on its story", () => storyIsShown(w.page));
         const seen = await w.page.evaluate(() => {
-          const rect = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-          const meets = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-          const aside = document.querySelector("#story aside")!, main = document.querySelector("#story .main")!;
-          const drawn = Array.from(document.querySelectorAll("#story [data-piece], #story .stag")).map((e) => ({ e, what: e.hasAttribute("data-piece") ? `the piece ${e.getAttribute("data-piece")}` : `the text of step ${e.querySelector("[data-label]")!.getAttribute("data-label")}` }));
-          const listBox = rect(aside), mainBox = rect(main);
-          // what the eye gets: the part of a thing that an ancestor with its own overflow rule cuts off is not seen
-          const seenPart = (e: Element) => {
-            const r = rect(e);
-            let left = r.x, right = r.x + r.w;
-            for (let a = e.parentElement; a && a.id !== "story"; a = a.parentElement) {
-              if (getComputedStyle(a).overflowX === "visible") continue;
-              const b = rect(a);
-              left = Math.max(left, b.x); right = Math.min(right, b.x + b.w);
-            }
-            return { x: left, y: r.y, w: Math.max(0, right - left), h: r.h };
+          const shown = (e: Element | null) => !!e && e.getClientRects().length > 0;
+          return {
+            search: shown(document.getElementById("q")), zoom: shown(document.getElementById("zlabel")), zoomIn: shown(document.getElementById("zin")),
+            views: Array.from(document.querySelectorAll("#viewSel button")).filter(shown).map((b) => b.textContent!.trim()),
+            nodes: Array.from(document.querySelectorAll("#canvas .node")).map((n) => n.id.replace(/^node-/, "")).sort(),
+            // where each number is: on the label of an arrow (with the other numbers of that label) or on the card of a piece
+            numbers: Array.from(document.querySelectorAll("#canvas .snum[data-story-step]")).map((e) => {
+              const lab = e.closest<HTMLElement>(".lab"), node = e.closest(".node");
+              return { n: Number(e.getAttribute("data-story-step")), at: lab ? `arrow ${lab.dataset.from}>${lab.dataset.to}` : node ? `piece ${node.id.replace(/^node-/, "")}` : "elsewhere",
+                together: lab ? Array.from(lab.querySelectorAll(".snum")).map((x) => Number(x.getAttribute("data-story-step"))) : [] };
+            }),
           };
-          const covered = drawn.filter(({ e }) => meets(seenPart(e), listBox)).map((d) => d.what);
-          // and the part that does not fit must come into view beside the list, by scrolling, not be cut off
-          const unreachable = drawn.filter(({ e }) => {
-            e.scrollIntoView({ block: "nearest", inline: "nearest" });
-            const r = rect(e), side = rect(aside), column = rect(main);
-            return r.x < column.x - 1 || r.x + r.w > column.x + column.w + 1 || meets(r, side);
-          }).map((d) => d.what);
-          return { covered, unreachable, list: listBox, column: mainBox };
         });
-        const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
-        const box = (b: Box) => `x ${Math.round(b.x)}..${Math.round(b.x + b.w)}`;
-        if (c.fits) {
-          if (fit.scrolls) say(`the drawing is wider than its column and scrolls sideways (${Math.round(fit.scrollWidth)} px of drawing in a column of ${Math.round(fit.column.w)} px)`);
-          if (fit.outside.length) say(`${fit.outside.join(", ")} outside the drawing column`);
-        } else if (!fit.scrolls) say("the drawing does not scroll sideways, but this story has more pieces in a layer than fit side by side at the smallest spacing");
-        if (seen.covered.length) say(`${seen.covered.join(", ")} drawn over the list of steps (${box(seen.list)}), the drawing column is ${box(seen.column)}`);
-        if (seen.unreachable.length) say(`${seen.unreachable.join(", ")} cannot be brought into view beside the list`);
+        if (!seen.search || !seen.zoom || !seen.zoomIn) say(`the header does not show the search (${seen.search}) and the zoom (${seen.zoom}, ${seen.zoomIn})`);
+        for (const view of ["Explain", "Tour", "Cards", "Critical", "Glossary"]) if (!seen.views.includes(view)) say(`the header does not show ${view}: ${JSON.stringify(seen.views)}`);
+        const wanted = (c.source.nodes as { id: string }[]).map((n) => n.id).sort();
+        if (JSON.stringify(seen.nodes) !== JSON.stringify(wanted)) say(`the canvas has the pieces ${JSON.stringify(seen.nodes)}, expected those of the map ${JSON.stringify(wanted)}`);
+
+        // pan and zoom are the canvas's own while the story is shown
+        const view = () => w.page.evaluate(() => ({ canvas: document.getElementById("canvas")!.style.transform, zoom: document.getElementById("zlabel")!.textContent }));
+        const wheel = (options: object) => w.page.evaluate((o: object) => { document.getElementById("view")!.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 400, clientY: 400, ...o })); }, options);
+        const first = await view();
+        await wheel({ deltaY: 120 });
+        const panned = await view();
+        if (panned.canvas === first.canvas) say("the wheel does not pan the canvas while the story is shown");
+        await wheel({ deltaY: -60, ctrlKey: true });
+        if ((await view()).zoom === panned.zoom) say("Ctrl + wheel does not zoom the canvas while the story is shown");
+
+        // the steps, as the literals of the example say them
+        const key = (s: { piece: string; from: string | null }) => (s.from ? `arrow ${s.from}>${s.piece}` : `piece ${s.piece}`);
+        c.story.steps.forEach((s, i) => {
+          const n = i + 1, mine = seen.numbers.filter((x) => x.n === n);
+          if (mine.length !== 1) return say(`step ${n} has ${mine.length} numbers on the canvas, expected one`);
+          if (mine[0]!.at !== key(s)) say(`the number of step ${n} is on ${mine[0]!.at}, expected ${key(s)}`);
+          const sharing = c.story.steps.flatMap((t, j) => (key(t) === key(s) && t.from ? [j + 1] : [])), together = [...mine[0]!.together].sort((a, b) => a - b);
+          if (s.from && JSON.stringify(together) !== JSON.stringify(sharing)) say(`the tag of step ${n} holds the numbers ${JSON.stringify(together)}, expected ${JSON.stringify(sharing)} (the steps that use its arrow)`);
+        });
+        if (seen.numbers.length !== c.story.steps.length) say(`the canvas has ${seen.numbers.length} numbers, expected ${c.story.steps.length}`);
+        const look = await replayLook(w.page);
+        replayProblems(c.story, look, null).forEach(say);  // every step shown: what the steps use at full strength, red where a step fails
+        const unused = [...look.pieces.filter((p) => p.id === c.unusedPiece), ...look.arrows.filter((a) => a.key === c.unusedArrow)];
+        if (unused.length !== 2) say(`the canvas has ${unused.length} of the piece ${c.unusedPiece} and the arrow ${c.unusedArrow}, expected both`);
+        for (const e of look.pieces.filter((p) => !(p.id in c.story.pieces)).map((p) => ({ what: `the piece ${p.id}`, strength: p.strength })).concat(
+          look.arrows.filter((a) => !c.story.steps.some((s) => s.from && `${s.from}>${s.piece}` === a.key)).map((a) => ({ what: `the arrow ${a.key}`, strength: a.strength })))) {
+          if (e.strength >= 1) say(`${e.what} is used by no step and is at full strength`);
+        }
       } finally { await w.close(); }
     }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // The drawing is laid out again for the width the window has now, with the story or the atlas shown, and keeps the replay step; the same width always gives the same drawing.
-  // 5 pieces in one layer fit at 1440 and at 1920 (more room between them), and scroll at 1280.
-  async storyIsLaidOutAgainWhenTheWindowChanges() {
-    const problems: string[] = [], say = (problem: string) => problems.push(problem);
-    const source = evalsWithMorePieces(await readExample("evals-story"), 2), total = source.walkthroughs[0].steps.length, step = 3;
+  // Atlas takes the fade and the numbers away and leaves the atlas as it was: the same elements in the same places, nothing drawn again; Story brings them back, at the step the replay was on
+  async leavingTheStoryTakesTheFadeAway() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, AT = 2, say = (problem: string) => problems.push(problem);
     const root = await storyRoot();
-    const w = await openedMap(root, await buildPiecesMap(root, source));
-    const resized = (width: number) => w.page.setViewportSize({ width, height: 900 });
-    const reached = (what: string, condition: () => Promise<boolean>) => until(what, condition, 4000).then(() => true, () => false);
-    const keepsItsStep = async (when: string) => {
-      const look = await replayLook(w.page);
-      if (JSON.stringify(look.counters) !== JSON.stringify([`Step ${step} of ${total}`]) || !look.items[step - 1]?.current) say(`${when}: the replay is not at step ${step} (the counter reads ${JSON.stringify(look.counters)})`);
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    // what is on the canvas that belongs to the story, and how many of the elements marked before are still there
+    const canvasLook = async () => {
+      await settled(w.page);
+      return w.page.evaluate(() => {
+        const canvas = document.getElementById("canvas")!;
+        const strength = (e: Element) => { let o = 1; for (let n: Element | null = e; n && n !== canvas; n = n.parentElement) o *= Number(getComputedStyle(n).opacity); return o; };
+        const drawn = Array.from(canvas.querySelectorAll<Element & { kept?: boolean }>(".node, #svg path[data-from][data-to]"));
+        return { numbers: document.querySelectorAll(".snum").length, current: canvas.querySelectorAll("[aria-current]").length, faded: drawn.filter((e) => strength(e) < 1).length, drawn: drawn.length, kept: drawn.filter((e) => e.kept).length };
+      });
     };
     try {
-      await until("the story opens", () => storyIsShown(w.page));
-      const opening = await drawingGeometry(w.page), openingColumn = await drawingFitsItsColumn(w.page);
-      if (openingColumn.scrolls) say("at 1440 the drawing scrolls sideways");
-      for (let i = 0; i < step; i++) await pressButton(w.page, "Next");
-      await keepsItsStep("at 1440");
+      await until("the story is drawn", () => storyIsShown(w.page));
+      for (let k = 1; k <= AT; k++) await replayPress(w.page, "buttons", "Next");
+      replayProblems(story, await replayLook(w.page), AT).forEach((p) => say(`in the story, at step ${AT}: ${p}`));
+      const inStory = await canvasLook(), geometry = await drawingGeometry(w.page);
+      if (!inStory.numbers || !inStory.faded) say(`in the story the canvas has ${inStory.numbers} numbers and ${inStory.faded} faded elements, expected some of both`);
+      await w.page.evaluate(() => document.querySelectorAll<Element & { kept?: boolean }>("#canvas .node, #svg path[data-from][data-to]").forEach((e) => { e.kept = true; }));
 
-      const widthAt1440 = JSON.parse(opening).drawing.w as number;
-      await resized(1280);
-      // the 1440 drawing already scrolls in the narrower column before it is laid out again: wait for the one made for 1280
-      if (!(await reached("the drawing is laid out for 1280 and is wider than its column", async () => (await drawingFitsItsColumn(w.page)).scrolls && JSON.parse(await drawingGeometry(w.page)).drawing.w !== widthAt1440))) say("at 1280 the drawing was not laid out again, or it does not scroll sideways (5 pieces do not fit side by side there)");
-      const narrow = await drawingGeometry(w.page);
-      await keepsItsStep("after the window went to 1280");
-
-      await resized(1920);
-      if (!(await reached("the drawing is laid out for 1920", async () => { const f = await drawingFitsItsColumn(w.page); return !f.scrolls && JSON.parse(await drawingGeometry(w.page)).drawing.w > widthAt1440; }))) say("at 1920 the drawing was not laid out again: it is not wider than at 1440 and inside its column");
-      await keepsItsStep("after the window went to 1920");
-
-      await resized(1440);
-      if (!(await reached("the drawing is the one of 1440", async () => (await drawingGeometry(w.page)) === opening))) say("back at 1440 the drawing is not the one the story opened with");
-      await keepsItsStep("after the window came back to 1440");
-
-      // resized while the atlas is shown: the drawing is right when the story comes back
       await pressButton(w.page, "Atlas");
-      await resized(1280);
+      await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      const atlas = await canvasLook();
+      if (atlas.numbers || atlas.current || atlas.faded) say(`in the atlas the canvas has ${atlas.numbers} numbers, ${atlas.current} marked as current and ${atlas.faded} faded elements, expected none`);
+      if (atlas.kept !== atlas.drawn || atlas.drawn !== inStory.drawn) say(`in the atlas ${atlas.kept} of ${atlas.drawn} pieces and arrows are the ones the story had (${inStory.drawn}): the atlas was drawn again`);
+      if ((await drawingGeometry(w.page)) !== geometry) say("in the atlas something of the canvas is in another place");
+
       await pressButton(w.page, "Story");
       await until("the story is back", () => storyIsShown(w.page));
-      if (!(await reached("the drawing is the one of 1280", async () => (await drawingGeometry(w.page)) === narrow))) say("the window went to 1280 while the atlas was shown, and the story comes back with a drawing that is not the one it has at 1280");
-      (await tagsAwayFromTheirArrows(w.page, 4)).forEach((away) => say(`the window went to 1280 while the atlas was shown: ${away}`));
+      replayProblems(story, await replayLook(w.page), AT).forEach((p) => say(`back in the story: ${p}`));
+      const back = await canvasLook();
+      if (back.kept !== back.drawn) say(`back in the story ${back.kept} of ${back.drawn} pieces and arrows are the ones it had: the canvas was drawn again`);
+      if ((await drawingGeometry(w.page)) !== geometry) say("back in the story something of the canvas is in another place");
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
@@ -3494,8 +3404,8 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // While the story is shown the keys of the atlas (t tour, s cards, e connections, 0 fit, + and - zoom) do nothing, so the reader's arrow keys and Escape drive the replay alone;
-  // in the atlas of the same map the tour still starts on t
+  // While the story is shown the tools of the canvas keep their keys (/ search, 0 fit, + and - zoom, e connections) and do not touch the replay; starting the tour or the cards, with the key
+  // (t, s) or the header button, leaves the story and starts that mode: one mode at a time
   async storyKeepsTheAtlasKeysOut() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!, total = story.steps.length;
     const source = { ...(await readExample(story.name)), cards: [{ id: "q1", q: "What happens to a metric that is not declared?", a: "It disappears without an error.", piece: "scorers" }] };
@@ -3503,39 +3413,54 @@ const scenarios: Record<string, () => Promise<string>> = {
     const w = await openedMap(root, await buildPiecesMap(root, source));
     const say = (problem: string) => problems.push(problem);
     const quiet = () => new Promise((r) => setTimeout(r, 700));  // the zoom keys animate for about a third of a second
-    const atlasState = async () => ({
-      pieces: await atlasPieces(w.page),
-      view: await w.page.evaluate(() => ({ canvas: document.getElementById("canvas")!.style.transform, zoom: document.getElementById("zlabel")!.textContent, connections: document.getElementById("edgesBtn")!.getAttribute("aria-checked") })),
-    });
-    const bodyClasses = (page: Page) => page.evaluate(() => Array.from(document.body.classList).filter((c) => c === "touring" || c === "studying"));
-    const tourIsHidden = (page: Page) => page.evaluate(() => document.getElementById("tour")!.getClientRects().length === 0);
+    const zoom = () => w.page.evaluate(() => document.getElementById("zlabel")!.textContent);
+    const connections = () => w.page.evaluate(() => document.getElementById("edgesBtn")!.getAttribute("aria-checked"));
+    const bodyClasses = (page: Page) => page.evaluate(() => Array.from(document.body.classList).filter((c) => c === "touring" || c === "studying" || c === "story-open"));
+    const shown = (id: string) => w.page.evaluate((i: string) => document.getElementById(i)!.getClientRects().length > 0, id);
+    // a button of the header is pressed the way a person does: if it cannot be reached, that is the finding
+    const pressHeader = (view: string) => w.page.locator(`#viewSel [data-view="${view}"]`).click({ timeout: 3000 }).catch(() => say(`the header has no button ${view} that can be pressed with the story shown`));
     try {
       await until("the story is drawn", () => storyIsShown(w.page));
-      await w.page.keyboard.press("t");
-      await w.page.keyboard.press("ArrowRight");
-      const classes = await bodyClasses(w.page), look = await replayLook(w.page);
-      if (classes.length) say(`with the story shown, t and ArrowRight leave body with the classes ${JSON.stringify(classes)}`);
-      if (!(await tourIsHidden(w.page))) say("with the story shown, t shows the tour");
-      if (JSON.stringify(look.counters) !== JSON.stringify([`Step 1 of ${total}`])) say(`with the story shown, t and ArrowRight leave the counter at ${JSON.stringify(look.counters)}, expected Step 1 of ${total}`);
+      await replayPress(w.page, "buttons", "Next");
+      const start = await zoom();
+      await w.page.keyboard.press("+"); await quiet();
+      if ((await zoom()) === start) say(`with the story shown, + leaves the zoom at ${start}`);
+      await w.page.keyboard.press("0"); await quiet();
+      if ((await zoom()) !== start) say(`with the story shown, 0 does not fit the canvas again: the zoom is ${await zoom()}, it was ${start} when the story opened`);
+      await w.page.keyboard.press("-"); await quiet();
+      if ((await zoom()) === start) say(`with the story shown, - leaves the zoom at ${start}`);
+      const connected = await connections();
+      await w.page.keyboard.press("e");
+      if ((await connections()) === connected) say(`with the story shown, e leaves the connections ${connected === "true" ? "shown" : "hidden"}`);
+      await w.page.keyboard.press("e");
+      await w.page.keyboard.press("/");
+      if (!(await w.page.evaluate(() => document.activeElement?.id === "q"))) say("with the story shown, / does not put the focus on the search");
+      await w.page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      const look = await replayLook(w.page);
+      if (!(await storyIsShown(w.page)) || JSON.stringify(look.counters) !== JSON.stringify([`Step 1 of ${total}`])) say(`those keys left the story or moved the replay: the counter reads ${JSON.stringify(look.counters)}, expected Step 1 of ${total}`);
 
-      await w.page.reload();
-      await until("the story is drawn again", () => storyIsShown(w.page));
-      const before = JSON.stringify(await atlasState());
-      for (const key of ["s", "e", "0", "+", "-"]) await w.page.keyboard.press(key);
-      await quiet();
-      if ((await bodyClasses(w.page)).length) say(`with the story shown, s e 0 + - leave body with the classes ${JSON.stringify(await bodyClasses(w.page))}`);
-      await pressButton(w.page, "Atlas");
-      await quiet();
-      const after = JSON.stringify(await atlasState());
-      if (after !== before) say(`the atlas changed while the story was shown: before ${before}, after ${after}`);
-
-      await w.page.keyboard.press("t");
-      if (!(await bodyClasses(w.page)).includes("touring") || (await tourIsHidden(w.page))) say("in the atlas, t does not start the tour");
+      const modes = [
+        { how: "the key t", start: () => w.page.keyboard.press("t"), class: "touring", panel: "tour" },
+        { how: "the key s", start: () => w.page.keyboard.press("s"), class: "studying", panel: "study" },
+        { how: "the Tour button of the header", start: () => pressHeader("tour"), class: "touring", panel: "tour" },
+        { how: "the Cards button of the header", start: () => pressHeader("cards"), class: null, panel: null },
+      ];
+      for (const mode of modes) {
+        await w.page.reload();
+        await until("the story is drawn again", () => storyIsShown(w.page));
+        await mode.start();
+        await until("the story is left", async () => !(await storyIsShown(w.page)), 3000).catch(() => say(`starting with ${mode.how}, the story is still shown`));
+        const classes: string[] = await bodyClasses(w.page);
+        if (classes.includes("story-open")) say(`starting with ${mode.how}, body keeps the class story-open`);
+        if (mode.class && !classes.includes(mode.class)) say(`${mode.how} does not start its mode: body has the classes ${JSON.stringify(classes)}, expected ${mode.class}`);
+        if (mode.panel && !(await shown(mode.panel))) say(`${mode.how} does not show the panel #${mode.panel}`);
+        if ((await buttonsNamed(w.page, "Story")) !== 1) say(`after ${mode.how} the header does not offer one control named Story`);
+      }
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // A click on a piece of the story opens the page of that piece over the story. While it is open the keys of the replay do nothing, and closing it (the Close button or Escape)
+  // A click on a piece on the canvas, with the story shown, opens the page of that piece over the story. While it is open the keys of the replay do nothing, and closing it (the Close button or Escape)
   // leaves the story at the step it was on, looking the same. The page is opened by the click; if the click does nothing it is opened with the viewer's own openNav, so the keys are still judged.
   async storyPieceOpensItsPage() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!, AT = 3;
@@ -3549,10 +3474,10 @@ const scenarios: Record<string, () => Promise<string>> = {
       for (const how of ["the Close button", "Escape"]) {
         await w.page.locator(`#story ol[data-steps] > li:nth-child(${AT}) b`).first().click();
         const still = await drawingGeometry(w.page);
-        await w.page.locator('#story [data-piece="runner"]').click();
+        await w.page.locator("#node-runner").click({ timeout: 3000 }).catch(() => null);  // a piece that cannot be clicked is reported below as a page that did not open
         const opened = await until("the page of the piece opens", async () => (await reader()).open, 2000).then(() => true, () => false);
         if (!opened) {
-          say(`${how}: a click on the piece runner in the story did not open its page`);
+          say(`${how}: a click on the piece runner on the canvas, with the story shown, did not open its page`);
           await w.page.evaluate(() => (globalThis as unknown as { openNav(id: string, fresh: boolean): void }).openNav("runner", true));
         }
         const now = await reader();
@@ -3574,66 +3499,23 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // With the story open, Tab never lands on the atlas under it: from the Atlas/Story button the first Tab lands on a control of the story and ten Tabs stay inside the story or the header.
-  // Back in the atlas, the pieces of the atlas can be reached with Tab again.
-  async storyKeepsTheAtlasOutOfTheTabOrder() {
-    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
-    const root = await storyRoot();
-    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
-    // where the focus is, as the reader of a screen would be told: the id of the element, and the part of the page it is in
-    const focus = () => w.page.evaluate(() => {
-      const e = document.activeElement as HTMLElement | null;
-      return { id: e?.id ?? "", part: e?.closest("#story") ? "story" : e?.closest("header") ? "header" : "elsewhere", atlasPiece: !!e?.closest("#canvas .node") };
-    });
-    try {
-      await until("the story is drawn", () => storyIsShown(w.page));
-      await w.page.locator("#storyBtn").focus();
-      for (let n = 1; n <= 10; n++) {
-        await w.page.keyboard.press("Tab");
-        const now = await focus();
-        if (now.atlasPiece) { say(`Tab ${n} from the Atlas button landed on the atlas piece ${now.id} under the story`); break; }
-        if (n === 1 && now.part !== "story") say(`the first Tab from the Atlas button landed on ${JSON.stringify(now)}, not on a control of the story`);
-        if (now.part === "elsewhere") { say(`Tab ${n} from the Atlas button left the story and the header: ${JSON.stringify(now)}`); break; }
-      }
-
-      await pressButton(w.page, "Atlas");
-      await until("the atlas is drawn", () => w.page.evaluate(() => Array.from(document.querySelectorAll("#canvas .node")).some((n) => n.getClientRects().length > 0)));
-      await w.page.locator("#storyBtn").focus();
-      let reached = false;
-      for (let n = 1; n <= 40 && !reached; n++) { await w.page.keyboard.press("Tab"); reached = (await focus()).atlasPiece; }
-      if (!reached) say("back in the atlas, 40 Tabs from the Story button did not reach a piece of the atlas");
-    } finally { await w.close(); }
-    if (problems.length) throw new Error(problems.join(" | "));
-    return "ok";
-  },
-  // With the story open, Tab reaches a piece of the drawing and Enter (or Space) opens its page; Tab reaches a step of the list and Enter takes the replay to that step
+  // With the story open, Tab reaches a step of the list from the controls above it and Enter takes the replay to that step
   async storyPiecesAndStepsWorkFromTheKeyboard() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!, STEP = 3, say = (problem: string) => problems.push(problem);
     const root = await storyRoot();
     const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
-    const reader = () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return { open: !r.hidden && r.getClientRects().length > 0, piece: r.dataset.piece ?? null }; });
-    // Tab from the Atlas/Story button until the focus is on (or inside) what `where` finds, at most `limit` times; returns whether it got there
-    const tabTo = async (where: () => Promise<boolean>, limit = 60) => {
-      await w.page.locator("#storyBtn").focus();
+    // Tab from the Next button until the focus is on (or inside) what `where` finds, at most `limit` times; returns whether it got there
+    const tabTo = async (where: () => Promise<boolean>, limit = 20) => {
+      await w.page.locator("#story .replay button:not([disabled])").first().focus();
       for (let n = 0; n < limit; n++) { await w.page.keyboard.press("Tab"); if (await where()) return true; }
       return false;
     };
-    const onPiece = (id: string) => () => w.page.evaluate((p: string) => !!document.activeElement?.closest(`#story [data-piece="${p}"]`), id);
     const onStep = (n: number) => () => w.page.evaluate((k: number) => {
       const lines = Array.from(document.querySelectorAll("#story ol[data-steps] > li:not([data-phase])"));
       return document.activeElement?.closest("#story ol[data-steps] > li") === lines[k - 1];
     }, n);
     try {
       await until("the story is drawn", () => storyIsShown(w.page));
-      for (const { key, piece } of [{ key: "Enter", piece: "gateway" }, { key: "Space", piece: "runner" }]) {
-        if (!(await tabTo(onPiece(piece)))) { say(`${key}: Tab did not reach the piece ${piece} of the story`); continue; }
-        await w.page.keyboard.press(key);
-        const opened = await until("the page of the piece opens", async () => (await reader()).open, 2000).then(() => true, () => false);
-        if (!opened || (await reader()).piece !== piece) say(`${key} on the piece ${piece} did not open its page: ${JSON.stringify(await reader())}`);
-        await w.page.keyboard.press("Escape");
-        await until("the page of the piece closes", async () => !(await reader()).open, 2000).catch(() => say(`${key}: Escape did not close the page of ${piece}`));
-      }
-
       if (!(await tabTo(onStep(STEP)))) say(`Tab did not reach step ${STEP} of the list`);
       else {
         await w.page.keyboard.press("Enter");
@@ -3662,10 +3544,10 @@ const scenarios: Record<string, () => Promise<string>> = {
         await replayPress(w.page, "buttons", "Next");
         if (n === 1 || n === 6) replayProblems(story, await replayLook(w.page), n).forEach((p) => say(`at step ${n}: ${p}`));
       }
-      await w.page.locator('#story [data-piece="runner"]').click();
+      await w.page.locator("#node-runner").click({ timeout: 3000 }).catch(() => null);  // a piece that cannot be clicked is reported below as a page that did not open
       const opened = await until("the page of the piece opens", () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return !r.hidden && r.getClientRects().length > 0 && r.dataset.piece === "runner"; }), 3000)
         .then(() => true, () => false);
-      if (!opened) say("a click on the piece runner in the story of a session map did not open its page");
+      if (!opened) say("a click on the piece runner on the canvas, with the story of a session map shown, did not open its page");
 
       await w.open(await buildPiecesMap(plainRoot, withoutStory));
       await w.page.goto(w.base + "/");

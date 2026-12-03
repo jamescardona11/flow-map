@@ -492,15 +492,15 @@
   .deck .tshot img { display:block; width:100%; height:auto; }
   .deck .tshot span { display:block; font-size:11px; color:var(--muted); padding:3px 6px; text-align:left; }
   body.touring #ask { display:none !important; }
-  body.touring .node { opacity:.16; transition:opacity .2s; }
+  body:is(.touring, .story-open) .node { opacity:.16; transition:opacity .2s; }  /* the story (story-reader.html) fades the same way: only what it uses comes back */
   body.touring .node.tstep { opacity:.7; }
   .node .jstep { position:absolute; left:-8px; top:26px; z-index:2; box-sizing:border-box; min-width:22px; height:22px; padding:0 5px; border-radius:11px; background:#e0a63a; color:#111; font:700 12px/22px system-ui; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none; }
   body.touring .node.ton2 { opacity:.7; }
   body.touring .node.ton { opacity:1; }
   body.touring .node.ton .piece { border-color:#e0a63a; box-shadow:0 0 0 4px rgba(224,166,58,.18); }
-  body.touring #svg > path, body.touring .lab { opacity:.1; }
+  body:is(.touring, .story-open) #svg > path, body:is(.touring, .story-open) .lab { opacity:.1; }
   body.touring #svg > path.ton, body.touring .lab.ton { opacity:1; }
-  body.touring .zone { opacity:.35; }
+  body:is(.touring, .story-open) .zone { opacity:.35; }
   .deck .tanswer { color:var(--fg); }
   .deck .tknown { color:#6fcf97; }
   body.studying #ask { display:none !important; }
@@ -1116,6 +1116,7 @@ function path(d, { dashed = false, pending = false, to = null, look = null, edge
 }
 
 let tour = null, tourAt = 0;  // the walkthrough in progress and its step (see `walkthrough` below)
+let storyRepaint = null, storyLeave = null;  // set by story-reader.html when the map has a story: paint it again over what was drawn again; leave it for another mode
 const edgeEls = new Map();  // edge (or unexplored branch) -> its drawn elements
 // On a large map the arrows between flows are a tangle and the labels cover the thumbnails (and their clicks): the arrows between
 // flows and all the labels are only drawn for the open screen (the dialog lists them all).
@@ -1150,7 +1151,7 @@ function drawFrontier(id) {
 // Pointing at a piece, or moving the keyboard focus to it, fades the arrows that do not touch it and the pieces that are not at the end of one of its arrows.
 // Only classes change (`faded`, on the drawn elements, and `data-focus` on the canvas): nothing is drawn again and nothing moves. An arrow that is drawn again is painted as it is made.
 let pointed = null, focused = null;
-const focusedPiece = () => PIECES ? pointed ?? focused : null;  // a map of screens does not fade
+const focusedPiece = () => PIECES && !document.body.classList.contains('story-open') ? pointed ?? focused : null;  // a map of screens does not fade, and the story's own fade is the one shown
 const touches = (from, to, id) => from === id || to === id;
 function paintFocus() {
   const id = focusedPiece();
@@ -1169,6 +1170,7 @@ function track(key, draw) {
   edgeEls.set(key, els);
   paintArrow(els);
   if (tour && key === tourEdge(tourStep())) tourPaint();
+  storyRepaint?.();
 }
 function drawEdges() {
   DATA.edges.forEach(e => track(e, () => drawEdge(e)));
@@ -1340,8 +1342,9 @@ function applyView() {
   clearTimeout(resTimer); resTimer = setTimeout(syncResolution, 150);  // when the gesture ends, not on every frame
 }
 // the space the detail dialog leaves free: the map is centred on what is visible, not on what the dialog covers
-const visibleW = () => {  // the reading panel of a piece (pieces-reader) takes the same room
-  const reader = document.getElementById('reader'), panel = !$('nav').hidden ? $('nav') : reader && !reader.hidden ? reader : null;
+const visibleW = () => {  // the reading panel of a piece (pieces-reader) and the panel of the story take the same room
+  const reader = document.getElementById('reader'), story = document.getElementById('story');
+  const panel = !$('nav').hidden ? $('nav') : reader && !reader.hidden ? reader : story && !story.hidden ? story : null;
   return viewEl.clientWidth - (panel ? panel.offsetWidth + 24 : 0);
 };
 function cancelAnim() { cancelAnimationFrame(animId); }
@@ -1376,11 +1379,11 @@ function bounds() {
   const y0 = Math.min(...boxes.map(b => b.y), ...visibleFlows().map(f => f.top ?? Infinity)), y1 = Math.max(...boxes.map(b => b.y + b.h));
   return { x0: x0 - LEFT, y0: y0 - 20, x1: x1 + 60, y1: y1 + 60 };
 }
-function fit() {
+function fit(ms) {
   if (!shownScreens().length) return;
   const pad = 40, vw = visibleW(), vh = viewEl.clientHeight, b = bounds(), w = b.x1 - b.x0, h = b.y1 - b.y0;
   const z = clampZ(Math.min(1, (vw - 2 * pad) / w, (vh - 2 * pad) / h));
-  animateTo(z, (vw - w * z) / 2 - b.x0 * z, (vh - h * z) / 2 - b.y0 * z);
+  animateTo(z, (vw - w * z) / 2 - b.x0 * z, (vh - h * z) / 2 - b.y0 * z, ms);
 }
 // follows the dialog: if the chosen screen falls outside the visible area (or is covered by the dialog), the map scrolls to it
 function selectOnMap(id) {
@@ -1463,12 +1466,6 @@ viewEl.addEventListener('wheel', e => {
   } else if (e.shiftKey && !e.deltaX) { tx -= e.deltaY; applyView(); }
   else { tx -= e.deltaX; ty -= e.deltaY; applyView(); }
 }, { passive: false });
-// While the story covers the atlas, the atlas keys (t, s, e, 0, +, -...) are not heard. This sits here, before the other key handlers, because the capture
-// ones (tour, cards) run in the order they are registered and the story's script comes after them. The keys the story and focus use pass.
-addEventListener('keydown', e => {
-  if (!document.body.classList.contains('story-open') || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (!['ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Enter', ' '].includes(e.key)) e.stopImmediatePropagation();
-}, true);
 addEventListener('keydown', e => {
   if (e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === '0') fit();
@@ -1563,7 +1560,7 @@ function centerAbove(id, box) {
 function tourStart(t = TOURS[0]) {
   if (!t) return;
   if (tour) tourEnd();
-  studyEnd();  // one mode at a time
+  studyEnd(); storyLeave?.();  // one mode at a time
   tour = t; closeNav();
   document.body.classList.add('touring'); $('tour').hidden = false;
   tourShow(0);
@@ -1633,6 +1630,7 @@ function studyShow() {
 }
 function studyStart() {
   if (!CARDS.length) return;
+  storyLeave?.();
   if (tour) tourEnd();  // one mode at a time
   const k = cardMarks(), due = dueCards(k), at = c => cardOf(k, c.id);  // the cards that are due, weakest first; with none due, all of them, soonest first
   study = { order: (due.length ? due : CARDS.slice()).sort((a, b) => at(a).box - at(b).box || at(a).due - at(b).due), at: 0, shown: false };
@@ -1718,6 +1716,7 @@ const SHEETS = {
     (meta.changes || []).map(c => { const b = item('', '', `${c.what} · ${c.text || c.id}`, c.at, byId[c.id] ? () => goToPiece(c.id) : null); b.firstChild.replaceWith(el('span', 'op ' + c.op, { add: 'added', remove: 'removed', change: 'changed' }[c.op])); return b; })],
 };
 function setView(next) {
+  if (next !== 'explain') storyLeave?.();
   if (tour) tourEnd();
   studyEnd(); closeNav();
   view = next; markView();
@@ -1808,6 +1807,7 @@ function rebuildMap(first = false) {
   applySearchDim();
   if (cur && !$('nav').hidden) renderRails();
   if (cur) nodeEl(cur)?.classList.add('cur');  // the nodes are new: the open screen is marked again
+  storyRepaint?.();
 }
 $('flowSel').onchange = () => {
   const f = DATA.flows.find(x => x.id === $('flowSel').value);
@@ -1865,7 +1865,7 @@ function revealFlowOf(id) {
 }
 $('zin').onclick = () => zoomCenter(1.25);
 $('zout').onclick = () => zoomCenter(.8);
-$('zfit').onclick = fit;
+$('zfit').onclick = () => fit();
 // The choice keeps the zoom and the position of the view: only "both" changes the layout, and "Fit" is there for that.
 const syncCompare = () => document.querySelectorAll('#compareGroup button').forEach(b => {
   b.classList.toggle('active', b.dataset.mode === mode);
