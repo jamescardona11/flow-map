@@ -329,6 +329,22 @@ Seen by eye (supervisor): the capture shows the pill "2 of 4 pieces have a diagr
 
 Risks seen, no test: the fade after dragging a piece (`redrawEdgesOf`), on session maps and inside an open level is untested; a faded piece still takes hover and click; a type that gets a new diagram part must be added to the rule that decides which pieces record depth; real evals map: every service without a diagram will carry the amber badge until it has one.
 
+## Story 13 (`--yolo`: test list pruned by the supervisor)
+
+Commit `bceb165`. Skill and app; touches the live updater.
+
+- [x] (1) A session map that names a `story` keeps it in `map.json`; the check asks nothing of its steps about `code`/`no_code` (nothing about `no_diagram` was already asked of a session map); the 12-step and condition-word rules still hold. Test: `test_a_session_map_keeps_its_story_in_map_json_…`.
+- [x] (2) A session map with a story opens on it (replay, red step, click on a piece); one with no story opens on the atlas. Scenario: `sessionMapOpensOnItsStory`.
+- [x] (3) `live.compact` keeps the walkthrough named by `story.flow` whole: it takes no place among the three newest, is never cut to six steps and never archived, even when named `sesion`. Test: `test_the_walkthrough_the_story_names_is_kept_whole_…` (3 rows).
+
+Evidence: red seen by the supervisor (178 python tests, exactly the 4 expected failures; the scenario FAIL for the missing story; test files only additions); green run by the supervisor: unittest 178 OK, vitest 146, viewer-check 77 PASS and 0 FAIL, typecheck 48 as before; the three test files have the same `git hash-object` at red and green; `PYTHONHASHSEED` 1 and 2 give identical session `map.json`. Added lines: tests 68, code 28 (+ docs and instructions).
+
+Decisions (all `--yolo`, written in the story file as r15-*): a session story is exempt from `code`/`no_code` because the run that fills a session map is told it cannot read the code; the viewer opens the story on `story` alone and `kind` stays as it is (the open review item BE4 closed by its recommendation, without touching existing maps); the story walkthrough takes no place among the three newest and beats the `sesion` rule; the examples do not change.
+
+Not tested, verified by reading: the instructions of the updater changed in `skill/references/live-session.md` (a new `story` bullet that `_prompt` inlines) and in `src/pieces-note.ts` (one line). The real headless `claude -p` run was not exercised: nobody has seen it write a story. This is the most uncertain piece of the whole backlog; try it on a real session before trusting it.
+
+Risks seen, no test: with the story open the header tools are hidden, including Changes, where the history of a session lives (one click through Atlas; open review item SP2); every step of a session story reads "no source" in amber because session steps have no code; `checkpoint.py` `_unexplained_findings` counts the story walkthrough among the three, so a nag may go quiet one walkthrough early; the test of criterion 1 is one sequential test, so a failure hides the assertions after it.
+
 ## Next step
 
-Next: story 13, session maps open on the story. Open decisions: BE4 (`kind` in map.json) and whether session maps are exempt from the `no_code` and `no_diagram` rules; it touches the live updater.
+Next: story 14, the skill recipe (claim, scenario and reader before drawing; skill split by task; fixed description; language of fixed titles).
