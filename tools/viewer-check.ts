@@ -54,7 +54,7 @@ interface Page {
   evaluate<A, T>(fn: (arg: A) => T, arg: A): Promise<T>;
   addInitScript(fn: () => void): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
-  mouse: { click(x: number, y: number): Promise<void> };
+  mouse: { click(x: number, y: number): Promise<void>; down(): Promise<void>; move(x: number, y: number, options?: { steps: number }): Promise<void>; up(): Promise<void> };
   frames(): Frame[];
   route(url: string, handler: (route: Route) => void | Promise<void>): Promise<void>;
   unroute(url: string): Promise<void>;
@@ -293,6 +293,39 @@ const storyGeometry = (page: Page) => page.evaluate(() => {
 });
 type Box = { x: number; y: number; w: number; h: number };
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+// The parts of a map of pieces: each square is `.part[data-part=<flow id>]` and its heading is `#zone-<flow id>`. Boxes are the on-screen rectangles
+// (all of them under the same zoom), so a square and a card can be compared whatever the board is made of.
+type PartsLook = { squares: Record<string, Box & { heading: string; headingBox: Box; border: string; fill: string; pointer: string }>; cards: Record<string, Box> };
+const partsLook = (page: Page) => page.evaluate((): PartsLook => {
+  const box = (e: Element): Box => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  const squares: PartsLook["squares"] = {}, cards: PartsLook["cards"] = {};
+  for (const e of Array.from(document.querySelectorAll<HTMLElement>("#canvas .part"))) {
+    const id = e.dataset.part!, heading = document.getElementById("zone-" + id), css = getComputedStyle(e);
+    squares[id] = { ...box(e), heading: heading?.textContent ?? "", headingBox: heading ? box(heading) : { x: 0, y: 0, w: 0, h: 0 }, border: css.borderTopStyle, fill: css.backgroundColor, pointer: css.pointerEvents };
+  }
+  for (const e of Array.from(document.querySelectorAll(".node"))) cards[e.id.replace("node-", "")] = box(e);
+  return { squares, cards };
+});
+const holds = (outer: Box, inner: Box) => inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5 && inner.x + inner.w <= outer.x + outer.w + 0.5 && inner.y + inner.h <= outer.y + outer.h + 0.5;
+// What story 23 asks of the squares of `parts` (flow id -> heading and pieces), as a list of problems
+function partProblems(look: PartsLook, parts: Record<string, { title: string; pieces: string[] }>, where: string): string[] {
+  const problems: string[] = [], ids = Object.keys(parts).sort();
+  if (JSON.stringify(Object.keys(look.squares).sort()) !== JSON.stringify(ids)) return [`${where}: squares for [${Object.keys(look.squares).sort()}], expected [${ids}]`];
+  for (const id of ids) {
+    const square = look.squares[id]!, own = new Set(parts[id]!.pieces);
+    if (square.heading !== parts[id]!.title) problems.push(`${where}: the heading of ${id} is "${square.heading}", expected "${parts[id]!.title}"`);
+    if (!holds(square, square.headingBox)) problems.push(`${where}: the heading of ${id} is outside its square`);
+    if (square.border !== "dashed") problems.push(`${where}: the border of ${id} is ${square.border}, expected dashed`);
+    if (square.fill === "rgba(0, 0, 0, 0)") problems.push(`${where}: the square of ${id} has no fill`);
+    if (square.pointer !== "none") problems.push(`${where}: the square of ${id} takes pointer events (${square.pointer})`);
+    for (const [card, at] of Object.entries(look.cards)) {
+      if (own.has(card) && !holds(square, at)) problems.push(`${where}: ${card} is not inside the square of ${id}`);
+      if (!own.has(card) && overlaps(square, at)) problems.push(`${where}: ${card}, of another part, touches the square of ${id}`);
+    }
+    for (const other of ids) if (other > id && overlaps(square, look.squares[other]!)) problems.push(`${where}: the squares of ${id} and ${other} overlap`);
+  }
+  return problems;
+}
 // The evals story with `extra` more pieces named by the runner: the layer under the runner then holds 3 + extra pieces side by side
 function evalsWithMorePieces(evals: any, extra: number) {
   const source = structuredClone(evals);
@@ -3840,6 +3873,77 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("the tour of the pieces runs", () => w.page.evaluate(() => document.body.classList.contains("touring") && !!document.querySelector(".node.ton"))).catch(() => say("the tour of the map of pieces did not start"));
       if (await badgesInPage(w.page)) say("the tour of a map of pieces shows numbers");
     } finally { await w.close(); await rm(piecesRoot, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Each part of a map of pieces is a framed square around its pieces: a dashed border, a light fill, its name as the heading, no piece of another part inside, and no two squares over each other
+  async eachPartIsASquareAroundItsPieces() {
+    const problems: string[] = [];
+    const root = await storyRoot(), bigRoot = await storyRoot();
+    const source = await readExample("evals-story");
+    delete source.story;
+    const viewOf = (id: string) => ["console", "gateway", "catalog"].includes(id) ? "Intake" : ["worker", "runner", "replay"].includes(id) ? "Runner" : "Scoring";
+    source.nodes = source.nodes.map((node: any) => ({ ...node, view: viewOf(node.id) }));
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    try {
+      await until("the ten pieces are drawn", async () => (await w.page.locator(".node").count()) === 10);
+      problems.push(...partProblems(await partsLook(w.page), {
+        intake: { title: "Intake", pieces: ["console", "gateway", "catalog"] },
+        runner: { title: "Runner", pieces: ["worker", "runner", "replay"] },
+        scoring: { title: "Scoring", pieces: ["scorers", "judge", "store", "sampler"] },
+      }, "stacked layout"));
+      // 31 pieces in 3 views spread into three lanes; one piece with ten tags is taller than a row and opens every row up
+      const inView = (view: string, count: number) => Array.from({ length: count }, (_, i) => piece(`${view.toLowerCase()}-${i}`, view, i === 0 && view === "Wide" ? { tags: ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] } : {}));
+      await w.open(await buildPiecesMap(bigRoot, { nodes: [...inView("Wide", 24), ...inView("Narrow", 2), ...inView("Third", 5)], edges: [] }));
+      await w.page.goto(w.base + "/");
+      await until("the 31 pieces are drawn", async () => (await w.page.locator(".node").count()) === 31);
+      const ids = (view: string, count: number) => Array.from({ length: count }, (_, i) => `${view.toLowerCase()}-${i}`);
+      problems.push(...partProblems(await partsLook(w.page), {
+        wide: { title: "Wide", pieces: ids("Wide", 24) }, narrow: { title: "Narrow", pieces: ids("Narrow", 2) }, third: { title: "Third", pieces: ids("Third", 5) },
+      }, "lane layout"));
+    } finally { await w.close(); await rm(bigRoot, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // A map with one part, a map of screens: no square. A piece the reader drops makes the square of its part grow, and drops back makes it shrink again
+  async noSquareForOnePartAndTheSquareFollowsADroppedPiece() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const root = await storyRoot(), screensRoot = await storyRoot(), partsRoot = await storyRoot();
+    const source = await readExample("evals-story");
+    delete source.story;
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    const squares = (page: Page) => page.locator("#canvas .part").count();
+    try {
+      await until("the ten pieces are drawn", async () => (await w.page.locator(".node").count()) === 10);
+      if (await squares(w.page)) say("a map with one part draws a square");
+      await w.open(await buildScreensMap(screensRoot, false));
+      await w.page.goto(w.base + "/");
+      await until("the four screens are drawn", async () => (await w.page.locator(".node").count()) === 4);
+      if (await squares(w.page)) say("a map of screens draws a square");
+
+      const scoring = ["scorers", "judge", "store", "sampler"];
+      source.nodes = source.nodes.map((node: any) => ({ ...node, view: scoring.includes(node.id) ? "Scoring" : "Core" }));
+      await w.open(await buildPiecesMap(partsRoot, source));
+      await w.page.goto(w.base + "/");
+      await until("the ten pieces are drawn again", async () => (await w.page.locator(".node").count()) === 10);
+      await w.page.keyboard.press("0");  // fit: every piece is in the window, so the mouse can reach it
+      await new Promise((r) => setTimeout(r, 900));
+      const before = (await partsLook(w.page)).squares.scoring;
+      if (!before) throw new Error("the part Scoring has no square to follow its pieces");
+      const judge = (await partsLook(w.page)).cards.judge!;
+      const from = { x: judge.x + judge.w / 2, y: judge.y + 10 }, to = { x: before.x + before.w + 120, y: from.y };
+      const drag = async (a: { x: number; y: number }, b: { x: number; y: number }) => {
+        await w.page.mouse.move(a.x, a.y); await w.page.mouse.down(); await w.page.mouse.move(b.x, b.y, { steps: 12 }); await w.page.mouse.up();
+        await new Promise((r) => setTimeout(r, 300));
+      };
+      await drag(from, to);
+      const moved = await partsLook(w.page), grown = moved.squares.scoring!;
+      if (!holds(grown, moved.cards.judge!)) say("after the drop, judge is not inside the square of Scoring");
+      if (grown.w <= before.w + 20) say(`the square of Scoring is ${grown.w}px wide after judge was dropped ${Math.round(to.x - from.x)}px to the right, it was ${before.w}px`);
+      await drag(to, from);
+      const back = (await partsLook(w.page)).squares.scoring!;
+      if (Math.abs(back.w - before.w) > 2 || Math.abs(back.h - before.h) > 2) say(`the square is ${back.w} x ${back.h} after judge came back, it was ${before.w} x ${before.h}`);
+    } finally { await w.close(); await rm(screensRoot, { recursive: true, force: true }); await rm(partsRoot, { recursive: true, force: true }); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },

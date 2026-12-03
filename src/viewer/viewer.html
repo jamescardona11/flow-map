@@ -211,6 +211,7 @@
   #empty a { display:inline-flex; align-items:center; min-height:32px; color:var(--accent); }
   svg { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }
   .zone { position:absolute; font-size:12px; letter-spacing:.08em; text-transform:uppercase; font-weight:700; white-space:nowrap; }
+  .part { position:absolute; z-index:-1; pointer-events:none; box-sizing:border-box; border:1.5px dashed color-mix(in srgb, var(--part) 55%, transparent); border-radius:18px; background:color-mix(in srgb, var(--part) 8%, transparent); }
   .node { position:absolute; padding:0; height:auto; border:0; background:none; text-align:left; border-radius:0; cursor:pointer; touch-action:none; }
   .node:hover:not(:disabled) { background:none; }
   .node.dragging { z-index:6; cursor:grabbing; }
@@ -989,9 +990,20 @@ function rowsFitPieces() {
   return false;
 }
 // The title of a flow sits above its screens: it is placed from where they are, not from where the automatic layout put them.
+const placedPiecesOf = flow => screens.filter(s => s.flow === flow.id && pos[s.id] && !inOpenFlow(s.id));
 function zoneBox(flow) {
-  const own = screens.filter(s => s.flow === flow.id && pos[s.id] && !inOpenFlow(s.id)).map(s => pos[s.id]);
+  const own = placedPiecesOf(flow).map(s => pos[s.id]);
   return own.length ? { x: Math.min(...own.map(p => p.x)), y: Math.min(...own.map(p => p.y)) - BAND_HEAD } : null;
+}
+// The square of a part: around its pieces, from where they are now. The room the automatic layout leaves between two parts (80px under a part, 330px beside it)
+// is wider than these paddings, so two squares of the automatic layout never touch.
+const PART_PAD = 24, PART_TOP = 12;
+const partsDrawn = () => PIECES && visibleFlows().filter(zoneBox).length >= 2;  // one part alone is no part to tell from another
+function partBox(flow) {
+  const own = placedPiecesOf(flow).map(s => ({ ...pos[s.id], w: nodeW(s), h: nodeEl(s.id)?.offsetHeight ?? screenBox(s.id).h }));
+  if (!own.length) return null;
+  const x0 = Math.min(...own.map(p => p.x)) - PART_PAD, y0 = Math.min(...own.map(p => p.y)) - BAND_HEAD - PART_TOP;
+  return { x: x0, y: y0, w: Math.max(...own.map(p => p.x + p.w)) + PART_PAD - x0, h: Math.max(...own.map(p => p.y + p.h)) + PART_PAD - y0 };
 }
 function placeZones() {
   visibleFlows().forEach(f => {
@@ -1000,6 +1012,8 @@ function placeZones() {
     f.top = box.y;
     const z = $('zone-' + f.id);
     if (z) { z.style.left = box.x + 'px'; z.style.top = box.y + 'px'; }
+    const part = $('part-' + f.id), square = part && partBox(f);
+    if (square) Object.assign(part.style, { left: square.x + 'px', top: square.y + 'px', width: square.w + 'px', height: square.h + 'px' });
   });
   placeFlowFrame();
 }
@@ -1250,6 +1264,11 @@ function drawNodes() {
     const z = el('div', 'zone', f.title);
     z.id = 'zone-' + f.id; z.style.color = f.color;
     $('canvas').appendChild(z);
+    if (partsDrawn()) {
+      const part = el('div', 'part');
+      part.id = 'part-' + f.id; part.dataset.part = f.id; part.style.setProperty('--part', f.color);
+      $('canvas').appendChild(part);
+    }
   });
   placeZones();
   drawFlowFrame();
@@ -1291,6 +1310,7 @@ function drawNodes() {
     b.onkeyup = e => { if (canAnnotate && e.key === ' ') e.preventDefault(); };
     $('canvas').appendChild(b);
   });
+  placeZones();  // the squares now know how tall the cards really are
 }
 
 // ---------- infinite canvas: pan and zoom ----------
@@ -1762,7 +1782,7 @@ function showEmptyMapHelp() {
 // called again when flows are hidden or shown
 function rebuildMap(first = false) {
   pointed = focused = null; delete $('canvas').dataset.focus;  // the pieces it named are drawn again
-  $('canvas').querySelectorAll('.zone,.node,.group,.flowframe').forEach(n => n.remove());
+  $('canvas').querySelectorAll('.zone,.part,.node,.group,.flowframe').forEach(n => n.remove());
   clearEdges();
   Object.keys(pos).forEach(k => delete pos[k]);
   $('flowSel').replaceChildren(...visibleFlows().map(f => new Option(f.title, f.id)));
@@ -1779,7 +1799,7 @@ function rebuildMap(first = false) {
   }
   layout();
   drawNodes();
-  if (!rowsFitPieces()) { $('canvas').querySelectorAll('.zone,.node').forEach(n => n.remove()); layout(); drawNodes(); }
+  if (!rowsFitPieces()) { $('canvas').querySelectorAll('.zone,.part,.node').forEach(n => n.remove()); layout(); drawNodes(); }
   drawEdges(); drawGroups(); renderPills();  // the nodes first: a label is placed where it covers none of them
   [...selected].filter(id => !pos[id]).forEach(id => selected.delete(id));
   refreshGroupUi();
