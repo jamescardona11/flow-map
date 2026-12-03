@@ -28,3 +28,10 @@ UI: decided → `ui/boards/MapLevels.html` state `historia` and the earlier stor
 - r28-one-part-layers: a map with one part keeps the layered layout of the earlier view (assumption: a lane around everything says nothing, as in r24-one-part-none).
 - r28-hide-not-fade: the atlas is hidden while the story is open (supervisor, `--yolo`; the context of the whole map is one click away on Atlas).
 - r28-no-drag: the boxes cannot be dragged (assumption: the layout is computed from the steps and is not saved).
+- r28-lane-rule: a lane for each part only when the pieces of the story are in two or more parts; a story whose pieces are all in one part is drawn with no lane even if the map has several (supervisor, `--yolo`; follows the wording of criterion 2, not `DATA.flows.length`).
+- r28-atlas-refit: pressing Atlas fits the atlas back into view, because the drawing and the atlas share one camera and the drawing can sit far from the atlas (supervisor, `--yolo`; set aside: saving the camera of the atlas).
+- r28-visibility-hidden: the atlas is hidden with `visibility:hidden`, not `display:none`, so the code that measures its nodes keeps working (supervisor, `--yolo`).
+- r28-no-relayout-on-resize: the layout is in world coordinates and is not computed again when the window changes; the scenario of the earlier view for that does not come back (supervisor, `--yolo`).
+- r28-smil-animation: the animations of the current step (flowing dash, travelling dot, halo) are SVG animation (SMIL), not CSS, because the replay scenarios wait for `document.getAnimations()` to finish and an infinite CSS animation never does; they are off with the viewer's reduced-motion setting (executor, accepted by the supervisor).
+- r28-room: boxes 230x80, lanes 400 apart, rows 180 apart, tags up to 330 px (user, 3 Dec 2026: "muy compacto y estrecho"; board commit `e654110`).
+- Risk seen, no test: a piece with several outgoing arrows to the same row (the session map, 5 arrows between two rows) stacks its tags and the arrows cross; fitted to the whole map the drawing is about 50%, so the text is small until a step is chosen.
