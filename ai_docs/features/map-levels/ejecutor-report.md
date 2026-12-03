@@ -128,6 +128,32 @@ Left by FE2, not fixed: in a wide story the piece at the edge is cut with nothin
 
 Open from the review: BE4 (decision: `kind` in map.json against the catalog's own kinds; also ST2), BE2, BE3, SP1, ST1, ST5, FE3, FE4, FE5 (confirmed in passing: Tab walks the atlas under the story), and the questions SP2, SP3, Q1. The same crash as BE1 remains for the `evidence` of risks and decisions, which is older than this work.
 
+## Story 4
+
+Base: `012b00d`. Commit `bec43fc`.
+
+- [x] (1) A step shows what travels on its arrow, apart from its text, and on its line of the list; a step where nothing travels shows no name. Test: `storyOpensFirst`, extended.
+- [x] (2) The line of a step shows the file and the place as code, or "no source" in amber; amber is used for nothing else. Test: `storyOpensFirst`, extended.
+- [x] (3) With a code folder, a step whose file or place is not found fails the check, naming the step; the build still works. Test: `test_the_check_reports_a_step_whose_code_is_not_found_in_the_repo_naming_the_step_and_the_build_still_works`.
+
+Criterion 3 was rewritten before the test list was approved: the first wording said "the same way the code of a piece is reported", and the executor showed with a probe that today the check does not look at a piece's code at all and the build only marks it.
+
+Evidence: red seen by the supervisor (unittest 8 subtest failures: 2 rows of the new test and 6 shape rows; `storyOpensFirst` on the missing name, place and "no source"); green run by the supervisor: unittest 161 OK, vitest 146, viewer-check 72 PASS, typecheck 48 errors as before. Tests and fixtures have the same `git hash-object` at red and at green.
+
+Test list: approved by the user, 2 tests against a budget of 3, plus three additions inside existing tests: the names count in the overlap check, the replay dims them, six shape rows in the malformed-source table. The overlap and replay guards could not be red before the code (the element did not exist); they passed with the names drawn.
+
+Seen by eye on the evals example, all steps shown: names sit under the text of each tag; steps 3 and 4 say "no source" in amber and nothing else is amber; steps 6 and 7 stay red.
+
+What is not good, seen in the same capture:
+- The tag of step 8 ("The scores are saved") sits beside the piece "Experiment runner", away from its own arrow. Nothing overlaps, so the test passes, but a reader cannot tell which arrow it belongs to. The wider tags pushed it off the line.
+- The list is now taller than a 900 px window: it scrolls inside its own column and step 8 is below the fold. The executor added that scroll (not in the plan) because a click on a far line scrolled the whole story and moved the drawing.
+
+Decisions taken: `travels` is a short text, `code` one object `{path, pattern}`; the list shows them as written, no line number; no code folder, no check; the step source is not kept in the lock file; the note the app gives Claude gains `travels` and tells it not to write `code` on a step, since it cannot read the code from there.
+
+`read_code` (the search for a piece's code) was refactored to share one search with the step check. It has no test; the executor compared the old and new versions on the same inputs and got identical output and lock. The supervisor did not repeat that comparison.
+
+Refactor suggestions: split `storyOpensFirst` (about 110 lines, four behaviours); give `read_code` a test of its own.
+
 ## Next step
 
-Next: story 4, what travels in each step and where it comes from in the code.
+Next: story 17, a story with many pieces side by side fits beside its list. It should also bring a tag back onto its own arrow.

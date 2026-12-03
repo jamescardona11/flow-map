@@ -4,7 +4,7 @@
   "lang": "en",
   "uml": false,
   "yolo": false,
-  "round": 4,
+  "round": 5,
   "final": true,
   "artifact": null,
   "decisions": [
@@ -189,7 +189,56 @@
       "status": "decided",
       "choice": "Fails here, nothing else",
       "by": "source"
+    },
+    {
+      "id": "r5-thing-as-text",
+      "question": "How what travels is shown",
+      "status": "decided",
+      "choice": "A short text on the tag of the arrow, not a node with an icon",
+      "by": "assumption"
+    },
+    {
+      "id": "r5-wide-story",
+      "question": "A story wider than its column",
+      "status": "decided",
+      "choice": "Its own story, #17, added to the backlog",
+      "by": "assumption"
+    },
+    {
+      "id": "r5-source-shape",
+      "question": "Shape of the source of a step",
+      "status": "decided",
+      "choice": "The shape of the code of a piece",
+      "by": "source"
+    },
+    {
+      "id": "r5-missing-shown",
+      "question": "A step with no source",
+      "status": "decided",
+      "choice": "Shown in amber as no source, not refused here",
+      "by": "source"
+    },
+    {
+      "id": "r5-check-not-build",
+      "question": "A step source that is not found",
+      "status": "decided",
+      "choice": "Fails the check, does not stop the build",
+      "by": "assumption"
+    },
+    {
+      "id": "r5-shown-as-written",
+      "question": "How the source shows",
+      "status": "decided",
+      "choice": "File and pattern as written, no line number",
+      "by": "assumption"
+    },
+    {
+      "id": "r5-no-lock",
+      "question": "Step sources and the lock file",
+      "status": "decided",
+      "choice": "Not kept there",
+      "by": "assumption"
     }
   ],
-  "story": 3
+  "story": 4
 }

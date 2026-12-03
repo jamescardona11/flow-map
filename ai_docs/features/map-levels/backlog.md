@@ -24,3 +24,4 @@ Done for the whole backlog: the evals map (monobloco, `ai_docs/features/evals-fr
 14. As a person asking Claude for a map, I want Claude to settle the claim, the scenario and the reader before it draws, so that the map answers my question instead of listing everything. Requires: #1
 15. As a person who captured an app, I want to mark a numbered route through its screens, so that I can show one journey on top of everything that exists. Requires: #1
 16. As a reader of a system map, I want the steps of a story grouped by phase, so that I see the stages of the flow before its steps. Requires: #1
+17. As a reader of a system map, I want a story with many pieces side by side to fit beside its list of steps, so that I see the whole flow without scrolling sideways. Requires: #1
