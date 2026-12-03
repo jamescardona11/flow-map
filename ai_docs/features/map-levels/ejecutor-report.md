@@ -311,6 +311,24 @@ Seen by eye (supervisor): the page reads well: question, header, three rows, lon
 
 Risks seen, no test: the app shows a `rule` card as a service (`PIECE_TYPES` in `viewer.html` falls back) and the reader prints the raw type; a label and a card shape are one `PIECE_TYPES` entry plus CSS and a viewer-check scenario, left as a separate decision. The `have` dict of the checklist and `check` grow one entry per part.
 
+## Story 12 (`--yolo`: test list pruned by the supervisor)
+
+Commit `ef83cc3`. Skill and app.
+
+- [x] (1) The build writes `meta.depth` for each piece whose type can have a diagram (a type with `sequence`, `model` or `table` in the table of types) or whose page draws one; a note or external system that draws none records nothing; a session map records none. Test: `test_a_piece_records_the_generated_diagrams_of_its_page_…`.
+- [x] (2) The atlas says "N of M pieces have a diagram" in the top bar and marks a piece with none with an amber "no diagram" badge; a map that records no depth shows neither. Scenario: `atlasCountsThePiecesThatHaveADiagram`.
+- [x] (3) Pointing at a piece or moving the keyboard focus to it fades the arrows and pieces not around it; leaving restores; a click still opens the page. Scenario: `atlasFadesWhatIsNotAroundThePieceYouPointAt`.
+
+Evidence: red seen by the supervisor (176 python tests, 1 failure; both scenarios FAIL for missing behaviour; test files only additions); green run by the supervisor: unittest 176 OK, vitest 146, viewer-check 76 PASS and 0 FAIL, typecheck 48 as before; the two new scenarios fail against the production code of the previous commit (stashed) and `storyAtlasToggle` passes there; `PYTHONHASHSEED` 1 and 2 give identical `map.json`. Added lines: tests 129, code 48 (+1 doc row).
+
+Deviations, checked by the supervisor: (a) the new scenario `atlasCounts…` had a bug of its own from Phase 1 (it read `document.body.textContent`, which includes the inline script of the viewer, so the older-map half passed by chance before the code existed); fixed in two lines inside the new scenario. (b) `storyAtlasToggle`, an existing scenario, compared two atlases built from different sources; the badge makes each card taller, so the baseline now builds with the story and deletes `story` and `kind` from `map.json` (one existing line replaced by four). Both authorised by the supervisor.
+
+Decisions: the count is a grey pill in the top bar, visible with no menu opened (`#legend` of a map of pieces lives in the closed More menu); the fade is `opacity: .15` by a `data-focus` on the canvas and `data-from`/`data-to` on the arrows, so it survives an arrow being redrawn; keyboard focus counts only if `:focus-visible` so a click does not leave the fade stuck; "Who writes and reads it" is not counted as depth.
+
+Seen by eye (supervisor): the capture shows the pill "2 of 4 pieces have a diagram", the amber badge on `queue` and `worker`, and the other pieces and arrows faded around the piece pointed at.
+
+Risks seen, no test: the fade after dragging a piece (`redrawEdgesOf`), on session maps and inside an open level is untested; a faded piece still takes hover and click; a type that gets a new diagram part must be added to the rule that decides which pieces record depth; real evals map: every service without a diagram will carry the amber badge until it has one.
+
 ## Next step
 
-Next: story 12, the atlas shows only the arrows of the chosen piece.
+Next: story 13, session maps open on the story. Open decisions: BE4 (`kind` in map.json) and whether session maps are exempt from the `no_code` and `no_diagram` rules; it touches the live updater.
