@@ -29,6 +29,16 @@ flowmap.py add <folder> --id <screenId> --title "..." --flow "<Flow>" --image <p
 - When the tree shows something tappable that you will not explore now: `flowmap.py frontier <folder> --from A --action "tap «Filter»"`. It shows up in the map as a dotted "unexplored" branch and disappears on its own once you register it later with `add`/`link` using the same action. This way the map honestly says what is missing to cover the app.
 - `flowmap.py flow <folder> --id F --hide` leaves a flow hidden when the map opens, useful for historical material.
 
+### A numbered journey
+
+To show one path on top of everything captured, save it with `flowmap.py journey <folder> --id <id> --title "..." --step <screen> "<what happens>" ...`: one `--step` per screen, in order, at least one. Each step after the first must follow an edge the map already has (a journey creates no screen and no edge); an unknown screen or a step with no edge from the screen before it is refused, naming the screen and the step, and nothing is written. Running it again with the same `--id` replaces that journey. The app's Tour (button or `T`) walks it, shows the number of each journey screen (a screen visited twice keeps its first number) and lights the screen of the current step. It is for a map of screens: a map of pieces is refused.
+
+```
+flowmap.py journey flow-map/login --id wrong-password --title "A wrong password" \
+  --step a1-login "The person submits a wrong password" --step a2-error "The app says the credentials are invalid" \
+  --step a1-login "The person taps Retry"
+```
+
 ### Guided exploration
 
 Do not blindly crawl the whole app. Walk one flow at a time, with an agreed step budget, and record the rest as `frontier`. Deduplicate before adding: if the screen already exists with other data (another row of a list), it is the same screen, use `link`.

@@ -491,6 +491,8 @@
   .deck .tshot span { display:block; font-size:11px; color:var(--muted); padding:3px 6px; text-align:left; }
   body.touring #ask { display:none !important; }
   body.touring .node { opacity:.16; transition:opacity .2s; }
+  body.touring .node.tstep { opacity:.7; }
+  .node .jstep { position:absolute; left:-8px; top:26px; z-index:2; box-sizing:border-box; min-width:22px; height:22px; padding:0 5px; border-radius:11px; background:#e0a63a; color:#111; font:700 12px/22px system-ui; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none; }
   body.touring .node.ton2 { opacity:.7; }
   body.touring .node.ton { opacity:1; }
   body.touring .node.ton .piece { border-color:#e0a63a; box-shadow:0 0 0 4px rgba(224,166,58,.18); }
@@ -1466,8 +1468,28 @@ addEventListener('resize', () => { if (!$('nav').hidden && cur) selectOnMap(cur)
 const TOURS = (meta.walkthroughs || []).filter(t => t.steps?.length);
 const tourStep = () => tour?.steps[tourAt];
 const tourEdge = st => st?.from && DATA.edges.find(e => e.from === st.from && e.to === st.piece);
+// On a map of screens each screen of the journey shows the number of its first step; a map of pieces has its own story view and shows none.
+function journeyClear() {
+  document.querySelectorAll('.jstep').forEach(n => n.remove());
+  document.querySelectorAll('.tstep').forEach(n => n.classList.remove('tstep'));
+}
+function journeyPaint() {
+  journeyClear();
+  if (PIECES) return;
+  const first = new Map();
+  tour.steps.forEach((st, i) => { if (!first.has(st.piece)) first.set(st.piece, i + 1); });
+  first.forEach((number, id) => {
+    const node = nodeEl(id);
+    if (!node) return;
+    node.classList.add('tstep');
+    const badge = el('span', 'jstep', String(number));
+    badge.dataset.step = number;
+    node.appendChild(badge);
+  });
+}
 function tourPaint() {
   document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+  journeyPaint();
   const st = tourStep();
   if (!st) return;
   nodeEl(st.piece)?.classList.add('ton');
@@ -1529,6 +1551,7 @@ function tourEnd() {
   const e = tourEdge(tourStep());
   tour = null; document.body.classList.remove('touring'); $('tour').hidden = true;
   document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+  journeyClear();
   if (e) track(e, () => drawEdge(e));
   if (view === 'tour') { view = 'explain'; markView(); }
 }

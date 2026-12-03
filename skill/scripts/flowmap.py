@@ -408,6 +408,34 @@ def link(root, from_id, to_id, action, at=None):
     _save(root, data)
 
 
+def journey(root, journey_id, title, steps):
+    """Saves a numbered path over the screens that exist as a walkthrough in `meta.walkthroughs`; the same id replaces it.
+
+    It creates no screen and no edge: each step after the first must follow an edge the map already has."""
+    data = _load(root)
+    if any(s.get("meta", {}).get("kind") == "piece" for s in data["screens"]):
+        raise FlowMapError("this map is made of pieces (pieces.json): a journey is for a map of screens, and the next build of the pieces would erase it")
+    walkthrough_steps = []
+    for number, (screen_id, text) in enumerate(steps, 1):
+        if not any(s["id"] == screen_id for s in data["screens"]):
+            raise FlowMapError(f"step {number}: there is no screen '{screen_id}'")
+        step = {"piece": screen_id, "title": text}
+        if walkthrough_steps:
+            before = walkthrough_steps[-1]["piece"]
+            if not any(e["from"] == before and e["to"] == screen_id for e in data["edges"]):
+                raise FlowMapError(f"step {number}: there is no edge from '{before}' to '{screen_id}'")
+            step = {"piece": screen_id, "from": before, "title": text}
+        walkthrough_steps.append(step)
+    walkthrough = {"id": journey_id, "title": title, "steps": walkthrough_steps}
+    walkthroughs = data.setdefault("meta", {}).setdefault("walkthroughs", [])
+    index = next((i for i, w in enumerate(walkthroughs) if w["id"] == journey_id), None)
+    if index is None:
+        walkthroughs.append(walkthrough)
+    else:
+        walkthroughs[index] = walkthrough
+    _save(root, data)
+
+
 def set_flow_hidden(root, flow_id, hidden):
     data = _load(root)
     flow = next((f for f in data["flows"] if f["id"] == flow_id), None)
@@ -621,6 +649,8 @@ def _parser():
     command("html", (["--id"], required), (["--file"], required))
     command("link", (["--from"], dict(required=True, dest="from_id")), (["--to"], required), (["--action"], required), at)
     command("frontier", (["--from"], dict(required=True, dest="from_id")), (["--action"], required))
+    command("journey", (["--id"], required), (["--title"], required),
+            (["--step"], dict(nargs=2, action="append", required=True, metavar=("SCREEN", "TEXT"), help="one screen of the journey and what happens there; repeat it in order")))
     command("update", (["--id"], required), (["--image"], required), (["--tree"], {}))
     command("ack", (["--id"], required))
     command("check")
@@ -676,6 +706,8 @@ def main(argv=None):
             link(args.root, args.from_id, args.to, args.action, args.at)
         elif args.command == "frontier":
             frontier(args.root, args.from_id, args.action)
+        elif args.command == "journey":
+            journey(args.root, args.id, args.title, args.step)
         elif args.command == "baseline":
             set_baseline(args.root, args.id, args.image)
         elif args.command == "html":

@@ -389,6 +389,34 @@ async function replayPress(page: Page, how: "buttons" | "keys", move: keyof type
   await pressButton(page, move);
 }
 
+// A map of captured screens made with the skill's own commands: `main` holds a1 -> a2 -> a3 -> a1 and `side`, a screen no other one leads to.
+// With `journey` the map also says, in `meta.walkthroughs`, the numbered path a1, a2, a3, a1 (the shape `flowmap.py journey` writes).
+async function buildScreensMap(root: string, journey: boolean): Promise<string> {
+  const folder = join(root, "map"), image = join(root, "capture.png");
+  await writeFile(image, PNG);
+  await skillCli(["init", folder, "--title", "Screens"]);
+  const add = (id: string, from?: string) => skillCli(["add", folder, "--id", id, "--title", `Screen ${id}`, "--flow", "Main", "--image", image, ...(from ? ["--from", from, "--action", `go ${id}`] : [])]);
+  await add("a1"); await add("a2", "a1"); await add("a3", "a2"); await add("side");
+  await skillCli(["link", folder, "--from", "a3", "--to", "a1", "--action", "back"]);
+  if (journey) {
+    const map = JSON.parse(await readFile(join(folder, "map.json"), "utf8"));
+    map.meta = { walkthroughs: [{ id: "tour", title: "Tour", steps: [{ piece: "a1", title: "Start" }, { piece: "a2", from: "a1", title: "Second" }, { piece: "a3", from: "a2", title: "Third" }, { piece: "a1", from: "a3", title: "Back" }] }] };
+    await writeFile(join(folder, "map.json"), JSON.stringify(map));
+  }
+  return folder;
+}
+// What the board shows of each screen: the number of its badge (`[data-step]`), whether the tour lights it, and its opacity once the fade has ended.
+const journeyLook = async (page: Page) => {
+  const read = () => page.evaluate(() => Object.fromEntries(["a1", "a2", "a3", "side"].map((id) => {
+    const node = document.getElementById("node-" + id)!;
+    return [id, { step: node.querySelector("[data-step]")?.textContent ?? null, lit: node.classList.contains("ton"), opacity: Number(getComputedStyle(node).opacity) }];
+  })));
+  let last = JSON.stringify(await read());
+  for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 150)); const now = JSON.stringify(await read()); if (now === last) break; last = now; }
+  return JSON.parse(last) as Record<string, { step: string | null; lit: boolean; opacity: number }>;
+};
+const badgesInPage = (page: Page) => page.evaluate(() => document.querySelectorAll("[data-step]").length);
+
 const scenarios: Record<string, () => Promise<string>> = {
   // SP1: a map that was never linked can still ask Claude (the app's own worker)
   async unlinkedCanAsk() {
@@ -3574,6 +3602,61 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("the page of b opens", () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return !r.hidden && r.getClientRects().length > 0 && r.dataset.piece === "b"; }), 3000)
         .catch(() => say("a click on b, which is being pointed at, did not open its page"));
     } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The tour of a map of screens that has a journey numbers each screen of it (a screen seen twice keeps its first number), lights the one of the step, and the numbers go with the tour
+  async journeyNumbersTheScreensOfTheTour() {
+    const root = await mkdtemp(join(tmpdir(), "fe-journey-"));
+    const w = await openedMap(root, await buildScreensMap(root, true));
+    const problems: string[] = [];
+    const say = (m: string) => problems.push(m);
+    try {
+      await until("the four screens are drawn", async () => (await w.page.locator(".node").count()) === 4);
+      if (!(await w.page.locator("#tourBtn").isVisible())) say("a map of screens with a journey has no tour button");
+      else await w.page.click("#tourBtn");
+      await until("the tour runs", () => w.page.evaluate(() => document.body.classList.contains("touring"))).catch(() => say("the tour did not start"));
+      const first = await journeyLook(w.page);
+      const steps = JSON.stringify(Object.fromEntries(Object.entries(first).map(([id, l]) => [id, l.step])));
+      if (steps !== JSON.stringify({ a1: "1", a2: "2", a3: "3", side: null })) say(`the numbers on the screens at step 1: ${steps}, expected a1 1 (not 4), a2 2, a3 3 and none on side`);
+      if (!first.a1!.lit || first.a2!.lit || first.a3!.lit) say(`at step 1 only a1 is lit: ${JSON.stringify(Object.entries(first).map(([id, l]) => [id, l.lit]))}`);
+      if (first.a2!.opacity <= 0.5 || first.a3!.opacity <= 0.5) say(`a screen of the journey that is not the current one fades out: a2 ${first.a2!.opacity}, a3 ${first.a3!.opacity}`);
+      if (first.side!.opacity > 0.5) say(`a screen outside the journey is not dimmed: side ${first.side!.opacity}`);
+      await w.page.keyboard.press("ArrowRight");
+      await until("step 2 lights a2", () => w.page.evaluate(() => document.getElementById("node-a2")!.classList.contains("ton"))).catch(() => say("the next step did not light a2"));
+      const second = await journeyLook(w.page);
+      if (second.a1!.step !== "1" || second.a2!.step !== "2" || !second.a2!.lit || second.a1!.lit) say(`at step 2: ${JSON.stringify(second)}`);
+      await w.page.keyboard.press("Escape");
+      await until("the tour ends", () => w.page.evaluate(() => !document.body.classList.contains("touring"))).catch(() => say("Escape did not end the tour"));
+      const left = await badgesInPage(w.page);
+      if (left) say(`${left} numbers stay on the board after the tour ends`);
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Nothing new shows on a map of screens with no journey (no tour button, no number) nor on a map of pieces whose tour runs (no number)
+  async journeyShowsNothingWithoutAJourney() {
+    const root = await mkdtemp(join(tmpdir(), "fe-nojourney-")), piecesRoot = await mkdtemp(join(tmpdir(), "fe-nojourney-pieces-"));
+    const w = await openedMap(root, await buildScreensMap(root, false));
+    const problems: string[] = [];
+    const say = (m: string) => problems.push(m);
+    try {
+      await until("the four screens are drawn", async () => (await w.page.locator(".node").count()) === 4);
+      if (await w.page.locator("#tourBtn").isVisible()) say("a map of screens with no journey shows the tour button");
+      await w.page.keyboard.press("t");
+      await new Promise((r) => setTimeout(r, 300));
+      if (await w.page.evaluate(() => document.body.classList.contains("touring"))) say("the key t starts a tour on a map of screens with no journey");
+      if (await badgesInPage(w.page)) say("a map of screens with no journey shows numbers");
+
+      await w.open(await buildPiecesMap(piecesRoot, {
+        nodes: [piece("api", "Core"), piece("db", "Core")], edges: [{ from: "api", to: "db", label: "writes", kind: "write" }],
+        walkthroughs: [{ id: "t", title: "T", steps: [{ piece: "api", title: "api", note: "n" }, { piece: "db", from: "api", title: "db", note: "n" }] }] }));
+      await w.page.goto(w.base + "/");
+      await until("the pieces are drawn", () => w.page.evaluate(() => !!document.getElementById("node-api") && !!document.getElementById("node-db")));
+      await w.page.evaluate(() => (document.querySelector('#viewSel [data-view="tour"]') as HTMLElement).click());
+      await until("the tour of the pieces runs", () => w.page.evaluate(() => document.body.classList.contains("touring") && !!document.querySelector(".node.ton"))).catch(() => say("the tour of the map of pieces did not start"));
+      if (await badgesInPage(w.page)) say("the tour of a map of pieces shows numbers");
+    } finally { await w.close(); await rm(piecesRoot, { recursive: true, force: true }); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },

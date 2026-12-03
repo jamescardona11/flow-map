@@ -35,7 +35,7 @@ This folder is the contract between the skill (which writes it) and the Flow Map
   "platform": "web",                       // web | ios | android
   "kind": "system",                        // optional; written by the build of a map of pieces that is not a live session; a map that says none is read as before. The app does not read it
   "story": { "flow": "turn", "claim": "…" },  // optional, on a system map or a live session map: the walkthrough (meta.walkthroughs[].id) the app opens on, and its claim; copied from pieces.json
-  "meta": { "subtitle": "iPhone 16 Pro · 1.24.4", "blocks": ["Pro required"], "status": "partial" },  // optional, free-form; the app uses subtitle and blocks
+  "meta": { "subtitle": "iPhone 16 Pro · 1.24.4", "blocks": ["Pro required"], "status": "partial" },  // optional, free-form; the app uses subtitle, blocks and walkthroughs (written on a map of screens by `journey`)
   "entry": "a1-choose-institution",       // first screen added; the app opens here
   "flows":   [{ "id": "sign-in", "title": "Sign in", "color": "#5aa9e6", "hidden": true }],  // hidden: the app hides it on open
   "screens": [{
@@ -96,6 +96,7 @@ Known limitation: dynamic data that is text (names, written dates) does mark `ch
 | `status <dir> [--older DAYS]` | changed screens and pending branches; with `--older`, also the screens captured more than DAYS days ago, with their age (`age unknown` if `capturedAt` is missing) |
 | `check <dir>` | validates; exits with code 1 if there are problems |
 | `thumbs <dir>` | creates the missing thumbnails (`add` and `update` already create them) |
+| `journey <dir> --id J --title T --step SCREEN "text" [--step ...]` | saves a numbered path over the screens that exist as a walkthrough of `meta.walkthroughs` (`{id, title, steps: [{piece: <screen id>, from?: <screen before>, title}]}`; the first step has no `from`); the same `--id` replaces it. Each step after the first must follow an existing edge: an unknown screen, a step with no edge from the previous one, or a map of pieces is refused (exit 1, naming the screen and the step, writing nothing). Creates no screen and no edge. The app's Tour shows it, numbering the screens |
 | `flow <dir> --id F --hide\|--show` | hides or shows a flow when the map opens in the app |
 | `hotspots <dir> [--overwrite]` | derives `at` for each edge by finding, in the source tree, the element the action names; only with trees that carry `Role "label" (x, y, w, h)` frames and if the match is unique; grows tiny elements to a minimum tappable size |
 | `add ... --html FILE` / `html <dir> --id --file FILE` | copies a self-contained HTML mock to `screens-src/<id>.html` and sets `screens[].html`; rejects (exit code 1, writing nothing) anything that loads external resources (`<script src>`, `<link href>`, `@import`, non-`data:` `url()`/`src`, `iframe/object/embed`), anything that is not `.html`/`.htm` or exceeds 5 MB; `update` and `ack` do not touch it |

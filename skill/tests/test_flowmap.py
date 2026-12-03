@@ -294,6 +294,55 @@ class FlowMapTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertTrue(any(all(word in line for word in named) for line in out.getvalue().splitlines()), out.getvalue())
 
+    def test_journey_saves_a_walkthrough_over_existing_edges_replaces_it_by_id_and_refuses_what_the_map_does_not_have(self):
+        for screen_id, from_id in (("a", None), ("b", "a"), ("c", "b"), ("d", None)):
+            self.add(screen_id, **({"from_id": from_id, "action": f"go {screen_id}"} if from_id else {}))
+        self.cli("link", self.root, "--from", "c", "--to", "a", "--action", "back")
+        self.cli("link", self.root, "--from", "d", "--to", "d", "--action", "refresh")
+        flowmap._save(self.root, {**self.data(), "meta": {"subtitle": "iPhone"}})
+
+        def journey(journey_id, title, *steps):
+            return self.cli("journey", self.root, "--id", journey_id, "--title", title, *[part for screen, text in steps for part in ("--step", screen, text)])
+
+        code, _, err = journey("tour", "Tour", ("a", "Start"), ("b", "Second"), ("c", "Third"), ("a", "Back"))
+        self.assertEqual((code, err), (0, ""))
+        tour = {"id": "tour", "title": "Tour", "steps": [
+            {"piece": "a", "title": "Start"}, {"piece": "b", "from": "a", "title": "Second"}, {"piece": "c", "from": "b", "title": "Third"}, {"piece": "a", "from": "c", "title": "Back"}]}
+        self.assertEqual(self.data()["meta"], {"subtitle": "iPhone", "walkthroughs": [tour]})
+
+        self.assertEqual(journey("tour", "Short", ("a", "Only"))[0], 0)  # the same id replaces it, and one step is a journey
+        short = {"id": "tour", "title": "Short", "steps": [{"piece": "a", "title": "Only"}]}
+        self.assertEqual(self.data()["meta"]["walkthroughs"], [short])
+        self.assertEqual(journey("loop", "Loop", ("d", "Here"), ("d", "Again"))[0], 0)  # a repeated screen follows its own edge
+        self.assertEqual([w["id"] for w in self.data()["meta"]["walkthroughs"]], ["tour", "loop"])
+
+        before = self.data()["meta"]
+        self.add("e", from_id="c", action="go e")
+        self.cli("link", self.root, "--from", "e", "--to", "a", "--action", "back")
+        self.cli("update", self.root, "--id", "a", "--image", self.png("a2.png", shade=90))
+        self.assertEqual(self.data()["meta"], before)
+        self.assertEqual(self.cli("check", self.root), (0, "ok\n", ""))
+
+        pieces_root = Path(self.tmp.name) / "pieces"
+        flowmap.init(pieces_root, title="Pieces", platform="web")
+        flowmap.add(pieces_root, "api", title="api", flow="Core", image=self.png("api.png"), meta={"kind": "piece", "type": "service"})
+        snapshot = lambda root: {str(p.relative_to(root)): p.read_bytes() for p in sorted(Path(root).rglob("*")) if p.is_file()}
+        refusals = (
+            ("a screen the map does not have", self.root, [("a", "x"), ("ghost", "y")], ("ghost", "step 2")),
+            ("a step with no edge from the screen before it", self.root, [("a", "x"), ("c", "y")], ("a", "c", "step 2")),
+            ("an edge that runs the other way", self.root, [("b", "x"), ("a", "y")], ("b", "a", "step 2")),
+            ("a repeated screen with no edge to itself", self.root, [("a", "x"), ("a", "y")], ("a", "step 2")),
+            ("a map whose screens are pieces", pieces_root, [("api", "x")], ("pieces",)),
+        )
+        for name, root, steps, words in refusals:
+            with self.subTest(name):
+                saved = snapshot(root)
+                code, _, err = self.cli("journey", root, "--id", "bad", "--title", "Bad", *[part for screen, text in steps for part in ("--step", screen, text)])
+                self.assertEqual(code, 1)
+                for word in words:
+                    self.assertIn(word, err)
+                self.assertEqual(snapshot(root), saved)
+
     def test_cli_roundtrip(self):
         cli = [sys.executable, str(SCRIPTS / "flowmap.py")]
         root = Path(self.tmp.name) / "cli"
