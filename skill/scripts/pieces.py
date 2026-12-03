@@ -211,6 +211,11 @@ def _items(owner, name, label, bad, required=False):
     return []
 
 
+def _arrows(piece_id, steps):
+    """The steps of a flow that name `piece_id` with an arrow, as (number in the flow, step): `from` is set, it is not the piece itself, and one end is `piece_id`."""
+    return [(i, s) for i, s in enumerate(steps, 1) if s.get("from") and s["from"] != s["piece"] and piece_id in (s["from"], s["piece"])]
+
+
 def check(arch, mp):
     bad = []
     node_list, edges = _items(arch, "nodes", "pieces.json", bad, required=True), _items(arch, "edges", "pieces.json", bad, required=True)
@@ -226,6 +231,7 @@ def check(arch, mp):
         if not flowmap.ID_PATTERN.match(n["id"]): bad.append(f"{n['id']}: an id is lowercase letters, digits and hyphens")
         if not _one_of(n.get("type"), TYPES): bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
         _check_life(n["id"], n, STATUSES, bad)
+        if "no_diagram" in n and not _is_text(n["no_diagram"]): bad.append(f"{n['id']}: no_diagram must be a short text")
         if not _is_text(n.get("title")): bad.append(f"{n['id']}: needs a title (text)")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
         if len(_items(n, "lines", n["id"], bad)) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
@@ -248,9 +254,11 @@ def check(arch, mp):
     story = arch.get("story")
     story_flow = story.get("flow") if isinstance(story, dict) else None  # a flow that is unknown or a trace is refused below, and judged by nothing here
     declared = {t["id"] for t in tours if not t.get("real")}  # a trace is a capture, not a flow somebody wrote
+    story_steps = None
     for t in tours:
         is_story = _one_of(story_flow, declared) and t["id"] == story_flow and not t.get("real")
         steps = _items(t, "steps", f"walkthrough {t['id']}", bad, required=True)
+        if is_story: story_steps = steps
         if is_story and len(steps) > STORY_STEPS: bad.append(f"walkthrough {t['id']}: the story has {len(steps)} steps; {STORY_STEPS} is the most")
         for i, st in enumerate(steps, 1):
             if is_story:
@@ -269,6 +277,10 @@ def check(arch, mp):
                 else:
                     if not _is_text(failure.get("note")): bad.append(f"walkthrough {t['id']} step {i}: fails needs a note (text) that says what shows the failure")
                     if not _one_of(failure.get("evidence"), EVIDENCE): bad.append(f"walkthrough {t['id']} step {i}: fails evidence must be one of {sorted(EVIDENCE)}")
+    if story_steps is not None and not arch.get("session"):  # a piece of a type that needs a sequence must have one in the story, or say why not
+        for n in node_list:
+            if _one_of(n.get("type"), TYPES) and "sequence" in TYPES[n["type"]] and "no_diagram" not in n and not _arrows(n["id"], story_steps):
+                bad.append(f"{n['id']}: no sequence: no step of the story names it with an arrow; say why in no_diagram")
     if "story" in arch:
         story = arch["story"]
         if not isinstance(story, dict): bad.append("story: must be an object {flow, claim}")
@@ -418,7 +430,7 @@ def sequence(n, arch, nodes):
     story = arch.get("story")
     if arch.get("session") or not isinstance(story, dict): return ""
     steps = next((t["steps"] for t in arch.get("walkthroughs", []) if t["id"] == story.get("flow")), [])
-    arrows = [(i, s) for i, s in enumerate(steps, 1) if s.get("from") and s["from"] != s["piece"] and n["id"] in (s["from"], s["piece"])]
+    arrows = _arrows(n["id"], steps)
     if not arrows: return ""
     columns = [n["id"]]
     for _, s in arrows:

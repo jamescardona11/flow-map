@@ -47,6 +47,14 @@ def story_step(**fields):
     return {key: value for key, value in step.items() if value is not None}
 
 
+NO_DIAGRAM = "No step of the story involves it."
+
+
+def extra_piece(id, type, **fields):
+    """A piece to add to the nodes of SOURCE."""
+    return {"id": id, "view": "System", "type": type, "title": id, "summary": f"The {id}.", **fields}
+
+
 @contextlib.contextmanager
 def file_size_limit(nbytes):
     """Every write of this process that would make a file longer than `nbytes` fails midway with OSError (a full disk, in small)."""
@@ -252,6 +260,34 @@ class PiecesTest(unittest.TestCase):
                 self.write(source)
                 self.assertEqual(pieces.problems(str(self.root)), [])
 
+    def test_refuses_a_story_piece_that_needs_a_sequence_and_has_none_and_gives_no_reason_naming_the_piece_and_passes_it_when_it_says_why_in_no_diagram(self):
+        def story_with(*pieces, **kwargs): return {**self.story_source([story_step()], **kwargs), "nodes": SOURCE["nodes"] + list(pieces)}
+        sampler, person = extra_piece("sampler", "service"), extra_piece("person", "actor")
+        origin_less = lambda **kwargs: self.story_source([story_step(piece="api", **{"from": None})], **kwargs)  # the only step that names api has no origin: not an arrow
+        for case, source, named in (("a service no step names", story_with(sampler), "sampler"),
+                                    ("an actor no step names", story_with(person), "person"),
+                                    ("a service whose only step has no origin", origin_less(), "api"),
+                                    ("a service that only a flow that is not the story names with an arrow", origin_less(other_steps=[story_step()]), "api")):
+            with self.subTest(refused=case):
+                self.assert_refused(source, named, "no sequence")
+        for case, source in (("a service the story names as an origin", story_with()),
+                             ("a service and an actor that say why they have no diagram", story_with({**sampler, "no_diagram": NO_DIAGRAM}, {**person, "no_diagram": NO_DIAGRAM}))):
+            with self.subTest(passes=case):
+                self.write(source)
+                self.assertEqual(pieces.problems(str(self.root)), [])
+
+    def test_judges_no_piece_for_a_diagram_on_a_map_with_no_story_or_a_session_map_or_for_a_type_that_needs_no_sequence(self):
+        unnamed_service_and_actor = [extra_piece("sampler", "service"), extra_piece("person", "actor")]
+        unnamed_others = [extra_piece("store", "database"), extra_piece("outside", "external"), extra_piece("memo", "note")]
+        story = self.story_source([story_step()])
+        no_story = {**SOURCE, "walkthroughs": [{"id": "w", "title": "W", "steps": [story_step()]}]}
+        for case, source in (("a map with no story", {**no_story, "nodes": SOURCE["nodes"] + unnamed_service_and_actor}),
+                             ("a session map that has a story", {**story, "session": {"cwd": "/work", "day": "2026-12-03"}, "nodes": SOURCE["nodes"] + unnamed_service_and_actor}),
+                             ("a database, an external system and a note that no step names", {**story, "nodes": SOURCE["nodes"] + unnamed_others})):
+            with self.subTest(case):
+                self.write(source)
+                self.assertEqual(pieces.problems(str(self.root)), [])
+
     def test_a_decision_and_a_risk_keep_their_tags_and_a_tag_with_a_bar_is_refused_naming_the_item(self):
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced", "tags": ["shop", "PHI"]}
         risk = {**SOURCE["risks"][0], "tags": ["shop"]}
@@ -381,6 +417,9 @@ class PiecesTest(unittest.TestCase):
             (node(deduced=["colour"]), ("api", "deduced", "colour")),
             (node(deduced=["code", ["x"]]), ("api", "deduced")),
             (node(deduced="code"), ("api", "deduced")),
+            (node(no_diagram=""), ("api", "no_diagram")),  # an empty text is no reason, on a map with no story too
+            (node(no_diagram=3), ("api", "no_diagram")),
+            (node(no_diagram=["x"]), ("api", "no_diagram")),
         ]
         for source, named in rows:
             with self.subTest(source=source, named=named):
@@ -470,7 +509,7 @@ class PiecesTest(unittest.TestCase):
         def piece(id, type, **fields): return {"id": id, "view": "System", "type": type, "title": id, "summary": f"The {id}.", **fields}
         nodes = [piece("api", "service", facts=facts, code=code), piece("db", "database"), piece("sampler", "service"), piece("ext", "external", facts=facts),
                  piece("person", "actor"), piece("memo", "note")]
-        with_story = {**self.story_source([story_step()]), "nodes": nodes}  # the story is api → db: only those two have a sequence
+        with_story = {**self.story_source([story_step()]), "nodes": [{**n, "no_diagram": NO_DIAGRAM} if n["id"] in ("sampler", "person") else n for n in nodes]}  # the story is api → db: only those two have a sequence
         without_story = {**SOURCE, "nodes": nodes}
         cases = [
             ("a service that has everything, and a sequence", with_story, "api", [present("summary"), present("facts"), present("code"), present("sequence")]),
@@ -496,7 +535,7 @@ class PiecesTest(unittest.TestCase):
     def test_a_part_the_source_lists_as_deduced_reads_deduced_in_amber_on_its_line_and_stays_on_the_page_and_a_deduced_part_that_is_also_missing_reads_missing(self):
         facts, code = [{"k": "Tables", "v": "ledger rows"}], [{"path": "a.py", "pattern": "^x"}]
         def piece(id, **fields): return {"id": id, "view": "System", "type": "service", "title": id, "summary": f"The {id}.", **fields}
-        source = {**self.story_source([story_step()]), "nodes": [piece("api", facts=facts, code=code, deduced=["facts"]), piece("db", type="database"), piece("sampler", deduced=["facts", "sequence"])]}
+        source = {**self.story_source([story_step()]), "nodes": [piece("api", facts=facts, code=code, deduced=["facts"]), piece("db", type="database"), piece("sampler", deduced=["facts", "sequence"], no_diagram=NO_DIAGRAM)]}
         pages = self.built_pages(source, "deduced")
         self.assertEqual(self.checklist_of(pages["api"]), [
             ("summary", "summary · present", False), ("facts", "facts · deduced, not checked", True), ("code", "code · present", False), ("sequence", "sequence · present", False)])
@@ -540,7 +579,7 @@ class PiecesTest(unittest.TestCase):
 
     def test_a_piece_page_has_no_sequence_when_no_story_step_names_it_with_an_arrow_or_the_map_has_no_story_or_only_another_walkthrough_and_the_same_source_built_twice_gives_the_same_page(self):
         evals, session = example("evals-story"), example("session-story")
-        origin_less = self.story_source([story_step(piece="api", **{"from": None})], other_steps=[story_step()])
+        origin_less = {**self.story_source([story_step(piece="api", **{"from": None})], other_steps=[story_step()]), "nodes": [{**SOURCE["nodes"][0], "no_diagram": NO_DIAGRAM}, SOURCE["nodes"][1]]}
         no_story = {**SOURCE, "walkthroughs": [{"id": "w", "title": "W", "steps": [story_step()]}]}
         for name, source, piece_ids in (("evals", evals, ["sampler"]),  # no step names it
                                         ("session", session, ["person"]),

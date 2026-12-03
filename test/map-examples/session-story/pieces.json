@@ -9,7 +9,8 @@
    "lines": [
     "asks for work"
    ],
-   "summary": "The person who talks to Claude."
+   "summary": "The person who talks to Claude.",
+   "no_diagram": "Its only step has no origin, so no arrow names it."
   },
   {
    "id": "claude",

@@ -99,7 +99,8 @@
    "lines": [
     "picks real sessions"
    ],
-   "summary": "Proposes sessions to become samples; not part of the story."
+   "summary": "Proposes sessions to become samples; not part of the story.",
+   "no_diagram": "No step of the story involves it."
   }
  ],
  "edges": [
