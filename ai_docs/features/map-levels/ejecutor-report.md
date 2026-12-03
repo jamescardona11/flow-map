@@ -245,6 +245,22 @@ Seen by eye: the page of `runner` shows `facts · missing` and `code · missing`
 
 Risks seen, no test: the page already used amber for "code changed", "not found" and "replaced", so amber is not yet only "deduced or missing"; `TYPES` has a twin `PIECE_TYPES` in `viewer.html` with no link between them.
 
+## Story 8 (`--yolo`: test list pruned by the supervisor)
+
+Base: after story 7. Commit `c5da28a`. Skill only.
+
+- [x] (1) With a story, a piece of a type that needs a sequence that no step names with an arrow and gives no reason fails the check, naming the piece. Test: `test_refuses_a_story_piece_that_needs_a_sequence_…`.
+- [x] (2) With `no_diagram` it passes; an empty or non-text reason is refused naming the piece and the field. Tests: same test and 3 rows of the malformed-source table.
+- [x] (3) No story, a session map, or a type that needs no sequence are not judged. Test: `test_judges_no_piece_for_a_diagram_on_a_map_with_no_story_…`.
+
+Evidence: red seen by the supervisor (170 tests, 7 failures); green run by the supervisor: unittest 170 OK, vitest 146, viewer-check 74 PASS, typecheck 48 as before; the test file has the same `git hash-object` at red and at green.
+
+Deviation, checked by the supervisor: three existing tests got `no_diagram` data in Phase 1 (the piece that has no sequence on purpose); the supervisor compared the removed lines: exactly those three lines, each extended, no assertion changed. The two examples gained `no_diagram` on `sampler` and `person`.
+
+On a copy of the real evals map with a story added, `--check` prints 16 lines: 8 for the steps without code (story 5) and 8 for the services the story does not name: sampler, policy, entradas, dataset, optimizer, blind, monitoring, local. Three of them (sampler, policy, entradas) are named in the second walkthrough, which is not the story, so they still fail: the intended reading.
+
+Risks seen, no test: a story flow whose `steps` is not a list gives every service a "no sequence" line on top of its own problem (noise on a map already refused); the table of types and the `have` dict of the checklist both know the parts: when #9 to #11 add diagram parts they should become one part → predicate map.
+
 ## Next step
 
-Next: story 8, the check fails when a piece lacks its diagram and gives no reason.
+Next: story 9, the page of a data store.
