@@ -1136,7 +1136,7 @@ function drawFrontier(id) {
 // Pointing at a piece, or moving the keyboard focus to it, fades the arrows that do not touch it and the pieces that are not at the end of one of its arrows.
 // Only classes change (`faded`, on the drawn elements, and `data-focus` on the canvas): nothing is drawn again and nothing moves. An arrow that is drawn again is painted as it is made.
 let pointed = null, focused = null;
-const focusedPiece = () => pointed ?? focused;
+const focusedPiece = () => PIECES ? pointed ?? focused : null;  // a map of screens does not fade
 const touches = (from, to, id) => from === id || to === id;
 function paintFocus() {
   const id = focusedPiece();

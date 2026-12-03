@@ -3697,6 +3697,27 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // The fade is a feature of the atlas of pieces: pointing at a screen of a map of screens, or moving the keyboard focus to it, leaves every screen and arrow as it is
+  async mapOfScreensDoesNotFadeWhatYouPointAt() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const root = await mkdtemp(join(tmpdir(), "fe-screens-fade-"));
+    const w = await openedMap(root, await buildScreensMap(root, false));
+    const fade = (page: Page) => page.evaluate(() => ({ focus: document.getElementById("canvas")!.dataset.focus ?? null, faded: document.querySelectorAll("#canvas .faded").length }));
+    try {
+      await until("the four screens are drawn", async () => (await w.page.locator(".node").count()) === 4);
+      await w.page.hover("#node-a2");
+      await new Promise((r) => setTimeout(r, 300));
+      const pointed = await fade(w.page);
+      if (pointed.focus !== null || pointed.faded) say(`pointing at a2 leaves data-focus ${JSON.stringify(pointed.focus)} and ${pointed.faded} faded elements, expected none`);
+      await w.page.hover("#q");
+      await w.page.locator("#node-a2").focus();
+      await new Promise((r) => setTimeout(r, 300));
+      const focused = await fade(w.page);
+      if (focused.focus !== null || focused.faded) say(`the focus on a2 leaves data-focus ${JSON.stringify(focused.focus)} and ${focused.faded} faded elements, expected none`);
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // The tour of a map of screens that has a journey numbers each screen of it (a screen seen twice keeps its first number), lights the one of the step, and the numbers go with the tour
   async journeyNumbersTheScreensOfTheTour() {
     const root = await mkdtemp(join(tmpdir(), "fe-journey-"));
