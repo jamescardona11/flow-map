@@ -3541,6 +3541,76 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // With the story open, Tab never lands on the atlas under it: from the Atlas/Story button the first Tab lands on a control of the story and ten Tabs stay inside the story or the header.
+  // Back in the atlas, the pieces of the atlas can be reached with Tab again.
+  async storyKeepsTheAtlasOutOfTheTabOrder() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    // where the focus is, as the reader of a screen would be told: the id of the element, and the part of the page it is in
+    const focus = () => w.page.evaluate(() => {
+      const e = document.activeElement as HTMLElement | null;
+      return { id: e?.id ?? "", part: e?.closest("#story") ? "story" : e?.closest("header") ? "header" : "elsewhere", atlasPiece: !!e?.closest("#canvas .node") };
+    });
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await w.page.locator("#storyBtn").focus();
+      for (let n = 1; n <= 10; n++) {
+        await w.page.keyboard.press("Tab");
+        const now = await focus();
+        if (now.atlasPiece) { say(`Tab ${n} from the Atlas button landed on the atlas piece ${now.id} under the story`); break; }
+        if (n === 1 && now.part !== "story") say(`the first Tab from the Atlas button landed on ${JSON.stringify(now)}, not on a control of the story`);
+        if (now.part === "elsewhere") { say(`Tab ${n} from the Atlas button left the story and the header: ${JSON.stringify(now)}`); break; }
+      }
+
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is drawn", () => w.page.evaluate(() => Array.from(document.querySelectorAll("#canvas .node")).some((n) => n.getClientRects().length > 0)));
+      await w.page.locator("#storyBtn").focus();
+      let reached = false;
+      for (let n = 1; n <= 40 && !reached; n++) { await w.page.keyboard.press("Tab"); reached = (await focus()).atlasPiece; }
+      if (!reached) say("back in the atlas, 40 Tabs from the Story button did not reach a piece of the atlas");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // With the story open, Tab reaches a piece of the drawing and Enter (or Space) opens its page; Tab reaches a step of the list and Enter takes the replay to that step
+  async storyPiecesAndStepsWorkFromTheKeyboard() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, STEP = 3, say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const reader = () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return { open: !r.hidden && r.getClientRects().length > 0, piece: r.dataset.piece ?? null }; });
+    // Tab from the Atlas/Story button until the focus is on (or inside) what `where` finds, at most `limit` times; returns whether it got there
+    const tabTo = async (where: () => Promise<boolean>, limit = 60) => {
+      await w.page.locator("#storyBtn").focus();
+      for (let n = 0; n < limit; n++) { await w.page.keyboard.press("Tab"); if (await where()) return true; }
+      return false;
+    };
+    const onPiece = (id: string) => () => w.page.evaluate((p: string) => !!document.activeElement?.closest(`#story [data-piece="${p}"]`), id);
+    const onStep = (n: number) => () => w.page.evaluate((k: number) => {
+      const lines = Array.from(document.querySelectorAll("#story ol[data-steps] > li:not([data-phase])"));
+      return document.activeElement?.closest("#story ol[data-steps] > li") === lines[k - 1];
+    }, n);
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      for (const { key, piece } of [{ key: "Enter", piece: "gateway" }, { key: "Space", piece: "runner" }]) {
+        if (!(await tabTo(onPiece(piece)))) { say(`${key}: Tab did not reach the piece ${piece} of the story`); continue; }
+        await w.page.keyboard.press(key);
+        const opened = await until("the page of the piece opens", async () => (await reader()).open, 2000).then(() => true, () => false);
+        if (!opened || (await reader()).piece !== piece) say(`${key} on the piece ${piece} did not open its page: ${JSON.stringify(await reader())}`);
+        await w.page.keyboard.press("Escape");
+        await until("the page of the piece closes", async () => !(await reader()).open, 2000).catch(() => say(`${key}: Escape did not close the page of ${piece}`));
+      }
+
+      if (!(await tabTo(onStep(STEP)))) say(`Tab did not reach step ${STEP} of the list`);
+      else {
+        await w.page.keyboard.press("Enter");
+        const wrong = replayProblems(story, await replayLook(w.page), STEP);
+        if (wrong.length) say(`Enter on step ${STEP} of the list: ${wrong.join("; ")}`);
+      }
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // The map of a Claude session (its source has `session`) that names a story opens on it like a system map: the replay, the failing steps and a click on a piece work; the same
   // session map with no story opens on the atlas, with no control to the story
   async sessionMapOpensOnItsStory() {

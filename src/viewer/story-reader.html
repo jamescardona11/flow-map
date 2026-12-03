@@ -29,6 +29,8 @@
   #story ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
   #story li { display:flex; gap:10px; align-items:flex-start; padding:6px 8px; border-radius:8px; cursor:pointer; }
   #story li:hover { background:var(--panel2); }
+  /* inside the box: the column and the drawing scroll, so an outline drawn outside the edge would be cut off */
+  #story .sp:focus-visible, #story li:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
   /* the name of a phase heads its steps in the list: a label, not a line to click */
   #story li[data-phase] { display:block; padding:10px 8px 0; border-radius:0; cursor:default; color:var(--muted); font:600 12px/1.3 system-ui; letter-spacing:.04em; text-transform:uppercase; }
   #story li[data-phase]:hover { background:none; }
@@ -103,6 +105,13 @@
     return [start, { x: start.x, y: start.y + k }, { x: end.x, y: end.y - k }, end];
   }
 
+  // A piece or a line of the list is a button for the keyboard too: Tab reaches it, Enter and Space do what a click does.
+  const pressable = e => {
+    e.tabIndex = 0;
+    e.setAttribute('role', 'button');
+    e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); e.click(); } };
+  };
+
   // The replay: no step (every step shown) or step k. It only marks and dims what is already drawn.
   let shown = null;
   const counter = el('span', 'where'), back = el('button', '', 'Back'), next = el('button', '', 'Next'), showAll = el('button', '', 'Show all');
@@ -146,6 +155,7 @@
     const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)),
       el('div', '', null, el('b', '', plain(s)), ...travelsOf(s, i + 1), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : []), source));
     line.onclick = () => replay(i + 1);
+    pressable(line);
     list.appendChild(line);
   });
   const strip = el('div', 'phases', null, ...phases.map(p => { const chip = el('button', '', p.name); chip.onclick = () => replay(p.first); return chip; }));
@@ -168,6 +178,7 @@
       const box = el('div', 'sp', byId[id].title);
       box.dataset.piece = id;
       box.onclick = () => openNav(id, true);
+      pressable(box);
       Object.assign(box.style, { left: p.x - PIECE_W / 2 + 'px', top: p.y + 'px', width: PIECE_W + 'px', height: PIECE_H + 'px' });
       drawing.appendChild(box);
       taken.push({ x: p.x - PIECE_W / 2 - GAP, y: p.y - GAP, w: PIECE_W + 2 * GAP, h: PIECE_H + 2 * GAP });
@@ -223,6 +234,8 @@
   const drawIfTheColumnChanged = () => { if (!story.hidden && main.clientWidth !== laidFor) draw(); };
   const show = open => {
     story.hidden = !open;
+    // the atlas under the story is out of the tab order and out of reach of the screen reader; Tab starts from the header and goes into the story
+    document.querySelectorAll('#view, #ask, #runCard').forEach(e => { e.inert = open; });
     document.body.classList.toggle('story-open', open);
     button.textContent = open ? 'Atlas' : 'Story';
     drawIfTheColumnChanged();  // the first drawing, or the window changed while the atlas was shown
