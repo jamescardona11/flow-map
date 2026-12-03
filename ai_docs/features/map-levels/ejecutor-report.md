@@ -261,6 +261,24 @@ On a copy of the real evals map with a story added, `--check` prints 16 lines: 8
 
 Risks seen, no test: a story flow whose `steps` is not a list gives every service a "no sequence" line on top of its own problem (noise on a map already refused); the table of types and the `have` dict of the checklist both know the parts: when #9 to #11 add diagram parts they should become one part → predicate map.
 
+## Story 9 (`--yolo`: test list pruned by the supervisor)
+
+Commit `b3fb3e0`. Skill only.
+
+- [x] (1) A data store that lists `entities` gets a "Data model" section: one box per entity, in the order given, with its name and fields. Test: `test_a_data_store_page_draws_one_box_for_each_entity_…`.
+- [x] (2) "Who writes and reads it": arrows of kind `write` into the store and `read` out of it, with their labels; "Nobody writes it." / "Nobody reads it." Test: `test_a_data_store_page_lists_who_writes_it_and_who_reads_it_…`.
+- [x] (3) The table of types has a `model` part for data stores, shown present or missing; malformed `entities` are refused naming the piece and the entity. Tests: the checklist test and the malformed-source table, extended.
+
+Evidence: red seen by the supervisor (172 tests, 10 failures); green run by the supervisor: unittest 172 OK, vitest 146, viewer-check 74 PASS, typecheck 48 as before; same `git hash-object` of the test file at red and green.
+
+Deviation, checked in the diff: two existing lines of tests changed in Phase 1: the data of a `ledger` store added to the nodes of the checklist test, and the expected list of a data store in that test, which gained the line `data model · missing`. That second one is an assertion change, caused by the new part of the table of types; no other expected value changed.
+
+Decisions: `read` goes from the store to whoever reads it (the criterion's "out of it"); an author who draws it the other way sees "Nobody reads it." with no warning (documented in `pieces.md`); `entities` on a piece that is not a data store is shape-checked and ignored; no new sections on session maps (checked by hand, no test); `fields` is required but may be empty.
+
+Seen by eye (supervisor): five entities in a grid of three columns, the long field wrapped in its box, the list says "data model · present". Rough edges: boxes of a row stretch to the tallest one, so some have empty space; the label "Reads" sits tight under the last line of "Writes".
+
+Not true of the examples: neither example has `entities`, so the real example store says "data model · missing" and "Nobody reads it."; no browser scenario shows a model.
+
 ## Next step
 
-Next: story 9, the page of a data store.
+Next: story 10, life cycle.
