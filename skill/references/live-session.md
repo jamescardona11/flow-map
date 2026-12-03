@@ -32,6 +32,7 @@ into the map. Edit that one file and nothing else. Do not run commands.
   write it, except to re-confirm an item that is still true and that you did not change.
 - `glossary`: a term only when the session coined it or used it in a way that needs defining. At most 8.
 - `walkthroughs`: at most 3, one for each thread of the session (its subject tag), at most 6 steps each. A step is one short sentence along a real edge of the map (`piece` and `from`), in this order: baseline, diagnosis, change, measurement, what is open. When a thread moves, rewrite its walkthrough; never append a step for every change, because that makes the map a log. Do not use the id `sesion`: the app already shows what changed.
+- `story`: `{"flow": "<id of one walkthrough>", "claim": "<one sentence the session proves>"}`, at the top level of `pieces.json`. The map opens on it, so write it when the session has a clear case to tell, and rewrite it as the case changes. Its walkthrough is one more, apart from the 3 above (the program never trims it): at most 12 steps, one short sentence each along a real edge (`piece` and `from`), telling one case from start to end with no branches. No `if`, `unless`, `otherwise` or `else` in a title (the Spanish `si`, `a menos que`, `en caso de` neither). A step needs no `code` or `no_code`: you cannot read the code. A step that failed has `"fails": {"note": "<what shows it>", "evidence": "verified|read|deduced"}`. Leave `story` out when there is no such case.
 
 ## How to edit
 

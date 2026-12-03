@@ -238,18 +238,23 @@ def compact(source):
     risks = source.get("risks", [])
     take("risks", sorted(range(len(risks)), key=lambda i: (-_severity(risks[i]), i)), by_subject=True, finished=lambda r: {"done": 0, "outdated": 1}.get(r.get("status")))
     for kind in ("glossary", "cards"): take(kind, list(range(len(source.get(kind, [])))))
-    kept = []
+    story = source.get("story")
+    story_flow = story.get("flow") if isinstance(story, dict) else None
+    story_tour, kept = None, []  # the story is read as a whole: it takes no place among the newest and is never cut
     for t in source.get("walkthroughs", []):
-        if t.get("id") == SESSION_WALKTHROUGH: moved.setdefault("steps", []).extend(t.get("steps", []))
+        if story_flow is not None and t.get("id") == story_flow and story_tour is None: story_tour = t
+        elif t.get("id") == SESSION_WALKTHROUGH: moved.setdefault("steps", []).extend(t.get("steps", []))
         else: kept.append(t)
     if len(kept) > MAX_WALKTHROUGHS:
         moved["walkthroughs"] = kept[:-MAX_WALKTHROUGHS]
         kept = kept[-MAX_WALKTHROUGHS:]
-    if "walkthroughs" in source: source["walkthroughs"] = kept
     for t in kept:
         if len(t.get("steps", [])) > MAX_STEPS_PER_WALKTHROUGH:
             moved.setdefault("steps", []).extend(t["steps"][:-MAX_STEPS_PER_WALKTHROUGH])
             t["steps"] = t["steps"][-MAX_STEPS_PER_WALKTHROUGH:]
+    if "walkthroughs" in source:
+        keep = {id(t) for t in [story_tour, *kept] if t is not None}  # the story stays where it was among the others
+        source["walkthroughs"] = [t for t in source["walkthroughs"] if id(t) in keep]
     return moved
 
 

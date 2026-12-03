@@ -33,8 +33,8 @@ This folder is the contract between the skill (which writes it) and the Flow Map
   "version": 1,
   "title": "Findings leaders",
   "platform": "web",                       // web | ios | android
-  "kind": "system",                        // optional; written by the build of a map of pieces that is not a live session; a map that says none is read as before
-  "story": { "flow": "turn", "claim": "…" },  // optional, only with kind "system": the walkthrough (meta.walkthroughs[].id) the app opens on, and its claim; copied from pieces.json
+  "kind": "system",                        // optional; written by the build of a map of pieces that is not a live session; a map that says none is read as before. The app does not read it
+  "story": { "flow": "turn", "claim": "…" },  // optional, on a system map or a live session map: the walkthrough (meta.walkthroughs[].id) the app opens on, and its claim; copied from pieces.json
   "meta": { "subtitle": "iPhone 16 Pro · 1.24.4", "blocks": ["Pro required"], "status": "partial" },  // optional, free-form; the app uses subtitle and blocks
   "entry": "a1-choose-institution",       // first screen added; the app opens here
   "flows":   [{ "id": "sign-in", "title": "Sign in", "color": "#5aa9e6", "hidden": true }],  // hidden: the app hides it on open

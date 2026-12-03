@@ -261,6 +261,26 @@ class PiecesTest(unittest.TestCase):
                 self.write(source)
                 self.assertEqual(pieces.problems(str(self.root)), [])
 
+    def test_a_session_map_keeps_its_story_in_map_json_and_asks_no_code_of_its_steps_but_still_refuses_more_than_12_steps_and_a_condition_word_in_a_title(self):
+        session = {"cwd": "/work", "day": "2026-12-03"}
+        def session_story(steps): return {**self.story_source(steps), "session": session}
+        no_code = lambda count: [story_step(code=None) for _ in range(count)]  # a session cannot read the code: no code and no no_code
+        self.write(session_story(no_code(2)))
+        self.assertEqual(pieces.problems(str(self.root)), [])
+        pieces.build(str(self.root), accept=False)
+        mp = json.loads((self.root / "map.json").read_text())
+        self.assertEqual(mp.get("story"), {"flow": "w", "claim": "Orders are saved"})
+        self.assertNotIn("kind", mp)  # only a system map says it is one
+        self.assertTrue(mp["meta"]["live"])
+
+        self.assert_refused(session_story(no_code(13)), "walkthrough w", "13", "12")
+        self.assert_refused(session_story([story_step(code=None), story_step(code=None, title="Writes the order if it is new")]), "walkthrough w step 2", '"if"', "no branches")
+
+        without_story = {key: value for key, value in session_story(no_code(2)).items() if key != "story"}
+        self.write(without_story)
+        pieces.build(str(self.root), accept=False)  # the map built above had a story: the source no longer names one
+        self.assertNotIn("story", json.loads((self.root / "map.json").read_text()))
+
     def test_refuses_a_story_piece_that_needs_a_sequence_and_has_none_and_gives_no_reason_naming_the_piece_and_passes_it_when_it_says_why_in_no_diagram(self):
         def story_with(*pieces, **kwargs): return {**self.story_source([story_step()], **kwargs), "nodes": SOURCE["nodes"] + list(pieces)}
         sampler, person = extra_piece("sampler", "service"), extra_piece("person", "actor")

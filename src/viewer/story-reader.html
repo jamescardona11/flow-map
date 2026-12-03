@@ -1,4 +1,4 @@
-<!-- The story of one flow: what a map of pieces opens on when its source names a story (map.json `kind: "system"` and `story: {flow, claim}`).
+<!-- The story of one flow: what a map of pieces opens on when its source names a story (map.json `story: {flow, claim}`: a system map or a map of a session; `kind` is not read).
      Appended to the viewer page by map-page.ts. The place of every piece and arrow is worked out here from the steps alone: nothing is stored,
      nothing is random, and the order the map was loaded in does not matter. The atlas underneath is the viewer's own and is not touched.
      A click on a piece of the drawing opens the page of that piece with the viewer's openNav; the story stays under it and its keys wait until the page is closed.
@@ -52,7 +52,7 @@
 <section id="story" aria-label="Story" hidden></section>
 <script>
 (function () {
-  const flow = DATA.kind === 'system' && DATA.story && (meta.walkthroughs || []).find(t => t.id === DATA.story.flow && !t.real);
+  const flow = DATA.story && (meta.walkthroughs || []).find(t => t.id === DATA.story.flow && !t.real);
   const steps = flow ? flow.steps.filter(s => byId[s.piece]) : [];
   if (!steps.length || !DATA.story.claim) return;
   const story = $('story');

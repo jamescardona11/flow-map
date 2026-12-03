@@ -583,6 +583,22 @@ class DrainTest(HookCase):
                 archived = json.loads((self.map / "pieces.archive.json").read_text()) if moved else {}
                 self.assertEqual(archived, moved)
 
+    def test_the_walkthrough_the_story_names_is_kept_whole_whatever_its_id_and_takes_no_place_among_the_three_newest(self):
+        def tour(id, count): return {"id": id, "title": id, "steps": [{"piece": "session", "title": f"{id}-{i}", "note": ""} for i in range(count)]}
+        cases = {  # name: (walkthroughs in, the story's flow, ids kept, steps kept in the story, the walkthroughs archived whole, the steps archived)
+            "a story of 10 steps is not cut and the others are cut to 6 as if it were not there": ([tour("w", 10), tour("a", 8)], "w", ["w", "a"], 10, [], ["a-0", "a-1"]),
+            "the oldest story of 5 walkthroughs is not archived and the others keep their 3 newest": ([tour("s", 2), *[tour(f"w{i}", 2) for i in range(1, 5)]], "s", ["s", "w2", "w3", "w4"], 2, ["w1"], []),
+            "a story called sesion is not dropped as the session walkthrough": ([tour("sesion", 8), tour("x", 2)], "sesion", ["sesion", "x"], 8, [], []),
+        }
+        for name, (given, flow, kept, story_steps, whole, steps) in cases.items():
+            with self.subTest(name):
+                source = {"walkthroughs": json.loads(json.dumps(given)), "story": {"flow": flow, "claim": "A claim"}}
+                moved = live.compact(source)
+                self.assertEqual([t["id"] for t in source["walkthroughs"]], kept)
+                self.assertEqual(len(next(t for t in source["walkthroughs"] if t["id"] == flow)["steps"]), story_steps)
+                self.assertEqual([t["id"] for t in moved.get("walkthroughs", [])], whole)
+                self.assertEqual([s["title"] for s in moved.get("steps", [])], steps)
+
     def test_what_the_model_removes_is_archived_and_a_pinned_item_is_put_back(self):
         source = self.source()
         source["decisions"] = [{"id": "old", "title": "Old", "why": "w", "nodes": ["session"], "evidence": "deduced"}]

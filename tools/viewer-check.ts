@@ -3454,6 +3454,38 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // The map of a Claude session (its source has `session`) that names a story opens on it like a system map: the replay, the failing steps and a click on a piece work; the same
+  // session map with no story opens on the atlas, with no control to the story
+  async sessionMapOpensOnItsStory() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const session = { id: SESSION_ID, cwd: "/tmp/project", day: "2026-12-03" };
+    const withStory = { ...(await readExample(story.name)), session }, withoutStory = { ...withStory };
+    delete withoutStory.story;
+    const root = await storyRoot(), plainRoot = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, withStory));
+    try {
+      await until("the session map opens on its story", () => storyIsShown(w.page));
+      const claim = await w.page.evaluate(() => (document.querySelector("#story h1")?.textContent ?? "").trim());
+      if (claim !== story.claim) say(`the title is ${JSON.stringify(claim)}, not the claim`);
+      replayProblems(story, await replayLook(w.page), null).forEach((p) => say(`opened: ${p}`));
+      for (let n = 1; n <= 6; n++) {  // step 6 is the first that fails
+        await replayPress(w.page, "buttons", "Next");
+        if (n === 1 || n === 6) replayProblems(story, await replayLook(w.page), n).forEach((p) => say(`at step ${n}: ${p}`));
+      }
+      await w.page.locator('#story [data-piece="runner"]').click();
+      const opened = await until("the page of the piece opens", () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return !r.hidden && r.getClientRects().length > 0 && r.dataset.piece === "runner"; }), 3000)
+        .then(() => true, () => false);
+      if (!opened) say("a click on the piece runner in the story of a session map did not open its page");
+
+      await w.open(await buildPiecesMap(plainRoot, withoutStory));
+      await w.page.goto(w.base + "/");
+      await until("the session map with no story is drawn", () => w.page.evaluate(() => Array.from(document.querySelectorAll("#canvas .node")).some((n) => n.getClientRects().length > 0)));
+      if (await storyIsShown(w.page)) say("a session map with no story opens on a story");
+      if ((await buttonsNamed(w.page, "Atlas")) + (await buttonsNamed(w.page, "Story")) !== 0) say("a session map with no story offers a control to the story or to the atlas");
+    } finally { await w.close(); await rm(plainRoot, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // The atlas of a system map says in the top bar, with no menu to open, how many of the pieces that record their depth have a diagram, and a piece that records none carries an
   // amber "no diagram". A note records nothing unless its page draws a diagram, so it counts for neither. The same map with `meta.depth` taken out of map.json shows neither.
   async atlasCountsThePiecesThatHaveADiagram() {
