@@ -1,8 +1,8 @@
 {
   "kit": "none",
   "artifact_url": null,
-  "round": 1,
-  "final": false,
+  "round": 2,
+  "final": true,
   "decisions": [],
   "needs_definition": [],
   "calls": [
@@ -13,6 +13,14 @@
     "Red means 'fails here' only; amber means 'deduced or missing' only",
     "The session mode uses the same story part as the system mode",
     "The app mode stays as it is and gains the numbered route",
-    "No kit: the colours of the Flow Map viewer"
-  ]
+    "No kit: the colours of the Flow Map viewer",
+    "Round 2 (3 Dec 2026, after the reader's feedback on the app): the story is drawn as the earlier diagram (compact boxes, curved arrows, a tag with number, step title and what travels) on the infinite canvas, not as the atlas cards faded",
+    "One lane per part of the system (dashed square with its name), rows in the order of the steps",
+    "The atlas is hidden while the story is open; it is one click away",
+    "The story panel has one scroll, folds with a header button or P, and the canvas follows the step without zooming past 100%",
+    "The atlas draws a square per part and compact cards with an icon per type (laptop, cylinder, cloud, person, page, scales); a chosen card expands and only its arrows weigh",
+    "The page of a piece is a panel with a handle on its left edge: 360 px to 80% of the window, keyboard operable, the canvas keeps the piece in view"
+  ],
+  "yolo": true,
+  "board": "boards/CanvasLevels.html"
 }

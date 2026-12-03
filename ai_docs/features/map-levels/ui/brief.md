@@ -33,3 +33,10 @@ Storytelling sketch (numbered sentences, one colour for where it fails, notes wi
 Content is the evals framework as written in its map of pieces (names, edges, walkthrough steps, risks). The run
 states and the relations of the data model are deduced, and the board marks them so. The "Tienda" app is invented.
 No real person's data is in the input, so there is nothing to forbid.
+
+## Round 2 (3 Dec 2026): feedback on the built app
+
+The reader saw the story built as a mode of the atlas canvas (story 24) and said: "esta forma me gustaba, las líneas y
+conexiones y cómo se presenta, lo único es que debería estar SOBRE el canvas". They also asked how to tell which part of
+the system each piece belongs to, said the atlas cards were "los mismos componentes de antes" with some pieces unreadable,
+and that the panel of the page of a piece bothers them. Board: `boards/CanvasLevels.html`. Stories 27 and 28 build it.

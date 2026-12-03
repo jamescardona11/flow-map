@@ -136,11 +136,11 @@ dialog .bar { position: sticky; top: 0; display: flex; align-items: center; gap:
 dialog .bar span { flex: 1; min-width: 0; }
 </style>
 
-<main class="page" data-round="1">
+<main class="page" data-round="2">
   <header style="display: flex; flex-direction: column; gap: 10px;">
-    <p class="eyebrow">Flow Map · Niveles de un mapa · Sin kit · Página de diseño</p>
-    <h1>Tres niveles para entender un sistema, y cómo quedan los tres modos</h1>
-    <p class="lede">Un preview navegable de lo que proponemos: la historia de un flujo como portada, el atlas para moverse y una página por pieza con el diagrama técnico que le toca. El contenido es el framework de evals; la app y la sesión son ejemplos.</p>
+    <p class="eyebrow">Flow Map · La historia sobre el canvas · Sin kit · Página de diseño</p>
+    <h1>La historia, dibujada como te gustaba, sobre el canvas, con carriles por parte del sistema</h1>
+    <p class="lede">Un preview navegable de tres pantallas: la historia sobre el canvas infinito, el atlas con cuadrados por parte y la página de una pieza que se redimensiona. El contenido es el framework de evals.</p>
     <p id="status">Cargando…</p>
   </header>
 
@@ -150,23 +150,20 @@ dialog .bar span { flex: 1; min-width: 0; }
   </div>
 
   <section id="result" aria-labelledby="result-title">
-    <div class="section-head"><h2 id="result-title">Resultado actual</h2><span>Ocho casos en un solo tablero. Cambia de caso con los botones; dentro, todo se puede pulsar.</span></div>
-    <div class="stage" data-board="proto/MapLevels.html" data-height="900">
+    <div class="section-head"><h2 id="result-title">Resultado actual</h2><span>Cinco casos en un solo tablero. Cambia de caso con los botones; dentro, todo se puede pulsar.</span></div>
+    <div class="stage" data-board="proto/CanvasLevels.html" data-height="900">
       <div class="stage-bar">
         <div class="chips" role="group" aria-label="Caso">
-          <button type="button" class="chip" data-hash="#historia" aria-pressed="true">0 · Historia</button>
-          <button type="button" class="chip" data-hash="#atlas" aria-pressed="false">1 · Atlas</button>
-          <button type="button" class="chip" data-hash="#pieza-servicio" aria-pressed="false">2 · Pieza: servicio</button>
-          <button type="button" class="chip" data-hash="#pieza-datos" aria-pressed="false">2 · Pieza: datos</button>
-          <button type="button" class="chip" data-hash="#pieza-estados" aria-pressed="false">2 · Pieza: estados</button>
-          <button type="button" class="chip" data-hash="#pieza-reglas" aria-pressed="false">2 · Pieza: reglas</button>
-          <button type="button" class="chip" data-hash="#app" aria-pressed="false">Modo app</button>
-          <button type="button" class="chip" data-hash="#sesion" aria-pressed="false">Modo sesión</button>
+          <button type="button" class="chip" data-hash="#historia" aria-pressed="true">Historia</button>
+          <button type="button" class="chip" data-hash="#historia+step6" aria-pressed="false">Paso 6 (falla)</button>
+          <button type="button" class="chip" data-hash="#historia-plegada" aria-pressed="false">Panel plegado</button>
+          <button type="button" class="chip" data-hash="#atlas" aria-pressed="false">Atlas</button>
+          <button type="button" class="chip" data-hash="#historia+step6+pieza" aria-pressed="false">Página de pieza</button>
         </div>
         <button type="button" class="btn stage-full">Pantalla completa</button>
       </div>
-      <div class="stage-view"><iframe src="proto/MapLevels.html#historia" title="El preview, en vivo"></iframe></div>
-      <p class="soft">En Historia: pulsa un paso o las flechas para reproducirla, y una pieza con «abrir pieza» para bajar de nivel. En Atlas: elige una pieza para ver solo sus conexiones. La app «Tienda» es inventada.</p>
+      <div class="stage-view"><iframe src="proto/CanvasLevels.html#historia" title="El preview, en vivo"></iframe></div>
+      <p class="soft">Arrastra el fondo para moverte, Ctrl + rueda para acercar, flechas o P para avanzar y plegar el panel. Pulsa una caja para abrir su página y arrastra su borde izquierdo para cambiarle el ancho.</p>
     </div>
     <article class="decision note-only" data-id="r1-feedback">
       <div class="decision-foot">
@@ -175,6 +172,45 @@ dialog .bar span { flex: 1; min-width: 0; }
       </div>
       <p class="saved" aria-live="polite"></p>
     </article>
+    <h3>Qué cambió desde que lo viste</h3>
+    <p>Las filas sin tocar se quedan con la versión nueva; elige «Volver» solo donde quieras la anterior.</p>
+    <article class="decision change" data-id="r2-ch-story">
+      <div class="decision-head"><div><h3>La historia</h3><p class="why">Del atlas atenuado al dibujo de antes, con carriles por parte.</p></div><span class="qid">r2-ch-story</span></div>
+      <div class="pair">
+        <figure><button type="button" data-src="img/before-story.png" data-title="Antes"><img src="img/before-story.png" alt="Antes: la historia sobre las cartas del atlas, con las ajenas casi invisibles" loading="lazy"></button><figcaption><b>Antes</b> · la app de hoy</figcaption></figure>
+        <figure><button type="button" data-src="img/after-story.png" data-title="Ahora"><img src="img/after-story.png" alt="Ahora: la historia como diagrama limpio en carriles por parte" loading="lazy"></button><figcaption><b>Ahora</b> · este diseño</figcaption></figure>
+      </div>
+      <div class="options text">
+        <label class="option" data-option="keep"><input type="radio" name="r2-ch-story" value="keep"><span class="option-title">Quedarme con el nuevo</span></label>
+        <label class="option" data-option="back"><input type="radio" name="r2-ch-story" value="back"><span class="option-title">Volver al anterior</span></label>
+      </div>
+    </article>
+    <article class="decision change" data-id="r2-ch-atlas">
+      <div class="decision-head"><div><h3>El atlas</h3><p class="why">Cuadrados por parte, tarjetas compactas con icono y solo las flechas de la pieza elegida.</p></div><span class="qid">r2-ch-atlas</span></div>
+      <div class="pair">
+        <figure><button type="button" data-src="img/before-atlas.png" data-title="Antes"><img src="img/before-atlas.png" alt="Antes: tarjetas densas sin agrupar" loading="lazy"></button><figcaption><b>Antes</b> · la app de hoy</figcaption></figure>
+        <figure><button type="button" data-src="img/after-atlas.png" data-title="Ahora"><img src="img/after-atlas.png" alt="Ahora: cinco partes con tarjetas compactas e iconos" loading="lazy"></button><figcaption><b>Ahora</b> · este diseño</figcaption></figure>
+      </div>
+      <div class="options text">
+        <label class="option" data-option="keep"><input type="radio" name="r2-ch-atlas" value="keep"><span class="option-title">Quedarme con el nuevo</span></label>
+        <label class="option" data-option="back"><input type="radio" name="r2-ch-atlas" value="back"><span class="option-title">Volver al anterior</span></label>
+      </div>
+    </article>
+    <article class="decision change" data-id="r2-ch-reader">
+      <div class="decision-head"><div><h3>La página de una pieza</h3><p class="why">Un panel que se redimensiona, para no tapar el mapa.</p></div><span class="qid">r2-ch-reader</span></div>
+      <div class="pair">
+        <figure><button type="button" data-src="img/before-reader.png" data-title="Antes"><img src="img/before-reader.png" alt="Antes: un panel de 780 px fijos sobre el mapa" loading="lazy"></button><figcaption><b>Antes</b> · la app de hoy</figcaption></figure>
+        <figure><button type="button" data-src="img/after-reader.png" data-title="Ahora"><img src="img/after-reader.png" alt="Ahora: un panel con asa que se arrastra y deja la pieza a la vista" loading="lazy"></button><figcaption><b>Ahora</b> · este diseño</figcaption></figure>
+      </div>
+      <div class="options text">
+        <label class="option" data-option="keep"><input type="radio" name="r2-ch-reader" value="keep"><span class="option-title">Quedarme con el nuevo</span></label>
+        <label class="option" data-option="back"><input type="radio" name="r2-ch-reader" value="back"><span class="option-title">Volver al anterior</span></label>
+      </div>
+    </article>
+    <h3>Rondas anteriores</h3>
+    <div class="strip rounds">
+      <figure><a href="round-1.html"><img src="img/round-1.png" alt="Ronda 1: el primer preview de los tres niveles" loading="lazy"></a><figcaption><b>Ronda 1 · tres niveles.</b> La historia de Domain Storytelling, el atlas y las páginas por tipo. <a href="round-1.html">Abrir la ronda 1</a></figcaption></figure>
+    </div>
   </section>
 
   <section id="decided" aria-labelledby="decided-title">
@@ -185,14 +221,15 @@ dialog .bar span { flex: 1; min-width: 0; }
     <div class="table-wrap"><table class="my-calls">
       <thead><tr><th>Qué estaba abierto</th><th>Qué hice</th><th>Por qué</th></tr></thead>
       <tbody>
-        <tr><td>Qué se ve al abrir un mapa</td><td>La historia de un flujo, con una tesis como título</td><td>El mapa de hoy abre en un inventario de 19 cajas; nadie sabe qué concluir.</td></tr>
-        <tr><td>Flechas del atlas</td><td>Solo las de la pieza elegida; los verbos van al panel</td><td>22 flechas con etiqueta a la vez fue lo que se pisaba en tu captura.</td></tr>
-        <tr><td>Qué diagrama lleva cada pieza</td><td>Lo fija el tipo: servicio → secuencia, datos → modelo, con estado → estados, regla → tabla de decisión</td><td>Si lo elige el agente cada vez, vuelve a salir un mapa sin gráficos.</td></tr>
-        <tr><td>Qué pasa cuando falta profundidad</td><td>La página lista lo que debe tener y marca lo que falta; el atlas cuenta «7 de 18 con diagrama»</td><td>Hoy una pieza vacía y una completa se ven igual.</td></tr>
-        <tr><td>Significado del color</td><td>Rojo solo para «aquí falla»; ámbar solo para «deducido o falta»</td><td>En el visor actual el color significa cuatro cosas distintas.</td></tr>
-        <tr><td>Modo sesión</td><td>Usa el mismo componente de historia que el modo sistema</td><td>Dijiste que se comportan parecido; así se mantienen juntos.</td></tr>
-        <tr><td>Modo app</td><td>Queda como está y solo gana la ruta numerada</td><td>Funcionaba; no hay razón para rehacerlo.</td></tr>
-        <tr><td>Estilo</td><td>Los colores del visor de Flow Map, sin kit</td><td>Es un preview de ese producto, no de una pantalla de Cerebro.</td></tr>
+        <tr><td>Cómo se dibuja la historia</td><td>Como antes: una caja compacta por pieza, flechas curvas, y en cada flecha el número, el título del paso y lo que viaja; rojo solo si falla</td><td>Dijiste que esa forma te gustaba: las líneas, las conexiones y cómo se presenta.</td></tr>
+        <tr><td>Dónde vive</td><td>Sobre el canvas infinito: mismo fondo, pan, zoom, Fit y herramientas de la cabecera</td><td>Dos superficies no tenían sentido. Reusar el canvas sí; reusar las cartas del atlas, no: eran densas y las ajenas se perdían.</td></tr>
+        <tr><td>Cómo se sabe de qué parte es cada pieza</td><td>Un carril por parte, con cuadrado punteado y nombre; las filas siguen el orden de los pasos</td><td>Ahí se lee la parte, y de arriba abajo se lee el orden.</td></tr>
+        <tr><td>El atlas en modo historia</td><td>Se oculta, no se atenúa; está a un clic en «Atlas»</td><td>Con las cartas al 16% el contexto no se leía.</td></tr>
+        <tr><td>Panel de la historia</td><td>A la derecha, un solo scroll; se pliega con «Hide panel» o con P</td><td>Dos zonas con scroll propio dejaban la lista cortada con un hueco debajo.</td></tr>
+        <tr><td>Zoom de cada paso</td><td>Cada paso encuadra su flecha y sus dos piezas, sin pasar de 100%</td><td>Con el mapa entero a 31% los números medían 10 px.</td></tr>
+        <tr><td>Atlas</td><td>Cuadrados por parte, tarjetas compactas con icono; al elegir una se expande y solo sus flechas pesan</td><td>Las 22 flechas a la vez eran la maraña de tu captura.</td></tr>
+        <tr><td>Iconos</td><td>Seis, uno por tipo: portátil, cilindro, nube, persona, página y balanza</td><td>Distinguir un servicio de una regla o de un sistema ajeno sin leer la etiqueta. Son decoración: el texto se queda.</td></tr>
+        <tr><td>Página de una pieza</td><td>Panel con asa en el borde izquierdo: se arrastra o se mueve con flechas, de 360 px al 80%; el canvas mantiene visible la pieza</td><td>Con 780 px fijos tapaba medio mapa.</td></tr>
       </tbody>
     </table></div>
   </section>
@@ -200,46 +237,31 @@ dialog .bar span { flex: 1; min-width: 0; }
   <section id="evidence" aria-labelledby="evidence-title">
     <div class="section-head"><h2 id="evidence-title">Evidencia</h2><span>Abre solo lo que necesites.</span></div>
     <details class="fold">
-      <summary><h3>Qué casos se pueden mapear</h3><span>Qué pregunta responde cada uno y con qué componente</span></summary>
+      <summary><h3>Qué cambia respecto a la app de hoy</h3><span>Lo que ya existe y lo que se rehace</span></summary>
       <div class="fold-body"><div class="table-wrap"><table>
-        <thead><tr><th>Caso</th><th>Pregunta</th><th>Nivel y componente</th></tr></thead>
+        <thead><tr><th>Pieza</th><th>Hoy en la app</th><th>En este diseño</th></tr></thead>
         <tbody>
-          <tr><td>Un flujo de punta a punta</td><td>¿Qué pasa, en qué orden?</td><td>0 · historia numerada</td></tr>
-          <tr><td>Un fallo o un incidente</td><td>¿Dónde se rompe y qué lo prueba?</td><td>0 · historia con pasos en rojo y notas</td></tr>
-          <tr><td>El efecto de un cambio</td><td>¿Qué pasos son nuevos o distintos?</td><td>0 · historia «to-be»</td></tr>
-          <tr><td>Un sistema entero</td><td>¿Qué existe y qué habla con qué?</td><td>1 · atlas</td></tr>
-          <tr><td>Una operación de un servicio</td><td>¿Quién llama a quién?</td><td>2 · secuencia</td></tr>
-          <tr><td>Un almacén de datos</td><td>¿Qué guarda, quién escribe y quién lee?</td><td>2 · modelo de datos</td></tr>
-          <tr><td>Algo con ciclo de vida</td><td>¿Por qué estados pasa?</td><td>2 · estados</td></tr>
-          <tr><td>Una regla de negocio</td><td>¿Qué decide en cada caso?</td><td>2 · tabla de decisión</td></tr>
-          <tr><td>Una app web o móvil</td><td>¿Qué pantallas hay y cómo se llega?</td><td>pantallas con ruta numerada</td></tr>
-          <tr><td>Una sesión con Claude</td><td>¿Qué se hizo y qué se decidió?</td><td>0 · historia que se llena sola</td></tr>
+          <tr><td>Historia</td><td>Cartas del atlas atenuadas, con números sobre sus flechas</td><td>Dibujo propio sobre el canvas, en carriles por parte</td></tr>
+          <tr><td>Partes del sistema</td><td>Un título de color sobre cada grupo; el cuadrado existe en el atlas</td><td>Carril con cuadrado y nombre también en la historia</td></tr>
+          <tr><td>Cartas</td><td>Densas, sin icono</td><td>Compactas, con icono; se expanden al elegirlas</td></tr>
+          <tr><td>Página de pieza</td><td>Ancho fijo, 780 px</td><td>Ancho que se arrastra y se recuerda</td></tr>
         </tbody>
       </table></div></div>
     </details>
     <details class="fold">
-      <summary><h3>El plan</h3><span>Cuatro pasos, en el orden recomendado</span></summary>
-      <div class="fold-body"><ul class="points">
-        <li><b>1 · Esquema.</b> Un campo que dice si el mapa es de pantallas, de sistema o de sesión, con un núcleo común y una extensión por tipo. Hoy una pieza se guarda disfrazada de pantalla.</li>
-        <li><b>2 · Página de pieza.</b> Huecos fijos por tipo y secuencia generada desde los recorridos. El chequeo falla si falta un diagrama sin motivo.</li>
-        <li><b>3 · Vista historia.</b> El componente numerado en el visor, compartido por sistema y sesión.</li>
-        <li><b>4 · Skill por tarea.</b> Un archivo por modo, cada uno con su «listo cuando».</li>
-      </ul></div>
-    </details>
-    <details class="fold">
       <summary><h3>Supuestos que siguen en pie</h3><span>Lo que el preview muestra sin haberlo comprobado</span></summary>
       <div class="fold-body"><ul class="points">
-        <li>Los estados de un run y las relaciones del modelo de datos están deducidos del mapa de evals, no leídos en el código. El preview los marca en ámbar a propósito.</li>
-        <li>La historia de la métrica omite el replay y el juez; son 9 pasos de un camino, no todo el experimento.</li>
-        <li>Las posiciones de la historia están puestas a mano. El componente real necesita colocarlas solo.</li>
+        <li>Las posiciones de la historia las calcula una regla: un carril por parte, una fila por pieza nueva. Con más de unas diez piezas por carril habrá que medirlo; no lo probé.</li>
+        <li>Las flechas largas (el paso 8) pasan por detrás de otras cajas. Con el atlas oculto y lo posterior atenuado se lee, pero cruzan.</li>
+        <li>La página de la pieza es una maqueta: sus datos son ilustrativos, no los de una pieza real.</li>
       </ul></div>
     </details>
     <details class="fold">
       <summary><h3>Accesibilidad y límites</h3><span>Qué se midió y qué no</span></summary>
       <div class="fold-body"><ul class="points">
-        <li>Contraste de texto mínimo 6.6:1 en los ocho casos; ningún control por debajo de 24 px.</li>
-        <li>No se midió el uso con teclado ni con lector de pantalla.</li>
-        <li>No hay versión estrecha: es una herramienta de lienzo, pensada para escritorio.</li>
+        <li>Contraste de texto y tamaño de controles medidos en los cinco casos: ningún fallo.</li>
+        <li>Se comprobó a mano que funcionan el arrastre, el zoom, Fit, los pasos, plegar con P y el cambio de ancho con ratón y con flechas. No se midió con lector de pantalla.</li>
+        <li>A 820 px de ancho el panel pasa a hoja inferior y la página de la pieza ocupa todo el ancho. En móvil no se probó.</li>
       </ul></div>
     </details>
   </section>
