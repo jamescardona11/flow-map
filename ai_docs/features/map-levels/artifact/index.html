@@ -134,9 +134,9 @@ code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well)
 
 <main class="page" data-lang="en" data-final="true">
   <header style="display: flex; flex-direction: column; gap: 10px;">
-    <p class="eyebrow"><span>Flow Map · Story 4 · Round 5</span><span class="final-badge" data-i18n="final">Final</span></p>
+    <p class="eyebrow"><span>Flow Map · Story 17 · Round 6</span><span class="final-badge" data-i18n="final">Final</span></p>
     <h1>Levels of a map</h1>
-    <p class="lede">Story 4 of 17, refined: what travels in each step and where it comes from in the code. Stories 1 to 3 are built and reviewed. Nothing is asked of you here; comment on any line to change it.</p>
+    <p class="lede">Story 17 of 17, refined, taken next on purpose: a wide story fits beside its list and every tag stays on its own arrow. Stories 1 to 4 are built. Nothing is asked of you here; comment on any line to change it.</p>
     <p id="status" data-i18n="loading">Loading choices…</p>
   </header>
 
@@ -158,49 +158,49 @@ code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well)
   <section id="result" aria-labelledby="result-title">
     <div class="section-head"><h2 id="result-title" data-i18n="resultTitle">Result</h2><span data-i18n="resultHint">What you would take away today.</span></div>
     <article class="card">
-      <p class="story-line">As a <b>reader of a system map</b>, I want <b>each step to say what travels and where it comes from in the code</b>, so that <b>I can check a step instead of trusting it</b>.</p>
+      <p class="story-line">As a <b>reader of a system map</b>, I want <b>a story with many pieces side by side to fit beside its list of steps</b>, so that <b>I see the whole flow without scrolling sideways</b>.</p>
       <div class="block"><h3 data-i18n="criteria">Acceptance criteria</h3>
-        <ul class="criteria gwt"><li><span><b>Given</b> a step whose source says what travels, <b>when</b> the reader opens the story, <b>then</b> the name of that thing is shown with the step on its arrow, set apart from the text of the step, and on its line in the list; a step that says nothing travels shows no such name.</span></li><li><span><b>Given</b> a step whose source gives where it comes from in the code, <b>when</b> the reader looks at its line in the list, <b>then</b> they read the file and the place in it, written as code; a step with no source says "no source" in amber, and amber is used for nothing else in the story.</span></li><li><span><b>Given</b> a step whose source names a file or a place that is not found in the code of the map, <b>when</b> the author runs the check, <b>then</b> it is reported with a message that names the step, the same way the code of a piece is reported.</span></li></ul></div>
-      <div class="block"><h3 data-i18n="plan">Plan</h3><ul class="points"><li>Source: a step can name what travels (a short text) and where it comes from in the code, with the same shape a piece already uses for its code (a file and a pattern in it).</li><li>Skill: the build resolves the place of a step as it resolves the code of a piece, and the check reports one that is not found; the reference of the source gains the two fields.</li><li>App: the story view adds the thing to the tag of the arrow and to the list line, and the code place (or "no source") under the line. The tag gets wider, so the two examples must still come out with no overlap.</li><li>The evals example gains what travels and a source on most steps, and keeps at least one step with neither, so both looks are checked.</li><li>Check in a real browser on both examples.</li></ul></div>
-      <div class="block"><h3 data-i18n="outOfScope">Out of scope</h3><ul class="points"><li>Refusing a story because a step has no source or is too long: that is #5. Here a missing source is shown, not refused.</li><li>Icons for the thing that travels; a thing drawn as its own node between two pieces.</li><li>Opening the file from the story; opening a piece (#6).</li><li>Making a wide story fit its column (#17).</li><li>Session maps and the live updater.</li></ul></div>
-      <div class="block"><h3 data-i18n="suggestions">Suggestions (your call)</h3><ul class="points"><li>A piece already carries <code>code</code> entries that the build checks against the repository and keeps in the lock file. The source of a step should go through that same path, not a second one.</li></ul></div>
+        <ul class="criteria gwt"><li><span><b>Given</b> a story with five pieces in one layer, <b>when</b> the reader opens it in a 1440 × 900 window, <b>then</b> every piece and every tag is inside the drawing column with no sideways scroll, no piece is cut, and no text covers another text or a piece.</span></li><li><span><b>Given</b> any of the example stories or that wide story, <b>when</b> it is opened, <b>then</b> the tag of each step touches the line of its own arrow.</span></li><li><span><b>Given</b> a story with more pieces in one layer than fit side by side at the smallest spacing, <b>when</b> it is opened, <b>then</b> the drawing scrolls sideways beside the list, as it does today, and the window can be resized: the drawing is laid out again for the new width, and the same width always gives the same drawing.</span></li></ul></div>
+      <div class="block"><h3 data-i18n="plan">Plan</h3><ul class="points"><li>App only, in the story view: the layout takes the width the drawing column really has. The space between pieces shrinks from today's value down to a smallest one before the drawing is allowed to be wider than its column.</li><li>A tag is placed only on its own arrow. When no free spot is left on the line, the layout gives that arrow more room (more height between the two layers) and tries again; it never moves the tag away from its arrow.</li><li>The layout stays a function of the steps and the width alone: nothing stored, nothing random.</li><li>The drawing is laid out again when the window changes size, keeping the replay step.</li><li>Start with a throwaway trial on the two examples and the five-wide story. If, after one more attempt, they do not come out clean with every tag on its arrow, stop and report before going on.</li></ul></div>
+      <div class="block"><h3 data-i18n="outOfScope">Out of scope</h3><ul class="points"><li>Scaling the drawing down (zoom), or breaking a layer into two rows.</li><li>Reordering the pieces of a layer to reduce crossing arrows.</li><li>Heights under 900 px and the list being taller than the window.</li><li>A mobile or narrow layout under 1280 px wide.</li><li>The atlas, the skill and the map folder.</li></ul></div>
+      <div class="block"><h3 data-i18n="suggestions">Suggestions (your call)</h3><ul class="points"><li>The layout lives inside the story view and is only checked in a browser. This is the third story that changes it; as a function with no page around it, "the same steps and width give the same drawing" could be tested without a browser. The text sizes it needs are the only part that must come from the browser.</li></ul></div>
     </article>
     <div class="export">
-      <script type="text/plain" id="md-source" data-filename="04-what-travels.md"># 04: What travels in a step and where it comes from
+      <script type="text/plain" id="md-source" data-filename="17-wide-story-fits.md"># 17: A wide story fits beside its list
 
 ## Story
-As a reader of a system map, I want each step to say what travels and where it comes from in the code, so that I can check a step instead of trusting it.
+As a reader of a system map, I want a story with many pieces side by side to fit beside its list of steps, so that I see the whole flow without scrolling sideways.
 
 Requires: #1
-UI: decided → `ui/boards/MapLevels.html`, state `historia`: the thing between two pieces and the code line under a step of the list. Icons for the thing are not built here.
+UI: none. The look of the story does not change; only where things are placed.
 
 ## Acceptance criteria
-- [ ] Given a step whose source says what travels, when the reader opens the story, then the name of that thing is shown with the step on its arrow, set apart from the text of the step, and on its line in the list; a step that says nothing travels shows no such name.
-- [ ] Given a step whose source gives where it comes from in the code, when the reader looks at its line in the list, then they read the file and the place in it, written as code; a step with no source says &quot;no source&quot; in amber, and amber is used for nothing else in the story.
-- [ ] Given a step whose source names a file or a place that is not found in the code of the map, when the author runs the check, then it is reported with a message that names the step, the same way the code of a piece is reported.
+- [ ] Given a story with five pieces in one layer, when the reader opens it in a 1440 × 900 window, then every piece and every tag is inside the drawing column with no sideways scroll, no piece is cut, and no text covers another text or a piece.
+- [ ] Given any of the example stories or that wide story, when it is opened, then the tag of each step touches the line of its own arrow.
+- [ ] Given a story with more pieces in one layer than fit side by side at the smallest spacing, when it is opened, then the drawing scrolls sideways beside the list, as it does today, and the window can be resized: the drawing is laid out again for the new width, and the same width always gives the same drawing.
 
 ## Plan
-- Source: a step can name what travels (a short text) and where it comes from in the code, with the same shape a piece already uses for its code (a file and a pattern in it).
-- Skill: the build resolves the place of a step as it resolves the code of a piece, and the check reports one that is not found; the reference of the source gains the two fields.
-- App: the story view adds the thing to the tag of the arrow and to the list line, and the code place (or &quot;no source&quot;) under the line. The tag gets wider, so the two examples must still come out with no overlap.
-- The evals example gains what travels and a source on most steps, and keeps at least one step with neither, so both looks are checked.
-- Check in a real browser on both examples.
+- App only, in the story view: the layout takes the width the drawing column really has. The space between pieces shrinks from today&#x27;s value down to a smallest one before the drawing is allowed to be wider than its column.
+- A tag is placed only on its own arrow. When no free spot is left on the line, the layout gives that arrow more room (more height between the two layers) and tries again; it never moves the tag away from its arrow.
+- The layout stays a function of the steps and the width alone: nothing stored, nothing random.
+- The drawing is laid out again when the window changes size, keeping the replay step.
+- Start with a throwaway trial on the two examples and the five-wide story. If, after one more attempt, they do not come out clean with every tag on its arrow, stop and report before going on.
 
 ## Out of scope
-- Refusing a story because a step has no source or is too long: that is #5. Here a missing source is shown, not refused.
-- Icons for the thing that travels; a thing drawn as its own node between two pieces.
-- Opening the file from the story; opening a piece (#6).
-- Making a wide story fit its column (#17).
-- Session maps and the live updater.
+- Scaling the drawing down (zoom), or breaking a layer into two rows.
+- Reordering the pieces of a layer to reduce crossing arrows.
+- Heights under 900 px and the list being taller than the window.
+- A mobile or narrow layout under 1280 px wide.
+- The atlas, the skill and the map folder.
 
 ## Suggestions (your call)
-- A piece already carries `code` entries that the build checks against the repository and keeps in the lock file. The source of a step should go through that same path, not a second one.
+- The layout lives inside the story view and is only checked in a browser. This is the third story that changes it; as a function with no page around it, &quot;the same steps and width give the same drawing&quot; could be tested without a browser. The text sizes it needs are the only part that must come from the browser.
 
 ## Decisions
-- r5-thing-as-text: what travels is a short text on the tag of the arrow, not a node of its own with an icon (assumption: a node per thing doubles what the automatic layout must place; set aside: the look of the preview, which can come later).
-- r5-source-shape: the source of a step has the shape of the code of a piece (by a source: `skill/references/pieces.md`, the field `code`).
-- r5-missing-shown: a step with no source says &quot;no source&quot; in amber and is not refused here (by a source: the backlog, where #5 is the refusal; and the design preview, where amber means &quot;deduced or missing&quot;).
-- r5-wide-story: making a wide story fit is its own story, #17, added to the backlog (assumption: it is a different capability; found by review finding FE2).
+- r6-shrink-then-scroll: the space between pieces shrinks to a smallest value, and only past that the drawing scrolls sideways (assumption: found by review finding FE2; set aside: scaling the whole drawing, which makes text smaller).
+- r6-tag-on-arrow: a tag is never placed away from its own arrow; the layout makes room instead (assumption: seen in story 4, where the tag of step 8 ended beside another piece; a tag that cannot be matched to its arrow is worse than a taller drawing).
+- r6-resize: the drawing is laid out again when the window changes size (assumption: otherwise &quot;fits its column&quot; is true only at the size the map was opened in).
+- r6-five: the wide example has five pieces in one layer (assumption: at 1440 wide the column is about 970 px and a piece is 150 px, so five is the most that can fit with room for tags; six or more is the case that scrolls).
 </script>
       <div class="export-bar">
         <button type="button" class="btn primary" id="save-md" data-i18n="saveFile">Save as file</button>
@@ -223,6 +223,10 @@ UI: decided → `ui/boards/MapLevels.html`, state `historia`: the thing between 
     <div class="table-wrap"><table class="my-calls">
       <thead><tr><th data-i18n="thCall">Call</th><th data-i18n="thDid">What I did</th><th data-i18n="thWhy">Why</th></tr></thead>
       <tbody>
+        <tr><td>A story wider than its column</td><td>The space between pieces shrinks to a smallest value; past that it scrolls sideways</td><td>Set aside: scaling the whole drawing, which makes text smaller.</td></tr>
+        <tr><td>A tag with no free spot on its arrow</td><td>The layout makes room; the tag never leaves its arrow</td><td>Seen in story 4: the tag of step 8 ended beside another piece.</td></tr>
+        <tr><td>Changing the size of the window</td><td>The drawing is laid out again</td><td>Otherwise it fits only at the size the map was opened in.</td></tr>
+        <tr><td>The wide example</td><td>Five pieces in one layer</td><td>The most that can fit at 1440 wide with room for tags.</td></tr>
         <tr><td>How what travels is shown</td><td>A short text on the tag of the arrow, not a node with an icon</td><td>A node per thing doubles what the automatic layout must place. Set aside: the look of the preview.</td></tr>
         <tr><td>A story wider than its column</td><td>Its own story, #17, added to the backlog</td><td>A different capability; found by the review (FE2).</td></tr>
         <tr><td>Where the note of a failing step shows</td><td>Under the step in the list, not on the canvas</td><td>A note on the canvas is one more thing the automatic layout must keep clear. Set aside: notes on the canvas as in the preview.</td></tr>

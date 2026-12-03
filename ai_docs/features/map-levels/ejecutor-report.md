@@ -154,6 +154,33 @@ Decisions taken: `travels` is a short text, `code` one object `{path, pattern}`;
 
 Refactor suggestions: split `storyOpensFirst` (about 110 lines, four behaviours); give `read_code` a test of its own.
 
+## Story 17
+
+Base: `783a7bf`. Commit `aaa7c2c`. Only `src/viewer/story-reader.html` (+57 −27) and `tools/viewer-check.ts` (+101 −11) changed.
+
+- [x] (1) A story with five pieces in one layer fits its column at 1440 × 900: no sideways scroll, no piece cut, no overlap. Tests: `storyDrawingStaysBesideItsSteps` (fit) and `storyLayoutIsClean` (overlap), both extended.
+- [x] (2) The tag of each step touches the line of its own arrow, in both examples and the wide story. Test: `storyLayoutIsClean`, extended.
+- [x] (3) Past the smallest spacing the drawing scrolls sideways; on a resize it is laid out again, keeps the replay step, and the same width gives the same drawing. Tests: `storyDrawingStaysBesideItsSteps` (six in a layer) and the new `storyIsLaidOutAgainWhenTheWindowChanges`.
+
+Measured before the change, in a browser: in the evals example the tag of step 8 was 56 px from its arrow and the tag of step 6 was 10 px; a five-wide story was 1450 px in a 972 px column.
+
+Evidence: red seen by the supervisor on the three scenarios; green run by the supervisor: viewer-check 73 PASS, vitest 146, unittest 161 OK, typecheck 48 errors as before.
+
+**A test was changed after the red, with the supervisor's permission.** `storyIsLaidOutAgainWhenTheWindowChanges` failed 8 of 8 with the new code on one assertion. Cause: at 1280 it waited for "the drawing scrolls", which the old 1440 drawing already satisfied, so it captured the drawing before it was laid out again. The one change allowed: wait for "it scrolls and its width differs from the one at 1440". The supervisor checked that the file before the change was the fingerprinted red version, that the diff is only that, and that the changed scenario still fails against the old production file ("at 1280 the drawing was not laid out again"). It then passed 3 of 3 for the supervisor and 5 of 5 for the executor.
+
+Test list: approved by the user, 3 tests against a budget of 3, with one case added by the supervisor (a resize while the atlas is shown). The old row of finding FE2 changed meaning: four in a layer now fits; the case that scrolls is six.
+
+How it works: the space between pieces shrinks from 290 to 190 px with the width of the column; a tag is placed only on its own arrow, and when no spot is free the gap between the two layers grows by 30 px and everything is placed again, at most 12 times; on a resize the drawing is rebuilt, and if the story is hidden, when it is shown again.
+
+Seen by eye at 1440 × 900 (evals and five-wide): every tag is on its arrow. What is not good:
+- Where several arrows leave one piece, their tags crowd just under it and cover the start of the arrows (evals: steps 5, 6, 8; five-wide: steps 5, 6, 8, 9, 10). Each tag touches its own arrow, so the test passes, but telling them apart takes effort. The test cannot see this, as its "misses" said.
+- The evals drawing grew 90 px; at 900 px high the story now scrolls about 120 px down (it was about 30).
+- `scrollbar-gutter: stable` reserves the space of the vertical scrollbar so the width does not change when it appears. On macOS nothing shows; with classic scrollbars a blank strip stays on the right. The test browser hides scrollbars, so no test sees it.
+
+Not verified: a real drag of the window edge by hand (the executor fired 20 quick resizes and the result equalled a fresh open); a real Chrome with classic scrollbars; the session and six-wide captures were not looked at by the supervisor.
+
+Refactor suggestion, now the third time: the layout as a function with no page around it.
+
 ## Next step
 
-Next: story 17, a story with many pieces side by side fits beside its list. It should also bring a tag back onto its own arrow.
+`/cc-review 012b00d` covers stories 4 and 17. Next: story 5, the check refuses a story that is too long, has a condition in a verb or a step with no source.

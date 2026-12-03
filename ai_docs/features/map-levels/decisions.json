@@ -4,7 +4,7 @@
   "lang": "en",
   "uml": false,
   "yolo": false,
-  "round": 5,
+  "round": 6,
   "final": true,
   "artifact": null,
   "decisions": [
@@ -238,7 +238,35 @@
       "status": "decided",
       "choice": "Not kept there",
       "by": "assumption"
+    },
+    {
+      "id": "r6-shrink-then-scroll",
+      "question": "A story wider than its column",
+      "status": "decided",
+      "choice": "The space between pieces shrinks to a smallest value; past that it scrolls sideways",
+      "by": "assumption"
+    },
+    {
+      "id": "r6-tag-on-arrow",
+      "question": "A tag with no free spot on its arrow",
+      "status": "decided",
+      "choice": "The layout makes room; the tag never leaves its arrow",
+      "by": "assumption"
+    },
+    {
+      "id": "r6-resize",
+      "question": "Changing the size of the window",
+      "status": "decided",
+      "choice": "The drawing is laid out again",
+      "by": "assumption"
+    },
+    {
+      "id": "r6-five",
+      "question": "The wide example",
+      "status": "decided",
+      "choice": "Five pieces in one layer",
+      "by": "assumption"
     }
   ],
-  "story": 4
+  "story": 17
 }
