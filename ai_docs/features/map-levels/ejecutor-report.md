@@ -468,6 +468,30 @@ Evidence: red seen by the supervisor (182 python tests, exactly 1 failure for th
 
 Risks seen, no test: a table where only some cases carry evidence and they agree keeps the column with a lone mark (the missing mark says something, r22-partial-shows); the new line is a plain paragraph with no style of its own; I did not look at it in a browser.
 
+## Fixes from the `cc-review` of `dd0d4ef..42733b0` (`--yolo`, findings BE1, SP1, FE1, FE2)
+
+Run on the findings the user handed over ("SI"): each has `Verify: test`, so each ran in the mode "reproduce a finding" (no test list to approve; the red had to show the finding). Executor: Sonnet. One at a time, because they share `viewer.html` and `viewer-check.ts`. Baseline before the first one: unittest 182 OK, vitest 146, viewer-check 81 PASS and 0 FAIL, typecheck 48 known errors (all in `tools/viewer-check.ts`), clean tree, fixed point `42733b0`.
+
+- [x] **BE1**, commit `7cb98d6`. A step whose `code` file is not valid UTF-8 is reported as "not found" like a missing file; `check`, `problems()` and `build` no longer raise. One line in `_find_place` (`except (OSError, UnicodeDecodeError)`). Test: `test_a_step_whose_code_file_is_not_valid_utf8_…` in `test_pieces.py`. Red seen by me: the check said "pieces.json is malformed: UnicodeDecodeError" instead of the "not found" line. The second half of the test (the build returns 0) only runs after the first assertion holds, so I did not see it red. Test lines 14, code lines 1.
+- [x] **SP1**, commit `e6a49a6`. The fade of pointing or focusing a piece runs only on a map of pieces: `focusedPiece` answers nothing when `PIECES` is false. Scenario `mapOfScreensDoesNotFadeWhatYouPointAt` (hover and keyboard focus). Red seen by me: `data-focus "a2"` and 3 faded elements on a map of screens; the existing atlas scenario kept passing. Test lines 21, code lines 1.
+- [x] **FE1**, **FE2**, commit `43636ef` (done together, as the reviewer asked: the hidden atlas nodes were the only keyboard route to a page). While the story is open `#view`, `#ask` and `#runCard` are `inert`; the pieces of the drawing and the lines of the list are `role=button` with `tabindex=0` and answer Enter and Space; a visible `:focus-visible` outline in `--accent`. Scenarios `storyKeepsTheAtlasOutOfTheTabOrder` (also checks that the atlas is reachable again after leaving the story) and `storyPiecesAndStepsWorkFromTheKeyboard`. Red seen by me: the first Tab after the Story button landed on `#dockNew` under the overlay; Tab did not reach a piece or a step. Test lines 70, code lines 13: browser scenarios, each the only proof of its finding.
+
+Evidence of the final state: viewer-check 84 PASS and 0 FAIL (81 + 3 new), unittest 183 OK, vitest 146, typecheck 48 as before, `git hash-object` of each test file equal at red and green, leftover scan clean, PYTHONHASHSEED 1 and 2 equal for the python change.
+
+Pruned: nothing (one test per finding, two for FE1 and FE2 as the findings are two).
+
+Decisions taken:
+- Order BE1, SP1, FE1 and FE2, one executor each, no parallel run (shared files); chosen over `--w`.
+- FE1 and FE2 in one run with two scenarios (the reviewer's request); the check that the atlas is reachable again lives inside the FE1 scenario.
+- `#runCard` and `#ask` are made inert too (the executor's deviation): both sit under the story overlay, so only the invisible keyboard route is removed.
+- A step line gets `role=button` (the reviewer's first option) and loses its list-item role; set aside: a button inside each line, which keeps the list semantics.
+
+Deviation: one run of `npm test` gave a single failure that I did not capture; six reruns (three of them with Chromium running at the same time) gave 146 of 146. Not reproduced, so not confirmed as flaky either.
+
+Risks seen, no test: the `inert` set is a fixed list of selectors, so a new fixed element added to the viewer later is tabbable under the story again; a step line with `role=button` has no list-item semantics for a screen reader; I did not look at the focus outline in a screenshot (the executor read its computed colour, `rgb(140,196,238)` = `--accent`).
+
+Not done (the other findings of the review): BE2 (blank reasons pass the gate), BE3 (a drifted step anchor blocks the live updater), BE4 (`pieces` build drops a saved journey), FE3 (counter not announced), FE4 (the depth pill overlaps the header at 390 px), ST1 to ST5, SP2 to SP4; the decisions and questions ST6, SP5 and SP6 wait for the user.
+
 ## Next step
 
-The backlog has no ready story left. The two layout polishes (two steps on one arrow, a long id breaking mid-word) have no story yet. The corrections of the evals map on the copy are the other open item.
+The four findings the user chose are closed. What is left is the user's: `/cc-review` again on `dd0d4ef..HEAD` if they want to confirm the fixes, the decisions ST6 (`story.flow`), SP5 and SP6, the live updater test with a real session, and the push or PR decision (SP4 proposes four stacked PRs and a new branch name). The two layout polishes and the other findings above have no story yet.
