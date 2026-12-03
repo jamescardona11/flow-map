@@ -122,7 +122,11 @@ def scaffold(folder, title, repo):
         {"id": "service", "view": "System", "type": "service", "title": "Service", "lines": ["what it does"], "summary": "Replace: what this piece does, in one or two sentences.", "highlight": True},
         {"id": "store", "view": "System", "type": "database", "title": "Store", "lines": ["what it keeps"], "summary": "Replace: what is kept here and who may touch it."}],
         "edges": [{"from": "client", "to": "service", "label": "asks", "kind": "call", "highlight": True}, {"from": "service", "to": "store", "label": "writes", "kind": "write"}],
-        "walkthroughs": [], "cards": [], "risks": [], "decisions": [], "glossary": []}
+        "walkthroughs": [{"id": "main-case", "title": "The one case", "steps": [
+            {"piece": "service", "from": "client", "title": "1 · Client asks the service", "note": "Replace: what the client sends and what the service does with it.", "no_code": "Replace: point this step at its code, or say why it has none."},
+            {"piece": "store", "from": "service", "title": "2 · Service writes to the store", "note": "Replace: what is written and when.", "no_code": "Replace: point this step at its code, or say why it has none."}]}],
+        "story": {"flow": "main-case", "claim": "Replace: the one sentence this map proves."},
+        "cards": [], "risks": [], "decisions": [], "glossary": []}
     _write_json(path, start, 1)
     build(folder, accept=False)
 

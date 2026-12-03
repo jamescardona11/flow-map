@@ -325,13 +325,25 @@ class PiecesTest(unittest.TestCase):
                     pieces.build(str(self.root), accept=False)
                 self.assertIn(f"{item['id']}: a tag cannot hold the character |", str(caught.exception))
 
-    def test_starts_a_map_of_pieces_that_already_builds(self):
+    def test_starts_a_map_of_pieces_with_a_story_to_replace_that_builds_and_passes_the_check_as_it_is(self):
         fresh = Path(self.tmp.name) / "fresh"
-        pieces.scaffold(str(fresh), "Shop", repo=None)
+        quiet = io.StringIO()
+        with contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+            self.assertEqual(flowmap.main(["pieces", str(fresh), "--new", "Shop"]), 0, quiet.getvalue())
+            self.assertEqual(flowmap.main(["pieces", str(fresh), "--check"]), 0, quiet.getvalue())
         self.assertEqual(flowmap.check(fresh), [])
-        self.assertEqual(len(json.loads((fresh / "map.json").read_text())["screens"]), 3)
-        with self.assertRaises(flowmap.FlowMapError):
-            pieces.scaffold(str(fresh), "Shop", repo=None)
+        built = json.loads((fresh / "map.json").read_text())
+        self.assertEqual(len(built["screens"]), 3)
+
+        source = json.loads((fresh / "pieces.json").read_text())
+        self.assertTrue(source["story"]["claim"].strip())
+        flow = next(w for w in source["walkthroughs"] if w["id"] == source["story"]["flow"])
+        self.assertEqual([(s["from"], s["piece"]) for s in flow["steps"]], [("client", "service"), ("service", "store")])
+        self.assertTrue(all(s["no_code"].strip() for s in flow["steps"]))
+        self.assertEqual(built["story"], source["story"])
+
+        with contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+            self.assertEqual(flowmap.main(["pieces", str(fresh), "--new", "Shop"]), 1)
 
     def test_a_term_inside_the_definition_of_another_term_does_not_break_the_page(self):
         self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "summary": "The api and the db."}, SOURCE["nodes"][1]],

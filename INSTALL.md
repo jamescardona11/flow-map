@@ -57,7 +57,7 @@ It must print `Opened the app at http://127.0.0.1:<port>/` and exit with code 0.
 
 ## 4. Create a map
 
-Follow `~/.claude/skills/flow-map/SKILL.md`: it is the complete guide (scope, forbidden actions, what counts as a screen, how to recapture). The minimal path, where `flowmap.py` is `python3 ~/.claude/skills/flow-map/scripts/flowmap.py`:
+Follow `~/.claude/skills/flow-map/SKILL.md`: it holds the shared rules (scope, forbidden actions, test data) and routes each task to its steps; for the screens of an app they are in `~/.claude/skills/flow-map/references/screens.md` (what counts as a screen, how to recapture). The minimal path, where `flowmap.py` is `python3 ~/.claude/skills/flow-map/scripts/flowmap.py`:
 
 ```
 flowmap.py init <folder> --title "..." --platform web|ios|android
@@ -83,7 +83,7 @@ The app can send what the user types in the map to your Claude Code session.
 
 1. **Ask first.** Linking lets the app inject messages into your session.
 2. If they say yes, run `flow-map link <absolute path of the folder>` from inside the session.
-3. For the messages to be handled without a permission prompt in the terminal, the user must add a block to their Claude Code settings. Show it to them (it is in `SKILL.md`, in the section about linking this session to the app, and behind the dock's "How to set this up" button). **Do not edit their settings yourself.**
+3. For the messages to be handled without a permission prompt in the terminal, the user must add a block to their Claude Code settings. Show it to them (it is in `references/screens.md` of the skill, in the section about linking this session to the app, and behind the dock's "How to set this up" button). **Do not edit their settings yourself.**
 
 The link stores the session token in `~/.flow-map/sessions/`. It is a credential: do not show it, copy it or commit it to git.
 
