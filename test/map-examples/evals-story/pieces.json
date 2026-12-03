@@ -167,19 +167,30 @@
      "piece": "gateway",
      "from": "console",
      "title": "1 · A person launches the experiment",
-     "note": "The console sends the configuration."
+     "note": "The console sends the configuration.",
+     "travels": "experiment config",
+     "code": {
+      "path": "gateway/launch.py",
+      "pattern": "^def launch"
+     }
     },
     {
      "piece": "catalog",
      "from": "gateway",
      "title": "2 · The dataset is looked up",
-     "note": "By name."
+     "note": "By name.",
+     "travels": "dataset name",
+     "code": {
+      "path": "catalog/lookup.py",
+      "pattern": "^def find_dataset"
+     }
     },
     {
      "piece": "worker",
      "from": "gateway",
      "title": "3 · The run is queued",
-     "note": "It answers at once."
+     "note": "It answers at once.",
+     "travels": "run id"
     },
     {
      "piece": "runner",
@@ -191,13 +202,23 @@
      "piece": "replay",
      "from": "runner",
      "title": "5 · The runner replays",
-     "note": "Each sample goes through the product."
+     "note": "Each sample goes through the product.",
+     "travels": "samples",
+     "code": {
+      "path": "runner/replay.py",
+      "pattern": "^def replay_samples"
+     }
     },
     {
      "piece": "scorers",
      "from": "runner",
      "title": "6 · Every item is scored",
      "note": "One score per metric.",
+     "travels": "item and metrics",
+     "code": {
+      "path": "scorers/score.py",
+      "pattern": "^def score_item"
+     },
      "fails": {
       "note": "A metric that is not declared is dropped here and no error is raised.",
       "evidence": "verified"
@@ -208,6 +229,10 @@
      "from": "scorers",
      "title": "7 · A judge grades an answer",
      "note": "Only where a scorer cannot.",
+     "code": {
+      "path": "judge/grade.py",
+      "pattern": "^def grade"
+     },
      "fails": {
       "note": "A grade that cannot be produced is skipped without a message.",
       "evidence": "deduced"
@@ -217,7 +242,12 @@
      "piece": "store",
      "from": "runner",
      "title": "8 · The scores are saved",
-     "note": "One row per item and metric."
+     "note": "One row per item and metric.",
+     "travels": "scores",
+     "code": {
+      "path": "store/save.py",
+      "pattern": "^def save_scores"
+     }
     }
    ]
   }

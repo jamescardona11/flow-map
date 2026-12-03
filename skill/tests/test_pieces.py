@@ -251,9 +251,34 @@ class PiecesTest(unittest.TestCase):
             with self.assertRaises(flowmap.FlowMapError):
                 pieces.build(str(self.root), accept=False)
 
+    def test_the_check_reports_a_step_whose_code_is_not_found_in_the_repo_naming_the_step_and_the_build_still_works(self):
+        code_tree = str(EXAMPLES / "evals-story" / "code")
+        def changed(step, **code):  # the evals example with the `code` of one step (1-based) changed
+            source = example("evals-story")
+            source["walkthroughs"][0]["steps"][step - 1]["code"].update(code)
+            return source
+        rows = [
+            ("every place is found", {**example("evals-story"), "repo": code_tree}, 0, ()),
+            ("a file that is not in the repo", {**changed(1, path="gateway/missing.py"), "repo": code_tree}, 1, ("walkthrough experiment step 1", "gateway/missing.py")),
+            ("a place that is not in its file", {**changed(5, pattern="^def nowhere"), "repo": code_tree}, 1, ("walkthrough experiment step 5", "^def nowhere")),
+            ("no repo said: nothing to look in", changed(1, path="gateway/missing.py"), 0, ()),
+        ]
+        for case, source, exit_code, named in rows:
+            with self.subTest(case=case):
+                self.write(source)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(flowmap.main(["pieces", str(self.root), "--check"]), exit_code, out.getvalue())
+                if named: self.assertTrue(any(all(word in line for word in named) for line in out.getvalue().splitlines()), out.getvalue())
+                else: self.assertEqual(out.getvalue().strip(), "ok")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    pieces.build(str(self.root), accept=False)  # as with the code of a piece that is not found: the map is built
+                self.assertEqual(len(json.loads((self.root / "map.json").read_text())["screens"]), len(source["nodes"]))
+
     def test_a_malformed_source_is_reported_as_problems_naming_the_item_and_the_field_never_a_crash(self):
         def node(**fields): return {**SOURCE, "nodes": [{**SOURCE["nodes"][0], **fields}, SOURCE["nodes"][1]]}
         without = lambda item, key: {k: v for k, v in item.items() if k != key}
+        def with_step(**fields): return {**SOURCE, "walkthroughs": [{"id": "w", "title": "W", "steps": [{"piece": "db", "from": "api", "title": "1 · writes", **fields}]}]}
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced"}
         rows = [
             (node(code=[{"path": "a.py"}]), ("api", "code anchor")),
@@ -281,6 +306,12 @@ class PiecesTest(unittest.TestCase):
             ({**SOURCE, "decisions": [{**decision, "confirmed": "2999-12-31"}]}, ("d1", "confirmed")),
             ({**SOURCE, "risks": [{**SOURCE["risks"][0], "confirmed": "2999-12-31"}]}, ("r1", "confirmed")),
             (node(confirmed="2999-12-31"), ("api", "confirmed")),
+            (with_step(travels=3), ("walkthrough w step 1", "travels")),
+            (with_step(travels=""), ("walkthrough w step 1", "travels")),
+            (with_step(code="a.py"), ("walkthrough w step 1", "code")),
+            (with_step(code={"pattern": "^x"}), ("walkthrough w step 1", "code")),
+            (with_step(code={"path": "a.py"}), ("walkthrough w step 1", "code")),
+            (with_step(code={"path": "a.py", "pattern": "("}), ("walkthrough w step 1", "code")),
         ]
         for source, named in rows:
             with self.subTest(source=source, named=named):

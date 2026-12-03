@@ -236,18 +236,22 @@ async function pickerWorld() {
 // The two example stories kept with the tests (test/map-examples). What each one must show is written out here, not read back from its source:
 // the text of a step has no "N · " in front, whatever its title says; a step with no `from` has no arrow and puts its number on its piece.
 // A step that `fails` is red and says, under its line in the list, what shows the failure and how sure that is (`words`: the sureness as the map says it).
-type StoryStep = { piece: string; from: string | null; text: string; fails?: { note: string; words: string } };
+// A step that says what `travels` shows that name in its own element beside the text of its arrow (`.stag [data-travels=n]`) and on its line in the list (`li [data-travels]`);
+// one with a `code` place shows `path · pattern` as code under its line, one without says "no source" in amber, and nothing else in the story is amber.
+type StoryStep = { piece: string; from: string | null; text: string; fails?: { note: string; words: string }; travels?: string; code?: { path: string; pattern: string } };
 const SURENESS_WORDS = ["checked against the code", "read earlier, not checked again", "deduced, not checked"];
 const EXAMPLE_STORIES: { name: string; claim: string; pieces: Record<string, string>; steps: StoryStep[] }[] = [
   { name: "evals-story", claim: "A metric that is not declared disappears without error",
     pieces: { console: "Console", gateway: "Gateway", catalog: "Dataset catalog", worker: "Durable worker", runner: "Experiment runner", replay: "Replay service", scorers: "Scorers", judge: "LLM judge", store: "Results store" },
     steps: [
-      { piece: "gateway", from: "console", text: "A person launches the experiment" }, { piece: "catalog", from: "gateway", text: "The dataset is looked up" },
-      { piece: "worker", from: "gateway", text: "The run is queued" }, { piece: "runner", from: "worker", text: "The orchestrator starts" },
-      { piece: "replay", from: "runner", text: "The runner replays" },
-      { piece: "scorers", from: "runner", text: "Every item is scored", fails: { note: "A metric that is not declared is dropped here and no error is raised.", words: "checked against the code" } },
-      { piece: "judge", from: "scorers", text: "A judge grades an answer", fails: { note: "A grade that cannot be produced is skipped without a message.", words: "deduced, not checked" } },
-      { piece: "store", from: "runner", text: "The scores are saved" }] },
+      { piece: "gateway", from: "console", text: "A person launches the experiment", travels: "experiment config", code: { path: "gateway/launch.py", pattern: "^def launch" } },
+      { piece: "catalog", from: "gateway", text: "The dataset is looked up", travels: "dataset name", code: { path: "catalog/lookup.py", pattern: "^def find_dataset" } },
+      { piece: "worker", from: "gateway", text: "The run is queued", travels: "run id" }, { piece: "runner", from: "worker", text: "The orchestrator starts" },
+      { piece: "replay", from: "runner", text: "The runner replays", travels: "samples", code: { path: "runner/replay.py", pattern: "^def replay_samples" } },
+      { piece: "scorers", from: "runner", text: "Every item is scored", travels: "item and metrics", code: { path: "scorers/score.py", pattern: "^def score_item" },
+        fails: { note: "A metric that is not declared is dropped here and no error is raised.", words: "checked against the code" } },
+      { piece: "judge", from: "scorers", text: "A judge grades an answer", code: { path: "judge/grade.py", pattern: "^def grade" }, fails: { note: "A grade that cannot be produced is skipped without a message.", words: "deduced, not checked" } },
+      { piece: "store", from: "runner", text: "The scores are saved", travels: "scores", code: { path: "store/save.py", pattern: "^def save_scores" } }] },
   { name: "session-story", claim: "A reported defect becomes a test and then a fix",
     pieces: { claude: "Claude", tests: "Test suite", viewer: "Viewer", repo: "Repository" },
     steps: [
@@ -282,6 +286,7 @@ const storyGeometry = (page: Page) => page.evaluate(() => {
     claim: box(all("h1")[0]!), steps: box(all("ol[data-steps]")[0]!), drawing: box(all(".drawing")[0]!),
     pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...box(e) })),
     labels: all("[data-label]").map((e) => ({ n: e.getAttribute("data-label")!, ...box(e) })),
+    travels: all(".stag [data-travels]").map((e) => ({ n: e.getAttribute("data-travels")!, ...box(e) })),
     badges: all("[data-badge]").map((e) => ({ n: e.getAttribute("data-badge")!, ...box(e) })),
     arrows: all("path[data-arrow]").map((e) => ({ n: e.getAttribute("data-arrow")!, d: e.getAttribute("d")! })),
   };
@@ -311,7 +316,7 @@ const replayLook = (page: Page) => page.evaluate(() => {
   const numbered = (selector: string, attribute: string) => all(selector).map((e) => ({ n: Number(e.getAttribute(attribute)), ...look(e) }));
   return {
     counters: all("*").filter((e) => e.children.length === 0 && /^(Step \d+ of \d+|All \d+ steps)$/.test(e.textContent?.trim() ?? "")).map((e) => e.textContent!.trim()),
-    items: all("ol[data-steps] > li").map(lineLook), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), badges: numbered("[data-badge]", "data-badge"),
+    items: all("ol[data-steps] > li").map(lineLook), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), travels: numbered(".stag [data-travels]", "data-travels"), badges: numbered("[data-badge]", "data-badge"),
     pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...look(e) })),
     back: control("Back"), next: control("Next"), showAll: control("Show all"),
   };
@@ -337,11 +342,13 @@ function replayProblems(story: (typeof EXAMPLE_STORIES)[number], look: ReplayLoo
   });
   [["the arrow of step", look.arrows], ["the text of step", look.labels], ["the number of step", look.badges]].forEach(([what, list]) =>
     (list as ReplayLook["arrows"]).forEach((e) => judge(`${what} ${e.n}`, e, e.n === at, at === null || e.n <= at, !!story.steps[e.n - 1]?.fails)));
+  // what travels is dimmed with its step; only the strength follows the replay, the name is never the marked one nor red
+  look.travels.forEach((e) => judge(`what travels in step ${e.n}`, e, false, at === null || e.n <= at));
   look.pieces.forEach((e) => judge(`the piece ${e.id}`, e, current.has(e.id), named.has(e.id)));
   return problems;
 }
 // Positions of the drawing alone: the list and the controls may take any room, the pieces and arrows must not move
-const drawingGeometry = async (page: Page) => { const g = await storyGeometry(page); return JSON.stringify({ drawing: g.drawing, pieces: g.pieces, labels: g.labels, badges: g.badges, arrows: g.arrows }); };
+const drawingGeometry = async (page: Page) => { const g = await storyGeometry(page); return JSON.stringify({ drawing: g.drawing, pieces: g.pieces, labels: g.labels, travels: g.travels, badges: g.badges, arrows: g.arrows }); };
 const REPLAY_KEYS = { Next: "ArrowRight", Back: "ArrowLeft", "Show all": "Escape" };
 async function replayPress(page: Page, how: "buttons" | "keys", move: keyof typeof REPLAY_KEYS) {
   if (how === "keys") return page.keyboard.press(REPLAY_KEYS[move]);
@@ -2998,6 +3005,42 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (seen.list.length !== story.steps.length) say(`the list has ${seen.list.length} items, expected ${story.steps.length}`);
         const apart = geometry.steps.x >= geometry.drawing.x + geometry.drawing.w - 1 || geometry.steps.x + geometry.steps.w <= geometry.drawing.x + 1;
         if (overlaps(geometry.steps, geometry.drawing) || !apart) say("the list of steps is not beside the drawing");
+        // what travels and where it comes from
+        const carried = await w.page.evaluate((places: ({ path: string; pattern: string } | null)[]) => {
+          const text = (e: Element) => (e.textContent ?? "").trim();
+          const rect = (e: Element) => e.getBoundingClientRect();
+          // amber is a hue (green well above blue, red above green); the red of a failing step (255,156,156) and the blues and greys of the story are not
+          const hueIsAmber = (c: string) => { const n = c.match(/[\d.]+/g)?.map(Number) ?? []; return n.length >= 3 && (n[3] ?? 1) > 0 && n[0]! >= 180 && n[1]! - n[2]! >= 60 && n[0]! - n[1]! >= 20; };
+          const isAmber = (e: Element) => { const c = getComputedStyle(e); return [c.color, c.borderTopColor, c.backgroundColor, c.stroke, c.fill].some(hueIsAmber); };
+          const lines = Array.from(document.querySelectorAll("#story ol[data-steps] > li"));
+          return {
+            tags: Array.from(document.querySelectorAll("#story .stag [data-travels]")).map((e) => {
+              const n = e.getAttribute("data-travels")!, label = document.querySelector(`#story [data-label="${n}"]`)!, a = rect(e), b = rect(label);
+              return { n, text: text(e), insideTheText: label.contains(e), touchesTheText: a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top };
+            }),
+            lines: lines.map((li, i) => {
+              const place = places[i], holders = place ? Array.from(li.querySelectorAll("*")).filter((e) => text(e).includes(place.path) && !Array.from(e.children).some((c) => text(c).includes(place.path))) : [];
+              return { travels: Array.from(li.querySelectorAll("[data-travels]")).map(text), noSource: text(li).includes("no source"),
+                code: holders.map((e) => ({ text: text(e), monospace: getComputedStyle(e).fontFamily.includes("monospace") })) };
+            }),
+            amber: Array.from(document.querySelectorAll("#story *")).filter(isAmber).map((e) => ({ line: lines.findIndex((li) => li.contains(e)), text: text(e) })),
+          };
+        }, story.steps.map((s) => s.code ?? null));
+        story.steps.forEach((s, i) => {
+          const n = String(i + 1), tag = carried.tags.find((t) => t.n === n), line = carried.lines[i];
+          if (s.travels && s.from) {
+            if (tag?.text !== s.travels) say(`the arrow of step ${n} shows what travels as ${JSON.stringify(tag?.text)}, expected ${JSON.stringify(s.travels)}`);
+            if (tag?.insideTheText || tag?.touchesTheText) say(`what travels in step ${n} is not set apart from the text of the step`);
+          } else if (tag) say(`the arrow of step ${n} shows ${JSON.stringify(tag.text)}, the step says nothing travels`);
+          if (JSON.stringify(line?.travels) !== JSON.stringify(s.travels ? [s.travels] : [])) say(`item ${n} of the list shows ${JSON.stringify(line?.travels)} as what travels, expected ${JSON.stringify(s.travels ? [s.travels] : [])}`);
+          if (s.code) {
+            if (line?.noSource) say(`item ${n} of the list says "no source", the step has one`);
+            if (!line?.code.some((c) => c.text.includes(s.code!.pattern) && c.monospace)) say(`item ${n} of the list does not show ${JSON.stringify(s.code.path)} and ${JSON.stringify(s.code.pattern)} written as code: ${JSON.stringify(line?.code)}`);
+          } else if (!line?.noSource) say(`item ${n} of the list does not say "no source", the step has none`);
+          const amber = carried.amber.filter((a) => a.line === i);
+          if (s.code ? amber.length : !amber.some((a) => a.text === "no source")) say(`item ${n} of the list ${s.code ? "has amber, the step has a source" : 'does not say "no source" in amber'}`);
+        });
+        carried.amber.filter((a) => a.line === -1 || (a.text !== "no source")).forEach((a) => say(`amber is used on ${JSON.stringify(a.text)}${a.line === -1 ? " outside the list" : ""}, only "no source" is amber`));
       } finally { await w.close(); }
     }
     if (problems.length) throw new Error(problems.join(" | "));
@@ -3017,6 +3060,7 @@ const scenarios: Record<string, () => Promise<string>> = {
         const things: { what: string; box: Box; piece?: string; numberOn?: string }[] = [
           { what: "the claim", box: first.claim }, { what: "the list of steps", box: first.steps },
           ...first.pieces.map((p) => ({ what: `the piece ${p.id}`, box: p, piece: p.id })), ...first.labels.map((l) => ({ what: `the text of step ${l.n}`, box: l })),
+          ...first.travels.map((t) => ({ what: `what travels in step ${t.n}`, box: t })),
           ...first.badges.map((b) => { const step = story.steps[Number(b.n) - 1]!; return { what: `the number of step ${b.n}`, box: b, ...(step.from ? {} : { numberOn: step.piece }) }; })];
         things.forEach((a, i) => things.slice(i + 1).forEach((b) => {
           const intended = (a.numberOn !== undefined && a.numberOn === b.piece) || (b.numberOn !== undefined && b.numberOn === a.piece);

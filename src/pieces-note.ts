@@ -19,7 +19,7 @@ export async function piecesNote(folder: string): Promise<string> {
     '- a question card, in `cards`: `{"id", "q", "a", "piece"}`',
     '- a critical point, in `risks`: `{"id", "title", "severity": "high" | "medium" | "low", "why", "mitigation"?, "nodes": [ids], "evidence"}`',
     '- a decision, in `decisions`: `{"id", "title", "why", "rejected"?, "cost"?, "source"?, "nodes": [ids], "evidence"}`',
-    '- a step of a walkthrough, in `walkthroughs[].steps`: `{"piece", "from"?, "title", "note", "event"?}`; `from` needs an arrow from it to the piece',
+    '- a step of a walkthrough, in `walkthroughs[].steps`: `{"piece", "from"?, "title", "note", "event"?, "travels"?}`; `from` needs an arrow from it to the piece; `travels` is the short name of what goes along the arrow. Write no `code` on a step: you cannot read the code from here',
     '- a term, in `glossary`: `{"id", "term", "def"}`; a fact of a piece, in its `facts`: `{"k", "v"}`',
     "`evidence` says how sure a statement is. You cannot read the code from here, so write `deduced`, unless the person gives the fact in the request: then `read`. Never `verified`.",
   ].join("\n");

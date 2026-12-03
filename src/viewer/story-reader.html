@@ -13,8 +13,15 @@
   #story .stag { position:absolute; display:flex; align-items:center; gap:6px; padding:2px 8px 2px 2px; border-radius:999px; background:var(--bg); }
   #story .num { flex:none; width:22px; height:22px; border-radius:50%; border:1.5px solid var(--edge); background:var(--bg); color:var(--edge); font:700 11.5px/19px system-ui; text-align:center; }
   #story .sp .num { position:absolute; left:-11px; top:-11px; }
+  #story .stext { display:flex; flex-direction:column; align-items:flex-start; gap:3px; }
   #story .stag [data-label] { max-width:150px; font-size:12.5px; line-height:1.25; color:var(--fg); }
-  #story aside { flex:none; width:340px; }
+  /* what travels: a small mark of its own, apart from the text of the step, on the tag and on the line of the list */
+  #story .travels { max-width:150px; padding:0 6px; border:1px solid var(--line2); border-radius:6px; color:var(--muted); font:600 11.5px/1.4 ui-monospace,"SF Mono",Menlo,monospace; overflow-wrap:anywhere; }
+  #story li .travels { display:inline-block; margin-top:3px; }
+  /* where the step comes from: the code place, or "no source" in amber (the only amber of the story) */
+  #story li .source { display:block; margin-top:3px; color:var(--muted); font:12px/1.4 ui-monospace,"SF Mono",Menlo,monospace; overflow-wrap:anywhere; }
+  #story li .source.none { color:var(--warn); font-family:inherit; }
+  #story aside { flex:none; width:340px; max-height:calc(100vh - var(--bar-h) - 86px); overflow-y:auto; }  /* a long list scrolls in its own column: clicking a line must not move the drawing */
   #story ol { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
   #story li { display:flex; gap:10px; align-items:flex-start; padding:6px 8px; border-radius:8px; cursor:pointer; }
   #story li:hover { background:var(--panel2); }
@@ -49,6 +56,7 @@
   const story = $('story');
 
   const PIECE_W = 150, PIECE_H = 48, SLOT_W = 290, MIN_SLOTS = 3, LAYER_PITCH = 140, SHIFT = 14, GAP = 8;
+  const travelsOf = (step, n) => { const e = el('span', 'travels', step.travels); e.dataset.travels = n; return e; };
   const plain = step => (step.title || byId[step.piece].title).replace(/^\s*\d+\s*·\s*/, '');
 
   // Where each piece goes: a layer for each piece (the longest chain of arrows that reaches it, an arrow that closes a loop not counted),
@@ -92,6 +100,7 @@
     steps.forEach((s, i) => {
       const n = i + 1, current = n === k, later = k !== null && n > k;
       story.querySelectorAll(`[data-arrow="${n}"], [data-label="${n}"], [data-badge="${n}"]`).forEach(e => mark(e, current, later));
+      story.querySelectorAll(`.stag [data-travels="${n}"]`).forEach(e => e.classList.toggle('later', later));  // dimmed with its step, never marked as the current one
       mark(lines[i], current, later);
     });
     story.querySelectorAll('[data-piece]').forEach(e => mark(e, !!now && (e.dataset.piece === now.piece || e.dataset.piece === now.from), !named.has(e.dataset.piece)));
@@ -137,7 +146,9 @@
     story.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, el('div', 'replay', null, counter, back, next, showAll), list));  // in the page before the tags are measured
     steps.forEach((s, i) => {
       const failure = s.fails && el('span', 'failure', s.fails.note, el('span', 'ev', EV[s.fails.evidence]));
-      const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)), el('div', '', null, el('b', '', plain(s)), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : [])));
+      const source = s.code ? el('code', 'source', `${s.code.path} · ${s.code.pattern}`) : el('span', 'source none', 'no source');
+      const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)),
+        el('div', '', null, el('b', '', plain(s)), ...(s.travels ? [travelsOf(s, i + 1)] : []), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : []), source));
       line.onclick = () => replay(i + 1);
       list.appendChild(line);
       if (!s.from) return;
@@ -145,7 +156,7 @@
       svg.appendChild(svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`,
         'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) }));
       // the number and the text of the arrow go together, on its line at the spot nearest the middle where they cover no piece or other tag
-      const badge = el('span', s.fails ? 'num fail' : 'num', String(i + 1)), label = el('span', s.fails ? 'fail' : '', plain(s)), tag = el('div', 'stag', null, badge, label);
+      const badge = el('span', s.fails ? 'num fail' : 'num', String(i + 1)), label = el('span', s.fails ? 'fail' : '', plain(s)), tag = el('div', 'stag', null, badge, el('div', 'stext', null, label, ...(s.travels ? [travelsOf(s, i + 1)] : [])));
       badge.dataset.badge = i + 1; label.dataset.label = i + 1;
       drawing.appendChild(tag);
       const w = tag.offsetWidth, h = tag.offsetHeight, side = w / 2 + 10;

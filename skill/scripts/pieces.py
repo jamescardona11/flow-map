@@ -151,7 +151,8 @@ def _trace(folder, t):
 
 def problems(folder):
     try:
-        return check(with_traces(folder, load(folder)), flowmap._load(folder))
+        full = with_traces(folder, load(folder))
+        return check(full, flowmap._load(folder)) + step_code_problems(full)
     except (KeyError, TypeError, AttributeError, ValueError) as error:  # a shape `check` does not name: still a problem to read, not a traceback
         return [f"pieces.json is malformed: {type(error).__name__}: {error}"]
 
@@ -175,6 +176,13 @@ def _check_life(label, item, allowed, bad):
     status = item.get("status", "active")
     if not (isinstance(status, str) and status in allowed): bad.append(f"{label}: status must be one of {list(allowed)}")
     if "confirmed" in item and not _is_past_date(item["confirmed"]): bad.append(f"{label}: confirmed must be a real date YYYY-MM-DD that is not in the future")
+
+
+def _anchor_problem(a):
+    """Why `a` is not a code anchor `{path, pattern}` (a piece's or a step's), or None."""
+    if not (isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("pattern"), str)): return "a code anchor needs a path and a pattern (text)"
+    try: re.compile(a["pattern"])
+    except re.error: return f"the pattern {a['pattern']!r} of a code anchor is not a valid regular expression"
 
 
 def _items(owner, name, label, bad, required=False):
@@ -204,10 +212,7 @@ def check(arch, mp):
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
         if len(_items(n, "lines", n["id"], bad)) > 2: bad.append(f"{n['id']}: at most 2 lines on the card")
         for a in _items(n, "code", n["id"], bad):
-            if not (isinstance(a, dict) and isinstance(a.get("path"), str) and isinstance(a.get("pattern"), str)): bad.append(f"{n['id']}: a code anchor needs a path and a pattern (text)")
-            else:
-                try: re.compile(a["pattern"])
-                except re.error: bad.append(f"{n['id']}: the pattern {a['pattern']!r} of a code anchor is not a valid regular expression")
+            if why := _anchor_problem(a): bad.append(f"{n['id']}: {why}")
         for f in _items(n, "facts", n["id"], bad):
             if not (isinstance(f, dict) and "k" in f and "v" in f): bad.append(f"{n['id']}: a fact needs k and v")
         if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
@@ -224,6 +229,8 @@ def check(arch, mp):
             if st["piece"] not in nodes: bad.append(f"walkthrough {t['id']} step {i}: unknown piece {st['piece']}")
             if st.get("from") and (st["from"], st["piece"]) not in pairs: bad.append(f"walkthrough {t['id']} step {i}: no arrow {st['from']} → {st['piece']}")
             if st.get("screen") and st["screen"] not in screens: bad.append(f"walkthrough {t['id']} step {i}: unknown screen {st['screen']}")
+            if "travels" in st and not _is_text(st["travels"]): bad.append(f"walkthrough {t['id']} step {i}: travels must be a short text")
+            if "code" in st and (why := _anchor_problem(st["code"])): bad.append(f"walkthrough {t['id']} step {i}: {why}")
             if "fails" in st:
                 failure = st["fails"]
                 if not isinstance(failure, dict): bad.append(f"walkthrough {t['id']} step {i}: fails must be an object {{note, evidence}}")
@@ -262,28 +269,45 @@ def check(arch, mp):
         if d.get("status") == "replaced" and d.get("replaced_by") not in decided - {d["id"]}: bad.append(f"decision {d['id']}: replaced_by must be another decision")
     return bad
 
+def _find_place(repo, files, path, pattern):
+    """The lines of `path` under `repo` and the index of the first one that matches `pattern`: (None, None) when the file cannot be read, (lines, None) when no line matches.
+    `files` keeps what was read, so a file is read once however many anchors name it."""
+    if path not in files:
+        try:
+            with open(os.path.join(repo, path), encoding="utf-8") as f: files[path] = f.read().split("\n")
+        except OSError: files[path] = None
+    lines = files[path]
+    if lines is None: return None, None
+    return lines, next((k for k, line in enumerate(lines) if re.search(pattern, line)), None)
+
+
+def step_code_problems(arch):
+    """The steps whose `code` is not found under `repo`, as lines that name the walkthrough and the step. Nothing is looked for when the map says no `repo`."""
+    repo, files, bad = arch.get("repo"), {}, []
+    if not repo: return bad
+    for t in arch.get("walkthroughs", []):
+        for i, st in enumerate(t["steps"] if isinstance(t["steps"], list) else [], 1):  # a `steps` that is not a list is `check`'s problem
+            a = st.get("code")
+            if _anchor_problem(a): continue  # a step with no code, or one `check` faults for its shape
+            lines, at = _find_place(repo, files, a["path"], a["pattern"])
+            if lines is None: bad.append(f"walkthrough {t['id']} step {i}: code {a['path']} is not found in {repo}")
+            elif at is None: bad.append(f"walkthrough {t['id']} step {i}: the pattern {a['pattern']!r} is not found in {a['path']}")
+    return bad
+
+
 def read_code(arch, lock, accept):
     """Finds each code anchor by its pattern, not by a line number, and says if the code under it changed since it was accepted."""
     repo, seen, out, files = arch.get("repo", ""), lock.setdefault("code", {}), {}, {}
-    def lines_of(path):
-        if path not in files:
-            try:
-                with open(os.path.join(repo, path), encoding="utf-8") as f: files[path] = f.read().split("\n")
-            except OSError: files[path] = None
-        return files[path]
     for n in arch["nodes"]:
         for a in n.get("code", []):
             key, found = f"{n['id']}#{a['path']}#{a['pattern']}", {"path": a["path"], "note": a.get("note", "")}
-            try:
-                lines = lines_of(a["path"])
-                if lines is None: raise OSError(a["path"])
-                at = next(k for k, line in enumerate(lines) if re.search(a["pattern"], line))
+            lines, at = _find_place(repo, files, a["path"], a["pattern"])
+            if at is None: found.update(missing=True, stale=True)
+            else:
                 text = "\n".join(lines[at:at + a.get("lines", 10)])
                 digest = hashlib.sha1(text.encode()).hexdigest()[:12]
                 if accept or key not in seen: seen[key] = digest
                 found.update(line=at + 1, text=text, stale=seen[key] != digest)
-            except (OSError, StopIteration):
-                found.update(missing=True, stale=True)
             out.setdefault(n["id"], []).append(found)
     return out
 
@@ -444,4 +468,5 @@ def build(folder, accept):
     stale = [f"{k} ({a['path']})" for k, v in code.items() for a in v if a["stale"]]
     print(f"built {len(arch['nodes'])} pieces, {len(arch['edges'])} arrows · {len(full['walkthroughs'])} walkthroughs · {len(arch.get('cards', []))} cards · {len(arch.get('glossary', []))} terms · {len(arch.get('decisions', []))} decisions · {len(arch.get('risks', []))} risks")
     print(f"changes since the last build: {len(changed)}" + "".join(f"\n  {m['op']} {m['what']} {m['id']}" for m in changed[:12]))
+    for line in step_code_problems(full): print(line)  # reported, not refused: as the code of a piece that is not found
     if stale: print("code changed under:", ", ".join(stale), "\n  review those pieces, then run: flowmap.py pieces <folder> --accept")
