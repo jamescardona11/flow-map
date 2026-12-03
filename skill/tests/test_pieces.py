@@ -261,6 +261,35 @@ class PiecesTest(unittest.TestCase):
                 self.write(source)
                 self.assertEqual(pieces.problems(str(self.root)), [])
 
+    def test_refuses_a_story_phase_that_is_not_a_text_or_is_missing_on_the_first_step_or_comes_back_after_another_began_naming_the_step_and_passes_a_step_with_no_phase_as_a_continuation_and_the_build_copies_phase(self):
+        def phased(*phases, **other): return self.story_source([story_step(phase=phase) for phase in phases], **other)  # None leaves `phase` out of the step
+        refused = [
+            ("a phase that is a number", phased("Setup", 3), ("walkthrough w step 2", "phase")),
+            ("an empty phase", phased("Setup", ""), ("walkthrough w step 2", "phase")),
+            ("a phase that is a list", phased("Setup", ["Run"]), ("walkthrough w step 2", "phase")),
+            ("a first step with no phase while a later one has one", phased(None, "Run"), ("walkthrough w step 1", "phase")),
+            ("a phase name that returns after another began", phased("Setup", "Run", "Setup"), ("walkthrough w step 3", "phase", "Setup")),
+            ("a returning name that a step with no phase sits between", phased("Setup", None, "Run", None, "Setup"), ("walkthrough w step 5", "phase", "Setup")),
+        ]
+        for case, source, named in refused:
+            with self.subTest(refused=case):
+                self.assert_refused(source, *named)
+        passes = [
+            ("a step with no phase continues the phase before it", phased("Setup", None, "Run", None)),
+            ("the same phase named twice in a row is one phase", phased("Setup", "Setup", "Run")),
+            ("no phase on any step", phased(None, None)),
+            ("a bad phase and a returning name in a walkthrough that is not the story", self.story_source([story_step()], other_steps=[story_step(phase=3), story_step(phase="A"), story_step(phase="B"), story_step(phase="A")])),
+        ]
+        for case, source in passes:
+            with self.subTest(passes=case):
+                self.write(source)
+                self.assertEqual(pieces.problems(str(self.root)), [])
+        self.write(phased("Setup", None, "Run", None))
+        pieces.build(str(self.root), accept=False)
+        built = json.loads((self.root / "map.json").read_text())["meta"]["walkthroughs"][0]["steps"]
+        self.assertEqual([step.get("phase") for step in built], ["Setup", None, "Run", None])  # copied as written, never filled in
+        self.assertEqual([("phase" in step) for step in built], [True, False, True, False])
+
     def test_a_session_map_keeps_its_story_in_map_json_and_asks_no_code_of_its_steps_but_still_refuses_more_than_12_steps_and_a_condition_word_in_a_title(self):
         session = {"cwd": "/work", "day": "2026-12-03"}
         def session_story(steps): return {**self.story_source(steps), "session": session}

@@ -266,6 +266,22 @@ def _arrows(piece_id, steps):
     return [(i, s) for i, s in enumerate(steps, 1) if s.get("from") and s["from"] != s["piece"] and piece_id in (s["from"], s["piece"])]
 
 
+def _phase_problems(walkthrough_id, steps):
+    """The problems of the phases of the story: a `phase` is a non-empty text, the first step has one when any step has, and a name does not come back after another began.
+    A step with no phase continues the one before it."""
+    bad, began, current = [], [], None
+    label = f"walkthrough {walkthrough_id}"
+    if steps and "phase" not in steps[0] and any("phase" in st for st in steps): bad.append(f"{label} step 1: has no phase, and a later step has one")
+    for i, st in enumerate(steps, 1):
+        if "phase" not in st: continue
+        if not _is_text(st["phase"]): bad.append(f"{label} step {i}: phase must be a short text")
+        elif st["phase"] != current:
+            if st["phase"] in began: bad.append(f"{label} step {i}: phase {st['phase']!r} comes back after another phase began")
+            began.append(st["phase"])
+            current = st["phase"]
+    return bad
+
+
 def check(arch, mp):
     bad = []
     node_list, edges = _items(arch, "nodes", "pieces.json", bad, required=True), _items(arch, "edges", "pieces.json", bad, required=True)
@@ -313,6 +329,7 @@ def check(arch, mp):
         steps = _items(t, "steps", f"walkthrough {t['id']}", bad, required=True)
         if is_story: story_steps = steps
         if is_story and len(steps) > STORY_STEPS: bad.append(f"walkthrough {t['id']}: the story has {len(steps)} steps; {STORY_STEPS} is the most")
+        if is_story: bad += _phase_problems(t["id"], steps)
         for i, st in enumerate(steps, 1):
             if is_story:
                 if "code" not in st and "no_code" not in st and not arch.get("session"): bad.append(f"walkthrough {t['id']} step {i}: no code and no reason: say why in no_code")

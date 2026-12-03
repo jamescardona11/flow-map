@@ -349,7 +349,7 @@ const replayLook = (page: Page) => page.evaluate(() => {
   const numbered = (selector: string, attribute: string) => all(selector).map((e) => ({ n: Number(e.getAttribute(attribute)), ...look(e) }));
   return {
     counters: all("*").filter((e) => e.children.length === 0 && /^(Step \d+ of \d+|All \d+ steps)$/.test(e.textContent?.trim() ?? "")).map((e) => e.textContent!.trim()),
-    items: all("ol[data-steps] > li").map(lineLook), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), travels: numbered(".stag [data-travels]", "data-travels"), badges: numbered("[data-badge]", "data-badge"),
+    items: all("ol[data-steps] > li:not([data-phase])").map(lineLook), arrows: numbered("path[data-arrow]", "data-arrow"), labels: numbered("[data-label]", "data-label"), travels: numbered(".stag [data-travels]", "data-travels"), badges: numbered("[data-badge]", "data-badge"),
     pieces: all("[data-piece]").map((e) => ({ id: e.getAttribute("data-piece")!, ...look(e) })),
     back: control("Back"), next: control("Next"), showAll: control("Show all"),
   };
@@ -3399,6 +3399,65 @@ const scenarios: Record<string, () => Promise<string>> = {
         if (wrong.length) problems.push(`clicking ${on ? `the ${on} of ` : ""}line ${at}: ${wrong.join("; ")}`);
       }
     } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The steps of a story grouped by phase. A story whose steps have no `phase` shows no heading in the list and no strip above it. One whose steps have them shows, in the list, a heading
+  // `li[data-phase]` with the name of the phase right before its first step, and above the list a strip `[data-phases]` with one chip (button) for each phase; a chip shows the replay
+  // up to the first step of its phase, and a line of the list still shows its own step (the headings are not steps). A step with no phase continues the phase before it.
+  async storyGroupsItsStepsByPhase() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, total = story.steps.length;
+    const PHASES = [{ name: "Setup", first: 1 }, { name: "Run", first: 3 }, { name: "Scoring", first: 6 }];  // the steps between two of these continue the phase before
+    const say = (problem: string) => problems.push(problem);
+    const phaseLook = (page: Page) => page.evaluate(() => {
+      const story = document.getElementById("story")!, list = story.querySelector("ol[data-steps]")!, strip = story.querySelector("[data-phases]");
+      return {
+        headings: Array.from(list.querySelectorAll(":scope > li[data-phase]")).map((h) => ({ text: h.textContent!.trim(), before: h.nextElementSibling?.querySelector(".num")?.textContent ?? null })),
+        chips: strip ? Array.from(strip.querySelectorAll("button")).map((b) => b.textContent!.trim()) : null,
+        stripIsAboveTheList: !!strip && strip.closest("aside") === list.closest("aside") && strip.getBoundingClientRect().bottom <= list.getBoundingClientRect().top,
+        lines: Array.from(list.querySelectorAll(":scope > li:not([data-phase])")).map((l) => l.querySelector(".num")?.textContent ?? null),
+      };
+    });
+    // where the line of step n is among the children of the list, headings included
+    const lineSelector = async (page: Page, n: number) => `#story ol[data-steps] > li:nth-child(${await page.evaluate((k: number) => {
+      const lines = Array.from(document.querySelectorAll("#story ol[data-steps] > li:not([data-phase])"));
+      return Array.from(lines[k - 1]!.parentElement!.children).indexOf(lines[k - 1]!) + 1;
+    }, n)}) b`;
+    const root = await storyRoot(), withPhases = await storyRoot();
+    const source = await readExample(story.name);
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    try {
+      await until("the story with no phases is drawn", () => storyIsShown(w.page));
+      const plain = await phaseLook(w.page);
+      if (plain.headings.length) say(`a story with no phases shows ${plain.headings.length} headings in its list`);
+      if (plain.chips !== null) say(`a story with no phases shows a strip of phases: ${JSON.stringify(plain.chips)}`);
+      if (plain.lines.length !== total) say(`a story with no phases lists ${plain.lines.length} steps, expected ${total}`);
+
+      const phased = structuredClone(source);
+      PHASES.forEach((phase) => { phased.walkthroughs[0].steps[phase.first - 1].phase = phase.name; });
+      await w.open(await buildPiecesMap(withPhases, phased));
+      await w.page.goto(w.base + "/");
+      await until("the story with phases is drawn", () => storyIsShown(w.page));
+      const look = await phaseLook(w.page);
+      const names = PHASES.map((p) => p.name);
+      if (JSON.stringify(look.headings.map((h) => h.text)) !== JSON.stringify(names)) say(`the list shows the headings ${JSON.stringify(look.headings.map((h) => h.text))}, expected ${JSON.stringify(names)}`);
+      if (JSON.stringify(look.headings.map((h) => h.before)) !== JSON.stringify(PHASES.map((p) => String(p.first)))) say(`the headings come before the steps ${JSON.stringify(look.headings.map((h) => h.before))}, expected ${JSON.stringify(PHASES.map((p) => String(p.first)))}`);
+      if (JSON.stringify(look.lines) !== JSON.stringify(story.steps.map((_, i) => String(i + 1)))) say(`the steps of the list are numbered ${JSON.stringify(look.lines)}, expected 1 to ${total}`);
+      if (JSON.stringify(look.chips) !== JSON.stringify(names)) say(`the strip has the chips ${JSON.stringify(look.chips)}, expected ${JSON.stringify(names)}`);
+      else if (!look.stripIsAboveTheList) say("the strip is not above the list of steps, in the same column");
+
+      const still = await drawingGeometry(w.page);
+      if (look.chips?.length === PHASES.length) {
+        await w.page.click("#story [data-phases] button:nth-child(2)");
+        const wrong = replayProblems(story, await replayLook(w.page), PHASES[1]!.first);
+        if (await drawingGeometry(w.page) !== still) wrong.push("something in the drawing is in another place");
+        if (wrong.length) say(`a click on the chip Run, expected the replay at step ${PHASES[1]!.first}: ${wrong.join("; ")}`);
+      }
+      await w.page.locator(await lineSelector(w.page, 5)).first().click();  // a line that comes after two headings
+      const wrong = replayProblems(story, await replayLook(w.page), 5);
+      if (await drawingGeometry(w.page) !== still) wrong.push("something in the drawing is in another place");
+      if (wrong.length) say(`a click on line 5 of the list: ${wrong.join("; ")}`);
+    } finally { await w.close(); await rm(withPhases, { recursive: true, force: true }); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
