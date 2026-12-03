@@ -223,6 +223,24 @@ def _entity_problems(piece_id, entities):
     return bad
 
 
+def _life_cycle_problems(piece_id, n):
+    """Why the `states` (a list of names) and `transitions` (a list of `{from, to, on}`) of piece `n` are malformed, one line for each fault; a state with no name is named by its place."""
+    bad, names = [], []
+    states, transitions = n.get("states", []), n.get("transitions", [])
+    if not isinstance(states, list): bad.append(f"{piece_id}: states must be a list of names (text)"); states = []
+    for i, s in enumerate(states, 1):
+        if not (_is_text(s) and s.strip()): bad.append(f"{piece_id}: state {i}: needs a name (text)")
+        elif s in names: bad.append(f"{piece_id}: state {s!r} is listed twice")
+        else: names.append(s)
+    if not isinstance(transitions, list): return bad + [f"{piece_id}: transitions must be a list of {{from, to, on}}"]
+    for i, t in enumerate(transitions, 1):
+        if not isinstance(t, dict): bad.append(f"{piece_id}: transition {i}: must be an object {{from, to, on}}"); continue
+        for end in ("from", "to"):
+            if not _one_of(t.get(end), names): bad.append(f"{piece_id}: transition {i}: {end!r} names {t.get(end)!r}, which is not a state")
+        if not (_is_text(t.get("on")) and t["on"].strip()): bad.append(f"{piece_id}: transition {i}: needs a trigger (text) in 'on'")
+    return bad
+
+
 def _arrows(piece_id, steps):
     """The steps of a flow that name `piece_id` with an arrow, as (number in the flow, step): `from` is set, it is not the piece itself, and one end is `piece_id`."""
     return [(i, s) for i, s in enumerate(steps, 1) if s.get("from") and s["from"] != s["piece"] and piece_id in (s["from"], s["piece"])]
@@ -252,6 +270,7 @@ def check(arch, mp):
         for f in _items(n, "facts", n["id"], bad):
             if not (isinstance(f, dict) and "k" in f and "v" in f): bad.append(f"{n['id']}: a fact needs k and v")
         if "entities" in n: bad += _entity_problems(n["id"], n["entities"])
+        if "states" in n or "transitions" in n: bad += _life_cycle_problems(n["id"], n)
         if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
         if any("|" in t for t in _items(n, "tags", n["id"], bad)): bad.append(f"{n['id']}: a tag cannot hold the character |")
         for part in _items(n, "deduced", n["id"], bad):
@@ -527,6 +546,118 @@ def data_access(n, arch, nodes):
             "<p><b>Reads</b></p><ul data-role='readers'>" + items("read", "from", "to", "Nobody reads it.") + "</ul>")
 
 
+# The States of a page: the life cycle of a piece (`states`: names, the first is the start; `transitions`: `{from, to, on}`), drawn as boxes in columns, one for each layer,
+# joined by orthogonal arrows. Same rules as the sequence: sizes in px of the viewBox, text wrapped by its length, nothing placed by hand, nothing random.
+STATE_CHARS, STATE_TRIGGER_CHARS, STATE_PAD, STATE_MIN_W, STATE_TRACK, STATE_MARGIN, STATE_ROW_GAP = 18, 22, 10, 120, 12, 8, 30
+
+
+def _state_layers(names, transitions):
+    """The layer of each state: the longest chain of transitions that reaches it. Same rule as the layers of the story view (`placePieces`): a transition counts unless
+    its target already reaches its origin through the ones counted before it, so a loop does not count, and neither does a transition into the first state."""
+    successors = {s: [] for s in names}
+    def reaches(a, b, seen):
+        if a == b: return True
+        if a in seen: return False
+        seen.append(a)
+        return any(reaches(t, b, seen) for t in successors[a])
+    counted = []
+    for t in transitions:
+        if t["to"] != names[0] and not reaches(t["to"], t["from"], []):
+            successors[t["from"]].append(t["to"])
+            counted.append(t)
+    layer = {s: 0 for s in names}
+    for _ in names:
+        for t in counted: layer[t["to"]] = max(layer[t["to"]], layer[t["from"]] + 1)
+    return layer
+
+
+def life_cycle(n):
+    """The drawing of the states of piece `n`, or "" when it lists none.
+
+    One column for each layer, left to right; inside a column the states keep the order of the list. An arrow between neighbouring layers is an elbow in the gap between their
+    columns (forward from the right side of its origin, back from the left side). A jump over a layer goes up to a lane above the boxes, a return of more than one layer
+    (or into the start) down to a lane below them. A transition to itself is a loop above its box. Every arrow has its own point on the side of a box, its own vertical
+    track in a gap and its own lane, so two arrows never share a line.
+    """
+    names, transitions = n.get("states") or [], n.get("transitions") or []
+    if not names: return ""
+    esc, layer = lambda text: html.escape(text, quote=True), _state_layers(names, transitions)
+    columns = [[s for s in names if layer[s] == c] for c in range(max(layer.values()) + 1)]
+    wrapped = [_wrap(t["on"], STATE_TRIGGER_CHARS) for t in transitions]
+    ports, tracks, loops, routes = {(names[0], "L"): ["start"]}, [0] * (len(columns) + 1), {}, []  # ports: the arrows that touch a side of a box, in order
+    for i, t in enumerate(transitions):
+        a, b = t["from"], t["to"]
+        if a == b:
+            routes.append({"kind": "loop", "n": loops.get(a, 0)})
+            loops[a] = loops.get(a, 0) + 1
+            continue
+        forward = layer[b] > layer[a]
+        out, into = ("R", "L") if forward else ("L", "R")
+        out_gap, in_gap = (layer[a] + 1, layer[b]) if forward else (layer[a], layer[b] + 1)
+        lane = None if abs(layer[b] - layer[a]) == 1 else "up" if forward else "down"
+        ports.setdefault((a, out), []).append(i)
+        ports.setdefault((b, into), []).append(i)
+        routes.append({"kind": "direct" if lane is None else "lane", "lane": lane, "out": out, "in": into, "out_gap": out_gap, "in_gap": in_gap, "out_track": tracks[out_gap]})
+        tracks[out_gap] += 1
+        routes[-1]["in_track"] = routes[-1]["out_track"] if lane is None else tracks[in_gap]
+        if lane: tracks[in_gap] += 1
+    slot = lambda key: 20 if key == "start" else SEQ_LINE_H * len(wrapped[key]) + 8  # the room an arrow takes on the side of a box: its text sits right above its line
+    titles = {s: _wrap(s, STATE_CHARS) for s in names}
+    box_w = max(STATE_MIN_W, max(len(line) for lines in titles.values() for line in lines) * (SEQ_CHAR_W + 1) + 2 * STATE_PAD)
+    box_h = max(2 * STATE_PAD + SEQ_LINE_H * max(len(lines) for lines in titles.values()), max(sum(slot(key) for key in keys) for keys in ports.values()) + 8)
+    gap_w = [max(28 if g in (0, len(columns)) else 60, (tracks[g] + 1) * STATE_TRACK,
+                 max([SEQ_CHAR_W * len(line) + 16 for i, r in enumerate(routes) if r["kind"] == "direct" and r["out_gap"] == g for line in wrapped[i]], default=0)) for g in range(len(columns) + 1)]
+    gap_x, col_x = [0], []
+    for c in range(len(columns)):
+        col_x.append(gap_x[c] + gap_w[c])
+        gap_x.append(col_x[c] + box_w)
+    width = gap_x[-1] + gap_w[-1]
+    room = 14 + 8 * (max(loops.values()) - 1) + SEQ_LINE_H * max(len(wrapped[i]) for i, r in enumerate(routes) if r["kind"] == "loop") + 6 if loops else 0  # above each row, for the loops
+    band = lambda i: SEQ_LINE_H * len(wrapped[i]) + 12  # a lane: its text, then its line
+    lane_y, top = {}, STATE_MARGIN
+    for i, r in enumerate(routes):
+        if r.get("lane") == "up": lane_y[i], top = top + band(i) - 8, top + band(i)
+    pitch, rows = room + box_h + STATE_ROW_GAP, max(len(column) for column in columns)
+    bottom = top + (rows - 1) * pitch + room + box_h + STATE_MARGIN
+    pos = {s: (col_x[c], top + r * pitch + room) for c, column in enumerate(columns) for r, s in enumerate(column)}
+    for i, r in enumerate(routes):
+        if r.get("lane") == "down": lane_y[i], bottom = bottom + band(i) - 8, bottom + band(i)
+    ink, back = "#c9d3dc", "#10161c"
+    def port_y(s, side, key):
+        keys = ports[(s, side)]
+        return pos[s][1] + (box_h - sum(slot(k) for k in keys)) // 2 + sum(slot(k) for k in keys[:keys.index(key)]) + slot(key) - 4
+    track_x = lambda gap, k: gap_x[gap] + STATE_TRACK * (k + 1)
+    head = lambda x, y, dx, dy: f"<path d='M{x} {y}L{x - 9 * dx - 4 * dy} {y - 9 * dy + 4 * dx}L{x - 9 * dx + 4 * dy} {y - 9 * dy - 4 * dx}Z' fill='{ink}'/>"
+    def label(lines, x, y, anchor="start"):
+        return f"<text data-trigger='true' x='{x}' y='{y}' text-anchor='{anchor}' fill='#eef1f4' font-size='12.5' stroke='{back}' stroke-width='4' paint-order='stroke'>{_tspans(lines, x)}</text>"
+    out = []
+    for k, s in enumerate(names):
+        x, y, start = *pos[s], " data-start='true'" if k == 0 else ""
+        out.append(f"<g data-state='{esc(s)}' data-layer='{layer[s]}' data-x='{x}' data-y='{y}' data-w='{box_w}' data-h='{box_h}'{start}>"
+                   f"<rect x='{x}' y='{y}' width='{box_w}' height='{box_h}' rx='18' fill='#181e25' stroke='#333d49'/>"
+                   f"<text data-name='true' x='{x + box_w // 2}' y='{y + (box_h - SEQ_LINE_H * len(titles[s])) // 2 + 12}' text-anchor='middle' fill='#eef1f4' font-size='13' font-weight='600'>{_tspans(titles[s], x + box_w // 2)}</text></g>")
+    start_y = port_y(names[0], "L", "start")
+    out.append(f"<g data-start-mark='true'><circle cx='{gap_x[0] + 6}' cy='{start_y}' r='4' fill='{ink}'/><path d='M{gap_x[0] + 10} {start_y}H{col_x[0]}' stroke='{ink}' stroke-width='1.7' fill='none'/>{head(col_x[0], start_y, 1, 0)}</g>")
+    reach = width
+    for i, (t, r) in enumerate(zip(transitions, routes)):
+        a, b, lines = t["from"], t["to"], wrapped[i]
+        if r["kind"] == "loop":
+            x, y = pos[a]
+            x1, x2, up = x + box_w - 40, x + box_w - 16, y - 14 - 8 * r["n"]
+            d, tip, text = f"M{x1} {y}V{up}H{x2}V{y}", (x2, y, 0, 1), label(lines, x + 6, up - 6 - SEQ_LINE_H * (len(lines) - 1))
+            reach = max(reach, x + 6 + SEQ_CHAR_W * max(len(line) for line in lines))
+        else:
+            x0, y0 = pos[a][0] + (box_w if r["out"] == "R" else 0), port_y(a, r["out"], i)
+            x1, y1 = pos[b][0] + (box_w if r["in"] == "R" else 0), port_y(b, r["in"], i)
+            xa, xb = track_x(r["out_gap"], r["out_track"]), track_x(r["in_gap"], r["in_track"])
+            d, tip = (f"M{x0} {y0}H{xa}V{y1}H{x1}" if r["kind"] == "direct" else f"M{x0} {y0}H{xa}V{lane_y[i]}H{xb}V{y1}H{x1}"), (x1, y1, 1 if r["in"] == "L" else -1, 0)
+            if r["kind"] == "lane": text = label(lines, min(xa, xb) + 6, lane_y[i] - 8 - SEQ_LINE_H * (len(lines) - 1))
+            else: text = label(lines, x0 + 6 if r["out"] == "R" else x0 - 6, y0 - 6 - SEQ_LINE_H * (len(lines) - 1), "start" if r["out"] == "R" else "end")
+        out.append(f"<g data-transition='{i + 1}' data-from='{esc(a)}' data-to='{esc(b)}'><path data-line='true' d='{d}' stroke='{ink}' stroke-width='1.7' fill='none'/>{head(*tip)}{text}</g>")
+    return (f"<div class='uml'><div class='box'><svg xmlns='http://www.w3.org/2000/svg' data-states='true' viewBox='0 0 {reach} {bottom}' width='{reach}' height='{bottom}' role='img' "
+            f"aria-label='{html.escape('States of ' + n['title'], quote=True)}' font-family='system-ui,sans-serif'>" + "".join(out) + "</svg></div></div>")
+
+
 def checklist(n, arch, drawn):
     """«What this page has»: a line for each part the type of piece must have, present, deduced (`deduced` on the piece) or missing; the last two in amber.
     A map with no story asks no piece for a sequence. `drawn` is the Sequence of the page, or "" when it has none."""
@@ -544,17 +675,18 @@ def checklist(n, arch, drawn):
 def page(n, arch, code, nodes, gloss, svgs=None):
     esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
-    drawn, model, access = sequence(n, arch, nodes), "", ""
-    if not arch.get("session"): model, access = data_model(n), data_access(n, arch, nodes)
+    drawn, model, access, states = sequence(n, arch, nodes), "", "", ""
+    if not arch.get("session"): model, access, states = data_model(n), data_access(n, arch, nodes), life_cycle(n)
     if not arch.get("session"): h.append(checklist(n, arch, drawn))
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
     if model: h.append("<h2>Data model</h2>" + model)
     if access: h.append(access)
+    if states: h.append("<h2>States</h2>" + states)
     if drawn: h.append("<h2>Sequence</h2>" + drawn)
     if n.get("uml"):
         h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
-    if n.get("uml") or drawn or model: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
+    if n.get("uml") or drawn or model or states: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
     for s in n.get("sections", []):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"

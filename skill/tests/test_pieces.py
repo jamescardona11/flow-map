@@ -425,6 +425,17 @@ class PiecesTest(unittest.TestCase):
             (store(entities=[{"name": "orders", "fields": []}, {"fields": ["id"]}]), ("db", "entity 2", "name")),  # an entity with no name is named by its place
             (store(entities=[{"name": "orders", "fields": "id"}]), ("db", "orders", "fields")),
             (store(entities=[{"name": "orders", "fields": ["id", 3]}]), ("db", "orders", "fields")),
+            (node(states=["queued", "", "saved"]), ("api", "state 2", "name")),
+            (node(states=["queued", "   "]), ("api", "state 2", "name")),  # a blank text is no name
+            (node(states=["queued", 3]), ("api", "state 2", "name")),
+            (node(states=["queued", "queued"]), ("api", "queued", "twice")),
+            (node(states=["queued"], transitions=[{"from": "queued", "to": "gone", "on": "x"}]), ("api", "transition 1", "gone", "not a state")),
+            (node(transitions=[{"from": "queued", "to": "running", "on": "x"}]), ("api", "transition 1", "queued", "not a state")),  # no states listed: every end is unknown
+            (node(states=["queued", "running"], transitions=[{"from": "queued", "to": "running"}]), ("api", "transition 1", "on")),
+            (node(states=["queued", "running"], transitions=[{"from": "queued", "to": "running", "on": ""}]), ("api", "transition 1", "on")),
+            (node(states=["queued", "running"], transitions=[{"from": ["queued"], "to": "running", "on": "x"}]), ("api", "transition 1", "from")),  # a list cannot be looked up among the states
+            (node(states="queued"), ("api", "states")),
+            (node(transitions="queued"), ("api", "transitions")),
         ]
         for source, named in rows:
             with self.subTest(source=source, named=named):
@@ -528,6 +539,108 @@ class PiecesTest(unittest.TestCase):
         if not found: return None
         words = lambda e: " ".join(" ".join(e.itertext()).split())
         return {ul.get("data-role"): [(li.get("data-piece"), words(li)) for li in ul.iter("li")] for ul in ElementTree.fromstring("<div>" + found.group(1) + "</div>").iter("ul")}
+
+    LIFE_CYCLE = {
+        "states": ["queued", "running", "scoring", "saved", "retrying", 'cancelled <by "user">'],
+        "transitions": [
+            {"from": "queued", "to": "running", "on": "worker picks it up"},
+            {"from": "running", "to": "scoring", "on": "all steps done"},
+            {"from": "scoring", "to": "saved", "on": "scores written"},
+            {"from": "running", "to": "retrying", "on": "a step fails"},
+            {"from": "retrying", "to": "running", "on": "retry, at most 3"},  # closes a loop with 4: it does not count for the layers
+            {"from": "running", "to": "running", "on": "heartbeat"},  # to itself
+            {"from": "queued", "to": 'cancelled <by "user">', "on": 'user says "stop" & leaves'},
+            {"from": "running", "to": "saved", "on": "forced save"},  # skips a layer
+            {"from": "saved", "to": "queued", "on": "reopened"},  # back to the start
+        ],
+    }
+
+    def life_cycle_source(self):
+        """The story api → db, with the life cycle LIFE_CYCLE on the page of `api` (a service that also has facts, so its sections have an order)."""
+        source = self.story_source([story_step()])
+        return {**source, "nodes": [{**source["nodes"][0], "facts": [{"k": "Table", "v": "orders"}], **self.LIFE_CYCLE}, source["nodes"][1]]}
+
+    @staticmethod
+    def states_of(page):
+        """What the States section of a page draws, read from the svg; None when the page has no `<h2>States</h2>`.
+        (states [(name, layer, is_start, (x, y, w, h))], arrows [(n, from, to, (first point, last point) of its path, trigger text)]).
+        The path of an arrow is made of absolute `M`, `H` and `V` commands only."""
+        if "<h2>States</h2>" not in page: return None
+        svg = re.search(r"<svg[^>]*data-states.*?</svg>", page, re.S).group(0)
+        words = lambda e: " ".join(" ".join(e.itertext()).split())
+        def ends(d):
+            tokens, i, first, x, y = re.findall(r"[MHV]|-?\d+(?:\.\d+)?", d), 0, None, None, None
+            while i < len(tokens):
+                if tokens[i] == "M": x, y, i = float(tokens[i + 1]), float(tokens[i + 2]), i + 3; first = (x, y)
+                elif tokens[i] == "H": x, i = float(tokens[i + 1]), i + 2
+                else: y, i = float(tokens[i + 1]), i + 2
+            return first, (x, y)
+        states, arrows = [], []
+        for g in ElementTree.fromstring(svg).iter():
+            if g.get("data-state") is not None:
+                name = next(words(e) for e in g.iter() if e.get("data-name") is not None)
+                states.append((name, int(g.get("data-layer")), g.get("data-start") == "true", tuple(float(g.get(k)) for k in ("data-x", "data-y", "data-w", "data-h"))))
+                assert name == g.get("data-state"), (name, g.get("data-state"))
+            elif g.get("data-transition") is not None:
+                d = next(e.get("d") for e in g.iter() if e.get("data-line") is not None)
+                arrows.append((int(g.get("data-transition")), g.get("data-from"), g.get("data-to"), ends(d), next(words(e) for e in g.iter() if e.get("data-trigger") is not None)))
+        return states, arrows
+
+    def test_a_piece_page_draws_one_box_for_each_state_and_one_arrow_for_each_transition_with_its_trigger_in_layers_by_the_longest_chain_where_a_loop_does_not_count(self):
+        source = self.life_cycle_source()
+        page = self.built_pages(source, "states")["api"]
+        drawn = self.states_of(page)
+        self.assertIsNotNone(drawn, "the page of api has no <h2>States</h2>")
+        states, arrows = drawn
+        self.assertEqual([s[0] for s in states], self.LIFE_CYCLE["states"])  # one box for each state, in the order of the list
+        # worked out by hand: queued starts; retrying → running closes a loop and running → saved skips scoring, so neither moves a state
+        self.assertEqual({s[0]: s[1] for s in states}, {"queued": 0, "running": 1, 'cancelled <by "user">': 1, "scoring": 2, "retrying": 2, "saved": 3})
+        self.assertEqual([s[0] for s in states if s[2]], ["queued"])  # only the first state is the start
+        xs = {layer: {s[3][0] for s in states if s[1] == layer} for layer in range(4)}
+        self.assertTrue(all(len(x) == 1 for x in xs.values()), xs)  # a layer is a column
+        columns = [next(iter(xs[layer])) for layer in range(4)]
+        self.assertEqual(columns, sorted(set(columns)))  # left to right as the layers grow, each in its own place
+        boxes = [s[3] for s in states]
+        for i, (x, y, w, h) in enumerate(boxes):
+            for x2, y2, w2, h2 in boxes[i + 1:]:
+                self.assertTrue(x + w <= x2 or x2 + w2 <= x or y + h <= y2 or y2 + h2 <= y, f"two boxes overlap: {(x, y, w, h)} {(x2, y2, w2, h2)}")
+        self.assertEqual([(a[0], a[1], a[2], a[4]) for a in arrows], [(n, t["from"], t["to"], t["on"]) for n, t in enumerate(self.LIFE_CYCLE["transitions"], 1)])  # one arrow for each transition, in order, each with its trigger
+        box_of = {s[0]: s[3] for s in states}
+        def on_edge(point, box, eps=0.5):
+            (px, py), (x, y, w, h) = point, box
+            inside_x, inside_y = x - eps <= px <= x + w + eps, y - eps <= py <= y + h + eps
+            return (inside_y and (abs(px - x) <= eps or abs(px - x - w) <= eps)) or (inside_x and (abs(py - y) <= eps or abs(py - y - h) <= eps))
+        for n, origin, target, (first, last), _ in arrows:
+            self.assertTrue(on_edge(first, box_of[origin]), f"arrow {n} does not start on the edge of {origin}")
+            self.assertTrue(on_edge(last, box_of[target]), f"arrow {n} does not end on the edge of {target}")
+        self.assertNotIn("<by ", page)  # a name and a trigger are text, never markup
+        self.assertIn("id='zoom'", page)  # a click on the drawing enlarges it, as it does on the Sequence
+        order = [page.index(text) for text in ("class='lead'", "What this page has", "<h2>Datos</h2>", "<h2>States</h2>", "<h2>Sequence</h2>")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual([part for part, _, _ in self.checklist_of(page)], ["summary", "facts", "code", "sequence"])  # a life cycle is optional: it adds no line
+
+    def test_the_same_source_gives_the_same_states_drawing_twice_and_a_piece_with_no_states_or_a_session_map_has_no_states_section_and_states_with_no_transitions_are_only_boxes(self):
+        source = self.life_cycle_source()
+        first, again = self.built_pages(source, "states-first"), self.built_pages(source, "states-again")
+        self.assertIsNotNone(self.states_of(first["api"]))  # the sameness below is of a page that has a drawing
+        self.assertEqual(first, again)
+        arrows = {(n, origin, target) for n, origin, target, _, _ in self.states_of(first["api"])[1]}
+        self.assertTrue({(6, "running", "running"), (4, "running", "retrying"), (5, "retrying", "running")} <= arrows)  # a transition to itself, and both directions between a pair (transitions 4 and 5 of LIFE_CYCLE)
+
+        story = self.story_source([story_step()])
+        def api(**fields): return {**story, "nodes": [{**story["nodes"][0], **fields}, story["nodes"][1]]}
+        session = {**source, "session": {"cwd": "/work", "day": "2026-12-03"}}
+        for name, built, piece_id in (("no states", self.built_pages(api(), "states-none"), "api"),
+                                      ("empty lists", self.built_pages(api(states=[], transitions=[]), "states-empty"), "api"),
+                                      ("a session map", self.built_pages(session, "states-session"), "api"),
+                                      ("a piece of the evals example", self.built_pages(example("evals-story"), "states-evals"), "runner")):
+            with self.subTest(name):
+                self.assertNotIn("<h2>States</h2>", built[piece_id])
+                self.assertNotIn("data-states", built[piece_id])
+
+        only_states = self.states_of(self.built_pages(api(states=["queued", "running"]), "states-only")["api"])
+        self.assertIsNotNone(only_states, "states with no transitions have no <h2>States</h2>")
+        self.assertEqual(([s[0] for s in only_states[0]], only_states[1]), (["queued", "running"], []))
 
     def test_a_piece_page_lists_under_its_summary_a_line_for_each_part_its_type_must_have_marking_a_missing_part_in_amber_and_a_present_one_not_and_asks_for_no_sequence_when_the_map_has_no_story(self):
         present = lambda part, label=None: (part, f"{label or part} · present", False)
