@@ -295,6 +295,22 @@ Seen by eye (supervisor): the 7-state example reads, with no line over a box; li
 
 Risks seen, no test: two stubs in one gap can lie on the same y when their points coincide (not seen in the captures); the layer rule is a Python copy of `placePieces` kept alike by convention only (ADR 0001 forbids sharing code); `life_cycle` is ~85 lines and should split route planning from drawing if it grows.
 
+## Story 11 (`--yolo`: test list pruned by the supervisor)
+
+Commit `99f254c`. Skill only.
+
+- [x] (1) A `rule` piece that gives `table: {question, cases}` gets a "Decision table" section: the question and one row per case in the order given, with note and evidence only where given. Test: `test_a_rule_page_draws_a_decision_table_…`.
+- [x] (2) The table of types has the part `table` ("decision table") for `rule`, present or missing; same source, same page; no table, no section (also none on session maps). Tests: the new one and the checklist test, extended.
+- [x] (3) A malformed table is refused naming the piece and "case N": 16 rows added to the malformed-source table, plus a valid rule that must pass.
+
+Evidence: red seen by the supervisor (175 tests, only the 3 approved tests failing, test file +85/-0); green run by the supervisor: unittest 175 OK, vitest 146, viewer-check 74 PASS, typecheck 48 as before; same `git hash-object` of the test file at red and green; `PYTHONHASHSEED` 1 and 2 give identical pages. Added lines: tests 85, code 35 (+5 doc rows).
+
+Decisions: a case is named by its place ("case N"); the evidence column shows only when some case has evidence; an empty `note` is refused; a `table` on a piece that is not a `rule` is checked and not drawn; two CSS lines keep the first column of the table from being squashed by the facts table rule.
+
+Seen by eye (supervisor): the page reads well: question, header, three rows, long condition wraps, evidence chips on one line, escaped text shows as text.
+
+Risks seen, no test: the app shows a `rule` card as a service (`PIECE_TYPES` in `viewer.html` falls back) and the reader prints the raw type; a label and a card shape are one `PIECE_TYPES` entry plus CSS and a viewer-check scenario, left as a separate decision. The `have` dict of the checklist and `check` grow one entry per part.
+
 ## Next step
 
-Next: story 11, decision table.
+Next: story 12, the atlas shows only the arrows of the chosen piece.
