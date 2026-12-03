@@ -36,7 +36,7 @@ h1, h2, h3, p { margin:0; }
 
 /* the canvas: one surface for the atlas and for the story */
 main { flex:1; min-height:0; position:relative; overflow:hidden; }
-#canvas { position:absolute; inset:0; background-color:var(--bg); background-image:radial-gradient(#1c232c 1px, transparent 1px); background-size:22px 22px; cursor:grab; touch-action:none; }
+#canvas { position:absolute; inset:0; background-color:var(--bg); cursor:grab; touch-action:none; }
 #canvas.drag { cursor:grabbing; }
 #world { position:absolute; left:0; top:0; transform-origin:0 0; will-change:transform; }
 #world.glide { transition:transform .32s ease; }
@@ -65,20 +65,22 @@ main { flex:1; min-height:0; position:relative; overflow:hidden; }
 .wire { fill:none; stroke:var(--edge); stroke-width:1.8; transition:opacity .2s; }
 .wire.fails { stroke:var(--danger); }
 .wire.later { opacity:.28; }
-.wire.now { stroke-width:2.6; stroke:var(--accent); }
+.wire.now { stroke-width:2.4; stroke:var(--accent); stroke-dasharray:8 6; animation:flow 1.1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset:-28; } }
+@media (prefers-reduced-motion:reduce) { .wire.now { animation:none; } }
 .wire.now.fails { stroke:var(--danger); }
 .wire.fade { opacity:.12; }
 .wire.quiet { opacity:.22; }
-.stag { position:absolute; display:flex; align-items:center; gap:7px; transform:translate(-50%,-50%); background:var(--panel); border:1px solid var(--line2); border-radius:999px; padding:3px 11px 3px 4px; font-size:12px; white-space:nowrap; cursor:pointer; transition:opacity .2s; }
-.stag i { font-style:normal; display:grid; place-items:center; width:20px; height:20px; border-radius:50%; border:1.5px solid var(--edge); font-size:11px; font-weight:700; }
-.stag em { font:11px ui-monospace,Menlo,monospace; color:var(--muted); font-style:normal; }
-.stag.fails { border-color:#6b3531; color:#ffb4ac; }
-.stag.fails i { border-color:var(--danger); color:var(--danger); }
+.stag { position:absolute; display:flex; align-items:flex-start; gap:7px; transform:translate(-50%,-50%); background:var(--bg); border:0; border-radius:10px; padding:3px 9px 3px 3px; font-size:12.5px; line-height:1.25; text-align:left; white-space:normal; width:max-content; max-width:250px; cursor:pointer; color:var(--fg); transition:opacity .2s; }
+.stag i { flex:none; font-style:normal; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; border:1.5px solid var(--edge); background:var(--bg); font-size:11.5px; font-weight:700; }
+.stag .st { display:flex; flex-direction:column; align-items:flex-start; gap:3px; max-width:200px; padding-top:2px; }
+.stag em { font:600 11.5px/1.4 ui-monospace,Menlo,monospace; font-style:normal; color:var(--muted); border:1px solid var(--line2); border-radius:6px; padding:0 6px; overflow-wrap:anywhere; }
+.stag.fails { color:#ffb4ac; } .stag.fails i { border-color:var(--danger); color:var(--danger); }
 .stag.later { opacity:.4; }
-.stag.now { border-color:var(--accent); background:#152029; }
-.stag.now.fails { border-color:var(--danger); background:#2a1816; }
+.stag.now { color:var(--accent); } .stag.now i { border-color:var(--accent); background:#152029; }
+.stag.now.fails { color:#ff9c9c; } .stag.now.fails i { border-color:var(--danger); background:#2a1816; }
 .etag { position:absolute; transform:translate(-50%,-50%); background:var(--panel); border:1px solid var(--line2); border-radius:6px; padding:1px 7px; font-size:11px; color:var(--edge); white-space:nowrap; transition:opacity .2s; pointer-events:none; }
-.fade { opacity:.12; }
+.fade, .stag.fade, .box.fade { opacity:.14; }
 
 /* the panel of the story, at the right, one scroll */
 #panel { position:absolute; top:0; right:0; bottom:0; width:var(--panel-w); z-index:12; background:var(--panel); border-left:1px solid var(--line); overflow:auto; padding:18px 18px 40px; display:flex; flex-direction:column; gap:14px; }
@@ -123,6 +125,10 @@ ul.has .miss { color:var(--warn); }
 .seq { border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:10px; }
 .seq svg { display:block; width:100%; height:auto; }
 
+#legend { position:absolute; left:14px; top:12px; z-index:6; display:flex; gap:6px; flex-wrap:wrap; max-width:55%; }
+#legend button { min-height:26px; border-radius:999px; font-size:12px; background:rgba(18,22,27,.9); display:flex; align-items:center; gap:6px; }
+#legend button i { width:9px; height:9px; border-radius:3px; background:var(--c); }
+#legend button[aria-pressed="true"] { border-color:var(--c); color:var(--fg); }
 .hint { position:absolute; left:14px; bottom:12px; z-index:5; font-size:12px; color:var(--muted); background:rgba(18,22,27,.85); border:1px solid var(--line); border-radius:8px; padding:4px 10px; }
 .hint kbd { font:11px ui-monospace,Menlo,monospace; border:1px solid var(--line2); border-radius:4px; padding:0 4px; }
 
@@ -151,6 +157,7 @@ ul.has .miss { color:var(--warn); }
   <div id="canvas" tabindex="-1" aria-label="Canvas of the map">
     <div id="world"><svg id="wires" aria-hidden="true" width="1" height="1"></svg></div>
   </div>
+  <div id="legend" role="group" aria-label="Parts of the system"></div>
   <div class="hint" id="hint"><kbd>←</kbd> <kbd>→</kbd> steps · <kbd>P</kbd> panel · <kbd>0</kbd> fit · drag to move · <kbd>Ctrl</kbd>+wheel to zoom</div>
   <aside id="panel" aria-label="The story"></aside>
   <section id="reader" role="dialog" aria-label="Page of a piece" hidden>
@@ -204,13 +211,17 @@ const STORY = {
 const EV = { verified: 'verified', read: 'read', deduced: 'deduced' };
 
 // ---- layout of the story on the canvas: a lane for each part (in order of first appearance), a row for each new piece (in order of the steps) ----
-const BW = 190, BH = 64, LANE_W = 270, ROW = 124, PAD = 30, PAD_TOP = 44;
+const BW = 190, BH = 64, LANE_W = 270, ROW = 132, PAD = 30, PAD_TOP = 44;
 function layoutStory() {
-  const lanes = [], rows = [], at = {};
+  const lanes = [], layer = {}, at = {};
   for (const s of STORY.steps) for (const id of [s.from, s.to]) {
-    if (at[id]) continue;
     const part = PIECE[id].part; if (!lanes.includes(part)) lanes.push(part);
-    at[id] = { x: 40 + lanes.indexOf(part) * LANE_W + 20, y: 50 + rows.length * ROW }; rows.push(id);
+    if (layer[id] === undefined) layer[id] = id === s.from ? 0 : layer[s.from] + 1;   // the first piece starts the flow, the rest sit one layer below who calls them
+  }
+  const used = {};
+  for (const id of Object.keys(layer)) {
+    const part = PIECE[id].part, key = part + ':' + layer[id], shift = (used[key] = (used[key] || 0) + 1) - 1;
+    at[id] = { x: 40 + lanes.indexOf(part) * LANE_W + 20 + shift * 40, y: 56 + layer[id] * ROW };
   }
   return { at, lanes };
 }
@@ -249,8 +260,8 @@ function freeRect() {   // the part of the canvas that no panel covers
   return { w: Math.max(200, right), h: r.height - (!$('panel').hidden && mode === 'story' && narrow ? $('panel').offsetHeight : 0) };
 }
 function frame(b, pad = 50, max = 1, glide = true) {   // bring a box of the world into view
-  const f = freeRect(), z = Math.min(max, (f.w - 2 * pad) / b.w, (f.h - 2 * pad) / b.h);
-  cam.z = Math.max(.25, z); cam.x = (f.w - b.w * cam.z) / 2 - b.x * cam.z; cam.y = (f.h - b.h * cam.z) / 2 - b.y * cam.z; applyCam(glide);
+  const f = freeRect(), top = mode === 'story' ? 44 : 0, h = f.h - top, z = Math.min(max, (f.w - 2 * pad) / b.w, (h - 2 * pad) / b.h);   // the legend of the parts sits on the top edge
+  cam.z = Math.max(.25, z); cam.x = (f.w - b.w * cam.z) / 2 - b.x * cam.z; cam.y = top + (h - b.h * cam.z) / 2 - b.y * cam.z; applyCam(glide);
 }
 const bbox = (list) => { const x0 = Math.min(...list.map((b) => b.x)), y0 = Math.min(...list.map((b) => b.y)), x1 = Math.max(...list.map((b) => b.x + b.w)), y1 = Math.max(...list.map((b) => b.y + b.h)); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
 let worldBox = { x: 0, y: 0, w: 1, h: 1 };
@@ -299,7 +310,7 @@ function marker() {
 function clearWorld() { world.querySelectorAll('.box,.stag,.etag,.part').forEach((n) => n.remove()); marker(); }
 
 // ---- state: the story ----
-let mode = 'story', step = 0, folded = false, selected = null, geo = null, firstAtlas = true;
+let mode = 'story', step = 0, folded = false, selected = null, geo = null, firstAtlas = true, focusPart = null;
 const partOf = (id) => PARTS[PIECE[id].part];
 function drawStory() {
   clearWorld(); geo = layoutStory();
@@ -313,14 +324,22 @@ function drawStory() {
   STORY.steps.forEach((s, i) => {
     const a = { ...geo.at[s.from], h: BH }, b = { ...geo.at[s.to], h: BH }, twin = pairs[[s.from, s.to].sort().join('>')], off = twin.length > 1 ? (twin.indexOf(i) ? 16 : -16) : 0;
     const g = anchors(a, b, off), p = path(g.d, 'wire' + (s.fails ? ' fails' : '')); p.dataset.step = i + 1; wires.appendChild(p);
-    const tag = el('button', 'stag' + (s.fails ? ' fails' : ''), `<i>${i + 1}</i><span>${esc(s.title.replace(/^(El|La|Un|Una) /, ''))}</span>${s.travels ? `<em>${esc(s.travels)}</em>` : ''}`, { left: g.mid.x + 'px', top: g.mid.y + 'px' });
+    const tag = el('button', 'stag' + (s.fails ? ' fails' : ''), `<i>${i + 1}</i><span class="st"><span>${esc(s.title)}</span>${s.travels ? `<em>${esc(s.travels)}</em>` : ''}</span>`, { left: g.mid.x + 'px', top: g.mid.y + 'px' });
     if (g.align) tag.style.transform = `translate(${g.align === 'left' ? '-100%' : '0'}, -50%)`;
     tag.dataset.step = i + 1; tag.setAttribute('aria-label', `Step ${i + 1}: ${s.title}`); tag.onclick = () => go(i + 1); world.appendChild(tag);
   });
   boxes.forEach((b) => world.appendChild(boxEl(b.id, b.x, b.y, PIECE[b.id])));
+  const rectOf = (s) => { const w = s.offsetWidth, h = s.offsetHeight, x = parseFloat(s.style.left), a = s.style.transform.includes('-100%') ? 'l' : s.style.transform.includes('(0') ? 'r' : 'c'; return { x: a === 'l' ? x - w : a === 'r' ? x : x - w / 2, y: parseFloat(s.style.top) - h / 2, w, h }; };
+  const hit2 = (r, o) => r.x < o.x + o.w + 6 && o.x < r.x + r.w + 6 && r.y < o.y + o.h + 4 && o.y < r.y + r.h + 4;
+  const placed = [...boxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }))];   // a tag never covers a box or another tag: it slides along its arrow until it is free
+  world.querySelectorAll('.stag').forEach((s) => {
+    const y0 = parseFloat(s.style.top);
+    for (const dy of [0, 1, -1, 2, -2, 3, -3].map((k) => k * (s.offsetHeight + 6))) { s.style.top = y0 + dy + 'px'; if (!placed.some((o) => hit2(rectOf(s), o))) break; }
+    placed.push(rectOf(s));
+  });
   const tagBoxes = Array.from(world.querySelectorAll('.stag')).map((s) => { const w = s.offsetWidth, h = s.offsetHeight, x = parseFloat(s.style.left), a = s.style.transform.includes('-100%') ? 'l' : s.style.transform.includes('(0') ? 'r' : 'c'; return { x: a === 'l' ? x - w : a === 'r' ? x : x - w / 2, y: parseFloat(s.style.top) - h / 2, w, h }; });
   worldBox = bbox([...boxes, ...tagBoxes, ...Array.from(world.querySelectorAll('.part')).map((z) => ({ x: parseFloat(z.style.left), y: parseFloat(z.style.top), w: parseFloat(z.style.width), h: parseFloat(z.style.height) }))]);
-  mark(); renderPanel();
+  mark(); renderPanel(); drawLegend();
 }
 function boxEl(id, x, y, p, full) {
   const b = el('button', 'box' + (full ? ' full' : ''), `${iconSvg(p.type)}<span><b>${esc(p.title)}</b><small>${esc(p.line)}</small></span>`, { left: x + 'px', top: y + 'px' });
@@ -333,6 +352,16 @@ function mark() {   // the replay: where the story is, what is later
   const cls = (n, k) => { const later = step > 0 && n > k; return later; };
   wires.querySelectorAll('.wire').forEach((w) => { const n = +w.dataset.step; w.classList.toggle('later', cls(n, step)); w.classList.toggle('now', n === step); });
   world.querySelectorAll('.stag').forEach((t) => { const n = +t.dataset.step; t.classList.toggle('later', cls(n, step)); t.classList.toggle('now', n === step); });
+  const inPart = (id) => !focusPart || PIECE[id].part === focusPart, hit = (n) => inPart(STORY.steps[n - 1].from) || inPart(STORY.steps[n - 1].to);
+  world.querySelectorAll('.box').forEach((b) => b.classList.toggle('fade', !inPart(b.dataset.id)));
+  wires.querySelectorAll('.wire').forEach((w) => w.classList.toggle('fade', !hit(+w.dataset.step)));
+  world.querySelectorAll('.stag').forEach((t) => t.classList.toggle('fade', !hit(+t.dataset.step)));
+  world.querySelectorAll('.part').forEach((z) => { z.style.opacity = !focusPart || z.dataset.part === focusPart ? '' : '.35'; });
+}
+function drawLegend() {
+  const l = $('legend'); l.innerHTML = '';
+  if (mode !== 'story') return;
+  geo.lanes.forEach((pid) => { const b = el('button', '', `<i></i>${PARTS[pid][0]}`); b.style.setProperty('--c', PARTS[pid][1]); b.setAttribute('aria-pressed', String(focusPart === pid)); b.title = 'Show only this part'; b.onclick = () => { focusPart = focusPart === pid ? null : pid; drawLegend(); mark(); }; l.appendChild(b); });
 }
 function go(k, move = true) {
   step = k; mark(); renderPanel();
@@ -427,7 +456,7 @@ $('r-close').onclick = closePage;
 
 // ---- modes and the header ----
 function setMode(m, move = true) {
-  mode = m; step = m === 'story' ? step : 0; selected = null; $('reader').hidden = true; if (m === 'atlas') firstAtlas = true;
+  mode = m; step = m === 'story' ? step : 0; selected = null; focusPart = null; $('reader').hidden = true; if (m === 'atlas') firstAtlas = true;
   $('mode').textContent = m === 'story' ? 'Atlas' : 'Story'; $('mode').setAttribute('aria-pressed', String(m === 'atlas'));
   $('fold').hidden = m !== 'story'; $('panel').hidden = m !== 'story' || folded;
   $('hint').innerHTML = m === 'story' ? '<kbd>←</kbd> <kbd>→</kbd> steps · <kbd>P</kbd> panel · <kbd>0</kbd> fit · drag to move · <kbd>Ctrl</kbd>+wheel to zoom' : 'click a piece: its arrows · double click: its page · <kbd>0</kbd> fit · drag to move';
