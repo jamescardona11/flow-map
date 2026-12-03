@@ -293,6 +293,39 @@ const storyGeometry = (page: Page) => page.evaluate(() => {
 });
 type Box = { x: number; y: number; w: number; h: number };
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+// The evals story with `extra` more pieces named by the runner: the layer under the runner then holds 3 + extra pieces side by side
+function evalsWithMorePieces(evals: any, extra: number) {
+  const source = structuredClone(evals);
+  for (let i = 1; i <= extra; i++) {
+    const id = `more${i}`;
+    source.nodes.push({ id, view: "System", type: "service", title: `Extra piece ${i}`, lines: ["does more"], summary: `Extra piece ${i} of the run.` });
+    source.edges.push({ from: "runner", to: id, label: "does more", kind: "call" });
+    source.walkthroughs[0].steps.push({ piece: id, from: "runner", title: `${source.walkthroughs[0].steps.length + 1} · Extra step ${i}`, note: "One more thing the runner starts." });
+  }
+  return source;
+}
+// The tags that are farther than `max` px from the line of their own arrow. The arrow of step n is sampled along its length with the SVG API, whatever its shape,
+// and the smallest distance to the box of the whole tag (number, text and what travels) is kept.
+const tagsAwayFromTheirArrows = (page: Page, max: number) => page.evaluate((limit: number) => {
+  const story = document.getElementById("story")!;
+  return Array.from(story.querySelectorAll<SVGPathElement>("path[data-arrow]")).flatMap((path) => {
+    const n = path.getAttribute("data-arrow")!, tag = story.querySelector(`[data-label="${n}"]`)!.closest(".stag")!.getBoundingClientRect();
+    const ctm = path.getScreenCTM()!, length = path.getTotalLength();
+    let nearest = Infinity;
+    for (let at = 0; at <= length; at += 2) {
+      const p = path.getPointAtLength(at).matrixTransform(ctm);
+      nearest = Math.min(nearest, Math.hypot(Math.max(tag.left - p.x, 0, p.x - tag.right), Math.max(tag.top - p.y, 0, p.y - tag.bottom)));
+    }
+    return nearest > limit ? [`the tag of step ${n} is ${Math.round(nearest)} px from its arrow`] : [];
+  });
+}, max);
+// Does the drawing fit the column beside the list: no sideways scroll, and every piece and tag inside the column
+const drawingFitsItsColumn = (page: Page) => page.evaluate(() => {
+  const main = document.querySelector("#story .main")!, column = main.getBoundingClientRect();
+  const outside = Array.from(document.querySelectorAll("#story [data-piece], #story .stag")).filter((e) => { const r = e.getBoundingClientRect(); return r.left < column.left - 1 || r.right > column.right + 1; })
+    .map((e) => (e.hasAttribute("data-piece") ? `the piece ${e.getAttribute("data-piece")}` : `the text of step ${e.querySelector("[data-label]")!.getAttribute("data-label")}`));
+  return { scrolls: main.scrollWidth > main.clientWidth + 1, outside, column: { x: column.left, w: column.width }, scrollWidth: main.scrollWidth };
+});
 const buttonsNamed = (page: Page, name: string) => page.evaluate((n: string) => Array.from(document.querySelectorAll("button")).filter((b) => b.textContent?.trim() === n && b.getClientRects().length > 0).length, name);
 const pressButton = (page: Page, name: string) => page.evaluate((n: string) => (Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === n && b.getClientRects().length > 0) as HTMLElement).click(), name);
 // The pieces of the atlas, where each one is in the canvas (independent of the zoom)
@@ -3046,12 +3079,18 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // In a 1440 x 900 window no text covers another text or a piece, and the same story is drawn in the same places when it is opened again or built again
+  // In a 1440 x 900 window no text covers another text or a piece, the tag of every step touches the line of its own arrow, and the same story is drawn in the same places
+  // when it is opened again or built again. The stories are the two examples and a wide one with 5 pieces in one layer.
   async storyLayoutIsClean() {
     const problems: string[] = [];
-    for (const story of EXAMPLE_STORIES) {
+    const evals = await readExample("evals-story"), wide = evalsWithMorePieces(evals, 2);
+    const stories = [
+      ...EXAMPLE_STORIES.map((s) => ({ name: s.name, steps: s.steps, readSource: () => readExample(s.name) })),
+      { name: "the story with 5 pieces in one layer", steps: wide.walkthroughs[0].steps as { piece: string; from: string | null }[], readSource: async () => wide },
+    ];
+    for (const story of stories) {
       const root = await storyRoot();
-      const source = await readExample(story.name);
+      const source = await story.readSource();
       const w = await openedMap(root, await buildPiecesMap(root, source));
       try {
         await until(`${story.name} opens on its story`, () => storyIsShown(w.page));
@@ -3066,6 +3105,7 @@ const scenarios: Record<string, () => Promise<string>> = {
           const intended = (a.numberOn !== undefined && a.numberOn === b.piece) || (b.numberOn !== undefined && b.numberOn === a.piece);
           if (overlaps(a.box, b.box) && !intended) problems.push(`${story.name}: ${a.what} is drawn over ${b.what}`);
         }));
+        (await tagsAwayFromTheirArrows(w.page, 4)).forEach((away) => problems.push(`${story.name}: ${away}`));
         await w.page.reload();
         await until(`${story.name} opens on its story again`, () => storyIsShown(w.page));
         if (JSON.stringify(await storyGeometry(w.page)) !== JSON.stringify(first)) problems.push(`${story.name}: opened again, something is in another place`);
@@ -3081,18 +3121,17 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // However wide the drawing is, no piece or text of an arrow is drawn over the list of steps, and what does not fit beside the list scrolls into view
+  // A story fits beside its list when it can (no sideways scroll, no piece or text outside the drawing column); one with more pieces in a layer than fit at the smallest spacing
+  // scrolls, and then no piece or text of an arrow is drawn over the list of steps and what does not fit comes into view beside the list, by scrolling
   async storyDrawingStaysBesideItsSteps() {
     const problems: string[] = [];
     const evals = await readExample("evals-story");
-    // the evals story with one more piece named by the runner: its widest layer (the runner's) now has 4 pieces, so the drawing is 1160px wide
-    const fourWide = structuredClone(evals);
-    fourWide.nodes.push({ id: "reports", view: "System", type: "service", title: "Report writer", lines: ["writes the summary"], summary: "Writes the summary of a run." });
-    fourWide.edges.push({ from: "runner", to: "reports", label: "writes the summary", kind: "call" });
-    fourWide.walkthroughs[0].steps.push({ piece: "reports", from: "runner", title: "9 · The summary is written", note: "One page per run." });
+    // the layer under the runner holds 3 pieces in the evals story: with 1, 2 and 3 more it holds 4, 5 and 6 side by side
     const cases = [
-      { what: "a story with 4 pieces in one layer at 1440 x 900", source: fourWide, size: { width: 1440, height: 900 } },
-      { what: "the evals story at 1280 x 800", source: evals, size: { width: 1280, height: 800 } },
+      { what: "a story with 4 pieces in one layer at 1440 x 900", source: evalsWithMorePieces(evals, 1), size: { width: 1440, height: 900 }, fits: true },
+      { what: "a story with 5 pieces in one layer at 1440 x 900", source: evalsWithMorePieces(evals, 2), size: { width: 1440, height: 900 }, fits: true },
+      { what: "a story with 6 pieces in one layer at 1440 x 900", source: evalsWithMorePieces(evals, 3), size: { width: 1440, height: 900 }, fits: false },
+      { what: "the evals story at 1280 x 800", source: evals, size: { width: 1280, height: 800 }, fits: true },
     ];
     for (const c of cases) {
       const root = await storyRoot();
@@ -3101,6 +3140,7 @@ const scenarios: Record<string, () => Promise<string>> = {
         await w.page.setViewportSize(c.size);
         await w.page.reload();
         await until(`${c.what} opens on its story`, () => storyIsShown(w.page));
+        const fit = await drawingFitsItsColumn(w.page);
         const seen = await w.page.evaluate(() => {
           const rect = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
           const meets = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -3129,10 +3169,60 @@ const scenarios: Record<string, () => Promise<string>> = {
         });
         const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
         const box = (b: Box) => `x ${Math.round(b.x)}..${Math.round(b.x + b.w)}`;
+        if (c.fits) {
+          if (fit.scrolls) say(`the drawing is wider than its column and scrolls sideways (${Math.round(fit.scrollWidth)} px of drawing in a column of ${Math.round(fit.column.w)} px)`);
+          if (fit.outside.length) say(`${fit.outside.join(", ")} outside the drawing column`);
+        } else if (!fit.scrolls) say("the drawing does not scroll sideways, but this story has more pieces in a layer than fit side by side at the smallest spacing");
         if (seen.covered.length) say(`${seen.covered.join(", ")} drawn over the list of steps (${box(seen.list)}), the drawing column is ${box(seen.column)}`);
         if (seen.unreachable.length) say(`${seen.unreachable.join(", ")} cannot be brought into view beside the list`);
       } finally { await w.close(); }
     }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The drawing is laid out again for the width the window has now, with the story or the atlas shown, and keeps the replay step; the same width always gives the same drawing.
+  // 5 pieces in one layer fit at 1440 and at 1920 (more room between them), and scroll at 1280.
+  async storyIsLaidOutAgainWhenTheWindowChanges() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const source = evalsWithMorePieces(await readExample("evals-story"), 2), total = source.walkthroughs[0].steps.length, step = 3;
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    const resized = (width: number) => w.page.setViewportSize({ width, height: 900 });
+    const reached = (what: string, condition: () => Promise<boolean>) => until(what, condition, 4000).then(() => true, () => false);
+    const keepsItsStep = async (when: string) => {
+      const look = await replayLook(w.page);
+      if (JSON.stringify(look.counters) !== JSON.stringify([`Step ${step} of ${total}`]) || !look.items[step - 1]?.current) say(`${when}: the replay is not at step ${step} (the counter reads ${JSON.stringify(look.counters)})`);
+    };
+    try {
+      await until("the story opens", () => storyIsShown(w.page));
+      const opening = await drawingGeometry(w.page), openingColumn = await drawingFitsItsColumn(w.page);
+      if (openingColumn.scrolls) say("at 1440 the drawing scrolls sideways");
+      for (let i = 0; i < step; i++) await pressButton(w.page, "Next");
+      await keepsItsStep("at 1440");
+
+      const widthAt1440 = JSON.parse(opening).drawing.w as number;
+      await resized(1280);
+      // the 1440 drawing already scrolls in the narrower column before it is laid out again: wait for the one made for 1280
+      if (!(await reached("the drawing is laid out for 1280 and is wider than its column", async () => (await drawingFitsItsColumn(w.page)).scrolls && JSON.parse(await drawingGeometry(w.page)).drawing.w !== widthAt1440))) say("at 1280 the drawing was not laid out again, or it does not scroll sideways (5 pieces do not fit side by side there)");
+      const narrow = await drawingGeometry(w.page);
+      await keepsItsStep("after the window went to 1280");
+
+      await resized(1920);
+      if (!(await reached("the drawing is laid out for 1920", async () => { const f = await drawingFitsItsColumn(w.page); return !f.scrolls && JSON.parse(await drawingGeometry(w.page)).drawing.w > widthAt1440; }))) say("at 1920 the drawing was not laid out again: it is not wider than at 1440 and inside its column");
+      await keepsItsStep("after the window went to 1920");
+
+      await resized(1440);
+      if (!(await reached("the drawing is the one of 1440", async () => (await drawingGeometry(w.page)) === opening))) say("back at 1440 the drawing is not the one the story opened with");
+      await keepsItsStep("after the window came back to 1440");
+
+      // resized while the atlas is shown: the drawing is right when the story comes back
+      await pressButton(w.page, "Atlas");
+      await resized(1280);
+      await pressButton(w.page, "Story");
+      await until("the story is back", () => storyIsShown(w.page));
+      if (!(await reached("the drawing is the one of 1280", async () => (await drawingGeometry(w.page)) === narrow))) say("the window went to 1280 while the atlas was shown, and the story comes back with a drawing that is not the one it has at 1280");
+      (await tagsAwayFromTheirArrows(w.page, 4)).forEach((away) => say(`the window went to 1280 while the atlas was shown: ${away}`));
+    } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },

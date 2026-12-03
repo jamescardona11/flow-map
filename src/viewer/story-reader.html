@@ -3,7 +3,8 @@
      nothing is random, and the order the map was loaded in does not matter. The atlas underneath is the viewer's own and is not touched.
      The replay (Back, Next, Show all and the keys) is only a look: it marks the current step and dims the later ones, nothing moves and nothing is kept. -->
 <style>
-  #story { --fail:#ff9c9c; position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; background:var(--bg); display:flex; gap:32px; align-items:flex-start; padding:26px clamp(24px, 4vw, 48px) 60px; }
+  #story { --fail:#ff9c9c; position:fixed; inset:var(--bar-h) 0 0 0; z-index:20; overflow:auto; scrollbar-gutter:stable; background:var(--bg); display:flex; gap:32px; align-items:flex-start; padding:26px clamp(24px, 4vw, 48px) 60px; }
+  /* scrollbar-gutter on #story: a scrollbar that appears when the drawing grows taller must not narrow the column the drawing was just laid out for */
   #story .main { flex:1; min-width:0; overflow-x:auto; }
   #story h1 { margin:0 0 18px; font-size:24px; line-height:1.25; font-weight:650; max-width:900px; }
   #story .drawing { position:relative; }
@@ -55,13 +56,14 @@
   if (!steps.length || !DATA.story.claim) return;
   const story = $('story');
 
-  const PIECE_W = 150, PIECE_H = 48, SLOT_W = 290, MIN_SLOTS = 3, LAYER_PITCH = 140, SHIFT = 14, GAP = 8;
+  const PIECE_W = 150, PIECE_H = 48, SLOT_W = 290, MIN_SLOT = 190, MIN_SLOTS = 3, LAYER_PITCH = 140, SHIFT = 14, GAP = 8, ROOM = 30, MAX_ROOMS = 12;
   const travelsOf = (step, n) => { const e = el('span', 'travels', step.travels); e.dataset.travels = n; return e; };
   const plain = step => (step.title || byId[step.piece].title).replace(/^\s*\d+\s*·\s*/, '');
 
   // Where each piece goes: a layer for each piece (the longest chain of arrows that reaches it, an arrow that closes a loop not counted),
-  // and in a layer the pieces in the order the steps first name them, spread over the width the widest layer needs.
-  function placePieces() {
+  // and in a layer the pieces in the order the steps first name them, spread over the width of the column, which the space between pieces
+  // shrinks to fit (down to MIN_SLOT, and only past that the drawing is wider than its column). `room[y]` is the height added under layer y.
+  function placePieces(columnWidth, room) {
     const ids = [];
     steps.forEach(s => [s.from, s.piece].forEach(id => { if (id && !ids.includes(id)) ids.push(id); }));
     const successors = Object.fromEntries(ids.map(id => [id, []]));
@@ -75,9 +77,11 @@
     ids.forEach(() => steps.forEach((s, i) => { if (forward[i]) layer[s.piece] = Math.max(layer[s.piece], layer[s.from] + 1); }));
     const rows = [];
     ids.forEach(id => (rows[layer[id]] ||= []).push(id));
-    const width = Math.max(MIN_SLOTS, ...rows.map(r => r.length)) * SLOT_W, at = {};
-    rows.forEach((row, y) => row.forEach((id, i) => { at[id] = { x: (i + 0.5) * width / row.length, y: y * LAYER_PITCH }; }));
-    return { at, width, height: (rows.length - 1) * LAYER_PITCH + PIECE_H };
+    const slots = Math.max(MIN_SLOTS, ...rows.map(r => r.length)), slot = Math.max(MIN_SLOT, Math.min(SLOT_W, Math.floor(columnWidth / slots)));
+    const width = slots * slot, top = [0], at = {};
+    rows.forEach((_, y) => top.push(top[y] + LAYER_PITCH + (room[y] || 0)));
+    rows.forEach((row, y) => row.forEach((id, i) => { at[id] = { x: (i + 0.5) * width / row.length, y: top[y] }; }));
+    return { at, layer, width, height: top[rows.length - 1] + PIECE_H };
   }
 
   // The arrow of a step: down from the bottom of its origin to the top of its piece; one that goes back up leaves the top and reaches the bottom.
@@ -119,8 +123,24 @@
     control.click();
   });
 
-  function draw() {
-    const { at, width, height } = placePieces();
+  // The list of steps and the replay controls do not depend on the layout: they are built once and kept (focus and scroll stay) when the drawing is laid out again.
+  const list = el('ol');
+  list.dataset.steps = '';
+  steps.forEach((s, i) => {
+    const failure = s.fails && el('span', 'failure', s.fails.note, el('span', 'ev', EV[s.fails.evidence]));
+    const source = s.code ? el('code', 'source', `${s.code.path} · ${s.code.pattern}`) : el('span', 'source none', 'no source');
+    const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)),
+      el('div', '', null, el('b', '', plain(s)), ...(s.travels ? [travelsOf(s, i + 1)] : []), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : []), source));
+    line.onclick = () => replay(i + 1);
+    list.appendChild(line);
+  });
+  const title = el('h1', '', DATA.story.claim), main = el('div', 'main'), aside = el('aside', '', null, el('div', 'replay', null, counter, back, next, showAll), list);
+  let laidFor = 0;  // the width of the column the drawing was laid out for
+
+  // One drawing for a column width and the room added under each layer. The tag of a step goes on its own arrow, at the spot nearest the middle where it covers no piece
+  // or other tag; `stuck` is the first step whose arrow has no such spot (its tag then stays at the middle of its arrow, never off it).
+  function lay(columnWidth, room) {
+    const { at, layer, width, height } = placePieces(columnWidth, room);
     const drawing = el('div', 'drawing');
     drawing.style.width = width + 'px'; drawing.style.height = height + 'px';
     const svg = svgEl('svg', { width, height });
@@ -141,36 +161,42 @@
       num.dataset.badge = i + 1;
       box.appendChild(num);
     });
-    const list = el('ol');
-    list.dataset.steps = '';
-    story.replaceChildren(el('div', 'main', null, el('h1', '', DATA.story.claim), drawing), el('aside', '', null, el('div', 'replay', null, counter, back, next, showAll), list));  // in the page before the tags are measured
+    main.replaceChildren(title, drawing);  // in the page before the tags are measured
+    let stuck = null;
     steps.forEach((s, i) => {
-      const failure = s.fails && el('span', 'failure', s.fails.note, el('span', 'ev', EV[s.fails.evidence]));
-      const source = s.code ? el('code', 'source', `${s.code.path} · ${s.code.pattern}`) : el('span', 'source none', 'no source');
-      const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)),
-        el('div', '', null, el('b', '', plain(s)), ...(s.travels ? [travelsOf(s, i + 1)] : []), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : []), source));
-      line.onclick = () => replay(i + 1);
-      list.appendChild(line);
       if (!s.from) return;
       const curve = arrowOf(s, at);
       svg.appendChild(svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`,
         'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) }));
-      // the number and the text of the arrow go together, on its line at the spot nearest the middle where they cover no piece or other tag
       const badge = el('span', s.fails ? 'num fail' : 'num', String(i + 1)), label = el('span', s.fails ? 'fail' : '', plain(s)), tag = el('div', 'stag', null, badge, el('div', 'stext', null, label, ...(s.travels ? [travelsOf(s, i + 1)] : [])));
       badge.dataset.badge = i + 1; label.dataset.label = i + 1;
       drawing.appendChild(tag);
-      const w = tag.offsetWidth, h = tag.offsetHeight, side = w / 2 + 10;
-      const spots = LABEL_SPOTS.slice(0, 13).map(t => {
-        const p = curveAt(curve, t), q = curveAt(curve, t + 0.01), r = curveAt(curve, t - 0.01), len = Math.hypot(q.x - r.x, q.y - r.y) || 1;
-        return { p, n: { x: -(q.y - r.y) / len, y: (q.x - r.x) / len } };
-      });
-      const candidates = [0, side, -side].flatMap(off => spots.map(({ p, n }) => ({ x: p.x + n.x * off, y: p.y + n.y * off })));
+      const w = tag.offsetWidth, h = tag.offsetHeight;
+      const spots = LABEL_SPOTS.slice(0, 13).map(t => curveAt(curve, t));
       const free = c => c.x - w / 2 >= 0 && c.x + w / 2 <= width && !taken.some(r => c.x - w / 2 < r.x + r.w && c.x + w / 2 > r.x && c.y - h / 2 < r.y + r.h && c.y + h / 2 > r.y);
-      const spot = candidates.find(free) || candidates[0];
+      const spot = spots.find(free) || spots[0];
+      if (!spots.some(free)) stuck ??= i;
       tag.style.left = spot.x - w / 2 + 'px'; tag.style.top = spot.y - h / 2 + 'px';
       taken.push({ x: spot.x - w / 2 - GAP / 2, y: spot.y - h / 2 - GAP / 2, w: w + GAP, h: h + GAP });
     });
-    replay(null);
+    return { stuck, layer };
+  }
+
+  // The drawing for the column it has now. When an arrow has no free spot for its tag, the gap between the layers it crosses that has the least room
+  // grows by ROOM and everything is placed again, up to MAX_ROOMS times: the result is a function of the steps, the text sizes and the width.
+  function draw() {
+    const columnWidth = main.clientWidth, room = [];
+    for (let tries = 0; ; tries++) {
+      const { stuck, layer } = lay(columnWidth, room);
+      if (stuck === null || tries === MAX_ROOMS) break;
+      const [low, high] = [layer[steps[stuck].from], layer[steps[stuck].piece]].sort((a, b) => a - b);
+      const gaps = Array.from({ length: high - low }, (_, k) => low + k);
+      if (!gaps.length) break;
+      const gap = gaps.reduce((least, g) => ((room[g] || 0) < (room[least] || 0) ? g : least));
+      room[gap] = (room[gap] || 0) + ROOM;
+    }
+    laidFor = columnWidth;
+    replay(shown);
   }
 
   const button = el('button', '', 'Atlas');
@@ -179,10 +205,14 @@
     story.hidden = !open;
     document.body.classList.toggle('story-open', open);
     button.textContent = open ? 'Atlas' : 'Story';
+    if (open && main.clientWidth !== laidFor) draw();  // the window changed while the atlas was shown
   };
   button.onclick = () => show(story.hidden);
   document.querySelector('header .tools').prepend(button);
   show(true);  // drawn while shown: the tags are placed by what the browser measures
+  story.replaceChildren(main, aside);
   draw();
+  // laid out again for the width the window has now (the browser fires `resize` once per frame); while the atlas is shown nothing can be measured, `show` does it when the story comes back
+  addEventListener('resize', () => { if (!story.hidden && main.clientWidth !== laidFor) draw(); });
 })();
 </script>
