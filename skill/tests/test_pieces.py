@@ -669,26 +669,30 @@ class PiecesTest(unittest.TestCase):
 
     @staticmethod
     def table_of(page):
-        """What the Decision table section of a page shows: (question, [{cell: text}]) with one dict for each `<tr data-case=…>`, its cells named by `data-cell`
-        (`when`, `result`, `note`, `evidence`); None when the page has no `<h2>Decision table</h2>`. A cell that is in the markup and has no text is kept, with the text ""."""
+        """What the Decision table section of a page shows: (question, [{cell: text}], all-cases line) with one dict for each `<tr data-case=…>`, its cells named by `data-cell`
+        (`when`, `result`, `note`, `evidence`), and the text of `<p data-all-evidence>` (None when the table has no such line); None when the page has no `<h2>Decision table</h2>`.
+        A cell that is in the markup and has no text is kept, with the text ""."""
         if "<h2>Decision table</h2>" not in page: return None
         class Reader(HTMLParser):
             def __init__(self):
                 super().__init__()
-                self.question, self.rows, self.into = "", [], None
+                self.question, self.rows, self.into, self.all_evidence = "", [], None, None
             def handle_starttag(self, tag, attrs):
                 found = dict(attrs)
                 if "data-question" in found: self.into = "question"
+                elif "data-all-evidence" in found: self.into = "all_evidence"; self.all_evidence = ""
                 elif "data-case" in found: self.rows.append({})
                 elif "data-cell" in found: self.into = found["data-cell"]; self.rows[-1][self.into] = ""
             def handle_endtag(self, tag):
                 if tag in ("p", "td"): self.into = None
             def handle_data(self, data):
                 if self.into == "question": self.question += data
+                elif self.into == "all_evidence": self.all_evidence += data
                 elif self.into: self.rows[-1][self.into] += data
         reader = Reader()
         reader.feed(page.split("<h2>Decision table</h2>")[1].split("</table>")[0])
-        return " ".join(reader.question.split()), [{cell: " ".join(text.split()) for cell, text in row.items()} for row in reader.rows]
+        all_evidence = " ".join(reader.all_evidence.split()) if reader.all_evidence is not None else None
+        return " ".join(reader.question.split()), [{cell: " ".join(text.split()) for cell, text in row.items()} for row in reader.rows], all_evidence
 
     @staticmethod
     def access_of(page):
@@ -946,7 +950,7 @@ class PiecesTest(unittest.TestCase):
                 self.assertEqual(self.access_of(page), {"writers": writers, "readers": readers})
         self.assertIsNone(self.access_of(pages["api"]))  # only a data store has the section
 
-    def test_a_rule_page_draws_a_decision_table_with_its_question_and_one_row_for_each_case_in_the_given_order_with_the_note_and_evidence_only_where_given_escaped_and_the_same_source_gives_the_same_page_and_a_piece_with_no_table_or_a_session_map_has_no_decision_table_section(self):
+    def test_a_rule_page_draws_a_decision_table_with_its_question_and_one_row_for_each_case_in_the_given_order_with_the_note_and_evidence_only_where_given_and_the_evidence_said_once_under_the_question_when_every_case_agrees_escaped_and_the_same_source_gives_the_same_page_and_a_piece_with_no_table_or_a_session_map_has_no_decision_table_section(self):
         cases = [{"when": "the institution has evals off", "result": "refuse the session"},  # not in alphabetical order: the order is the one the author gave
                  {"when": "the flag is on and the session is fresh", "result": "accept it as a sample", "note": "checked on every call", "evidence": "verified"},
                  {"when": 'a<script>x</script> & "b"', "result": "<i>ignore</i>", "note": "n & m", "evidence": "deduced"},
@@ -955,9 +959,13 @@ class PiecesTest(unittest.TestCase):
         policy = extra_piece("policy", "rule", facts=[{"k": "Flag", "v": "evalsUse"}], table={"question": question, "cases": cases}, **self.LIFE_CYCLE)
         plain = extra_piece("plain", "rule", table={"question": "Is it on?", "cases": [{"when": "yes", "result": "run"}, {"when": "no", "result": "skip", "note": "silently"}]})
         source = self.story_source([story_step()])
-        source = {**source, "nodes": source["nodes"] + [policy, plain, extra_piece("bare", "rule")]}
+        sure = extra_piece("sure", "rule", table={"question": "Is the cache warm?", "cases": [{"when": "yes", "result": "serve it", "evidence": "read"},
+                                                                                          {"when": "no", "result": "rebuild", "note": "slow", "evidence": "read"}]})
+        some = extra_piece("some", "rule", table={"question": "Is it paid?", "cases": [{"when": "yes", "result": "ship", "evidence": "verified"}, {"when": "no", "result": "hold"},
+                                                                                     {"when": "refunded", "result": "cancel", "evidence": "verified"}]})
+        source = {**source, "nodes": source["nodes"] + [policy, plain, sure, some, extra_piece("bare", "rule")]}
         pages = self.built_pages(source, "rule")
-        said = lambda row: {cell: text for cell, text in row.items() if text}  # a column that a case leaves empty may be there or not
+        said =lambda row: {cell: text for cell, text in row.items() if text}  # a column that a case leaves empty may be there or not
         self.assertEqual(self.table_of(pages["policy"])[0], question)
         self.assertEqual([said(row) for row in self.table_of(pages["policy"])[1]], [
             {"when": "the institution has evals off", "result": "refuse the session"},
@@ -971,6 +979,13 @@ class PiecesTest(unittest.TestCase):
         columns = lambda page: {cell for row in self.table_of(page)[1] for cell in row}
         self.assertEqual(columns(pages["policy"]), {"when", "result", "note", "evidence"})
         self.assertEqual(columns(pages["plain"]), {"when", "result", "note"})  # no case has an evidence word: no evidence column
+        sure_line = lambda page: self.table_of(page)[2]
+        self.assertEqual(columns(pages["sure"]), {"when", "result", "note"})  # every case has the same word: it is said once, not in a column
+        self.assertEqual(sure_line(pages["sure"]), "All cases: read earlier, not checked again")
+        self.assertEqual(columns(pages["some"]), {"when", "result", "evidence"})  # only some cases have a word, even if they agree: the column stays
+        self.assertEqual([row.get("evidence") for row in self.table_of(pages["some"])[1]], ["checked against the code", "", "checked against the code"])
+        for name in ("policy", "plain", "some"):
+            self.assertIsNone(sure_line(pages[name]), name)  # words that differ, no word, or a missing one: no line
         self.assertEqual(self.built_pages(source, "rule-again"), pages)
 
         session = self.built_pages({**source, "session": {"cwd": "/work", "day": "2026-12-03"}}, "rule-session")

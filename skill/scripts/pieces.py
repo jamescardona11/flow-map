@@ -573,14 +573,19 @@ def data_model(n):
 
 def decision_table(n):
     """The decision table of rule `n` (`table: {question, cases: [{when, result, note?, evidence?}]}`): the question, then one row for each case in the given order.
-    The note and evidence columns are there only when some case has one. Written from the data: nothing placed by hand, every text escaped."""
+    The note column is there only when some case has one. The evidence column is too, unless every case carries the same word: then the word is said once, in a line under the question, and the column is left out.
+    Written from the data: nothing placed by hand, every text escaped."""
     table = n.get("table") if n.get("type") == "rule" else None
     if not table: return ""
     esc = html.escape
-    columns = [("when", "When"), ("result", "Result")] + [(c, label) for c, label in (("note", "Note"), ("evidence", "How sure")) if any(case.get(c) for case in table["cases"])]
+    words = {case.get("evidence") for case in table["cases"]}
+    said_once = EVIDENCE[words.pop()] if len(words) == 1 and None not in words else None
+    shown = lambda c: any(case.get(c) for case in table["cases"]) and not (c == "evidence" and said_once)
+    columns = [("when", "When"), ("result", "Result")] + [(c, label) for c, label in (("note", "Note"), ("evidence", "How sure")) if shown(c)]
     text = lambda case, column: f"<span class='b ev'>{EVIDENCE[case[column]]}</span>" if column == "evidence" and case.get(column) else esc(case.get(column, ""))
     rows = "".join(f"<tr data-case='{i}'>" + "".join(f"<td data-cell='{column}'>{text(case, column)}</td>" for column, _ in columns) + "</tr>" for i, case in enumerate(table["cases"], 1))
-    return (f"<p data-question='true'>{esc(table['question'])}</p><table class='dt' data-decision='true'><tr>" + "".join(f"<th>{label}</th>" for _, label in columns) + f"</tr>{rows}</table>")
+    line = f"<p data-all-evidence='true'>All cases: {said_once}</p>" if said_once else ""
+    return (f"<p data-question='true'>{esc(table['question'])}</p>{line}<table class='dt' data-decision='true'><tr>" + "".join(f"<th>{label}</th>" for _, label in columns) + f"</tr>{rows}</table>")
 
 
 def data_access(n, arch, nodes):

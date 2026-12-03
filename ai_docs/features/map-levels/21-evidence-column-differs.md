@@ -20,3 +20,5 @@ UI: none.
 ## Decisions
 - r22-one-line: when all cases agree, one line under the question says it (supervisor, `--yolo`; found on the real evals map, where nine rows repeated the same words; set aside: hiding the evidence).
 - r22-partial-shows: if only some cases carry evidence, the column stays (assumption: a missing mark among marked rows says something).
+- r22-markup: the line is `<p data-all-evidence='true'>All cases: <the evidence words of the page></p>` between the question and the table (supervisor, `--yolo`, accepting the executor's proposal).
+- r22-one-case: a table of one case with evidence counts as "all cases agree": it shows the line and no column (supervisor, `--yolo`).
