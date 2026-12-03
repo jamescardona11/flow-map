@@ -23,11 +23,10 @@ EDGE_KINDS = {"call", "write", "read", "event", "ref"}
 MEDIA_KINDS = {"screen", "diagram"}
 SEVERITY = ["high", "medium", "low"]
 # how sure a statement is: checked against the code in this session, read in the code or a document earlier, or deduced
-EVIDENCE = {"verified": "comprobado en el código", "read": "leído, sin volver a comprobar", "deduced": "deducido, sin comprobar"}
-SEV_ES = {"high": "alta", "medium": "media", "low": "baja"}
+EVIDENCE = {"verified": "checked against the code", "read": "read earlier, not checked again", "deduced": "deduced, not checked"}
 # the life of an item of `nodes`, `decisions` and `risks`: no `status` is `active`; only a decision is `replaced`
 STATUSES = ("active", "done", "outdated")
-LIFE_MARK = {"done": "hecha", "outdated": "obsoleta"}
+LIFE_MARK = {"done": "done", "outdated": "outdated"}
 # the rules of the walkthrough that is the story: at most STORY_STEPS steps, and no condition word, as a whole word, in the title of a step
 STORY_STEPS = 12
 CONDITION_WORDS = ("if", "unless", "otherwise", "else", "si", "a menos que", "en caso de")
@@ -49,7 +48,7 @@ abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{mar
 ZOOM_CSS = """.uml .box{cursor:zoom-in}#zoom{position:fixed;inset:0;z-index:10;display:flex;background:rgba(5,7,9,.92)}#zoom[hidden]{display:none}
 #zoom .bar{position:absolute;top:8px;right:16px;display:flex;gap:6px}#zoom button{font:600 13px system-ui;background:#1a2028;color:#eef1f4;border:1px solid #2a3340;border-radius:6px;padding:5px 12px;cursor:pointer}
 #zoom .stage{position:absolute;inset:48px 16px 16px;overflow:auto;display:flex;background:#10161c;border-radius:8px}#zoom svg{flex:none;margin:auto}"""
-ZOOM_HTML = """<div id='zoom' role='dialog' aria-modal='true' aria-label='Diagrama ampliado' hidden><div class='bar'><button data-act='in'>Acercar</button><button data-act='out'>Alejar</button><button data-act='reset'>Restablecer</button><button data-act='close'>Cerrar</button></div><div class='stage'></div></div>
+ZOOM_HTML = """<div id='zoom' role='dialog' aria-modal='true' aria-label='Enlarged diagram' hidden><div class='bar'><button data-act='in'>Zoom in</button><button data-act='out'>Zoom out</button><button data-act='reset'>Reset</button><button data-act='close'>Close</button></div><div class='stage'></div></div>
 <script>
 (function () {
   var dialog = document.getElementById('zoom'), stage = dialog.querySelector('.stage'), source = null, level = 1;
@@ -738,36 +737,36 @@ def page(n, arch, code, nodes, gloss, svgs=None):
     if not arch.get("session"): model, access, states, decisions = data_model(n), data_access(n, arch, nodes), life_cycle(n), decision_table(n)
     if not arch.get("session"): h.append(checklist(n, arch, drawn))
     if n.get("facts"):
-        h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
+        h.append("<h2>Facts</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
     if model: h.append("<h2>Data model</h2>" + model)
     if decisions: h.append("<h2>Decision table</h2>" + decisions)
     if access: h.append(access)
     if states: h.append("<h2>States</h2>" + states)
     if drawn: h.append("<h2>Sequence</h2>" + drawn)
     if n.get("uml"):
-        h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
+        h.append("<h2>UML diagrams</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
     if n.get("uml") or drawn or model or states: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
     for s in n.get("sections", []):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
-    replaced = lambda d: f"<span class='b stale'>reemplazada por {esc(next(x['title'] for x in arch['decisions'] if x['id'] == d['replaced_by']))}</span>" if d.get("status") == "replaced" else ""
-    life = lambda x: (f"<span class='b ev'>{LIFE_MARK[x['status']]}</span>" if x.get("status") in LIFE_MARK else "") + (f"<span class='b ev'>confirmada {esc(x['confirmed'])}</span>" if x.get("confirmed") else "")
+    replaced = lambda d: f"<span class='b stale'>replaced by {esc(next(x['title'] for x in arch['decisions'] if x['id'] == d['replaced_by']))}</span>" if d.get("status") == "replaced" else ""
+    life = lambda x: (f"<span class='b ev'>{LIFE_MARK[x['status']]}</span>" if x.get("status") in LIFE_MARK else "") + (f"<span class='b ev'>confirmed {esc(x['confirmed'])}</span>" if x.get("confirmed") else "")
     life_class = lambda x: f" {x['status']}" if x.get("status") in LIFE_MARK else ""
     rs = sorted((r for r in arch.get("risks", []) if n["id"] in r["nodes"]), key=lambda r: SEVERITY.index(r["severity"]))
     if rs:
-        h.append("<h2>Puntos críticos</h2>" + "".join(f"<div class='d r-{r['severity']}{life_class(r)}'><b>{esc(r['title'])}<span class='b sev-{r['severity']}'>gravedad {SEV_ES[r['severity']]}</span>{ev(r)}{life(r)}</b>{gloss(r['why'])}" + (f"<br><span>Qué lo contiene:</span> {gloss(r['mitigation'])}" if r.get("mitigation") else "") + "</div>" for r in rs))
+        h.append("<h2>Critical points</h2>" + "".join(f"<div class='d r-{r['severity']}{life_class(r)}'><b>{esc(r['title'])}<span class='b sev-{r['severity']}'>severity {r['severity']}</span>{ev(r)}{life(r)}</b>{gloss(r['why'])}" + (f"<br><span>What contains it:</span> {gloss(r['mitigation'])}" if r.get("mitigation") else "") + "</div>" for r in rs))
     ds = [d for d in arch.get("decisions", []) if n["id"] in d["nodes"]]
     if ds:
-        h.append("<h2>Decisiones</h2>" + "".join(f"<div class='d{life_class(d)}'><b>{esc(d['title'])}{ev(d)}{replaced(d)}{life(d)}</b><span>Por qué:</span> {gloss(d['why'])}" + (f"<br><span>Se descartó:</span> {gloss(d['rejected'])}" if d.get("rejected") else "") + (f"<br><span>A cambio de:</span> {gloss(d['cost'])}" if d.get("cost") else "") + (f"<br><span>De dónde sale:</span> {esc(d['source'])}" if d.get("source") else "") + (f"<br><span class='warn'>El documento dice otra cosa:</span> {gloss(d['doc'])}" if d.get("doc") else "") + "</div>" for d in ds))
+        h.append("<h2>Decisions</h2>" + "".join(f"<div class='d{life_class(d)}'><b>{esc(d['title'])}{ev(d)}{replaced(d)}{life(d)}</b><span>Why:</span> {gloss(d['why'])}" + (f"<br><span>Rejected:</span> {gloss(d['rejected'])}" if d.get("rejected") else "") + (f"<br><span>Cost:</span> {gloss(d['cost'])}" if d.get("cost") else "") + (f"<br><span>Source:</span> {esc(d['source'])}" if d.get("source") else "") + (f"<br><span class='warn'>The document says otherwise:</span> {gloss(d['doc'])}" if d.get("doc") else "") + "</div>" for d in ds))
     if code.get(n["id"]):
-        h.append("<h2>Código</h2>")
+        h.append("<h2>Code</h2>")
         for a in code[n["id"]]:
-            if a.get("missing"): h.append(f"<p class='path'>{esc(a['path'])}<span class='b stale'>no encontrado</span></p>"); continue
-            h.append(f"<p class='path'>{esc(a['path'])}:{a['line']}{'<span class=\"b stale\">el código cambió</span>' if a['stale'] else ''} {esc(a['note'])}</p><pre>{esc(a['text'])}</pre>")
+            if a.get("missing"): h.append(f"<p class='path'>{esc(a['path'])}<span class='b stale'>code not found</span></p>"); continue
+            h.append(f"<p class='path'>{esc(a['path'])}:{a['line']}{'<span class=\"b stale\">code changed</span>' if a['stale'] else ''} {esc(a['note'])}</p><pre>{esc(a['text'])}</pre>")
     link = [f"<li>→ <code>{esc(nodes[e['to']]['title'])}</code> {esc(e.get('label',''))}</li>" for e in edges if e["from"] == n["id"]] + [f"<li>← <code>{esc(nodes[e['from']]['title'])}</code> {esc(e.get('label',''))}</li>" for e in edges if e["to"] == n["id"]]
-    if link: h.append("<h2>Conexiones</h2><ul>" + "".join(link) + "</ul>")
+    if link: h.append("<h2>Connections</h2><ul>" + "".join(link) + "</ul>")
     qs = [c for c in arch.get("cards", []) if c["piece"] == n["id"]]
-    if qs: h.append("<h2>Preguntas que se responden aquí</h2><ul>" + "".join(f"<li class='q'>{esc(c['q'])}<br><i>{esc(c['a'])}</i></li>" for c in qs) + "</ul>")
+    if qs: h.append("<h2>Questions answered here</h2><ul>" + "".join(f"<li class='q'>{esc(c['q'])}<br><i>{esc(c['a'])}</i></li>" for c in qs) + "</ul>")
     return "".join(h) + "</div>"
 
 LISTS = [("traces", "traza", "title"), ("nodes", "pieza", "title"), ("cards", "tarjeta", "q"), ("decisions", "decisión", "title"), ("risks", "riesgo", "title"), ("glossary", "término", "term"), ("walkthroughs", "recorrido", "title")]

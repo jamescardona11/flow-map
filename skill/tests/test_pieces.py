@@ -110,12 +110,12 @@ class PiecesTest(unittest.TestCase):
         self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "uml": [uml]}, SOURCE["nodes"][1]]})
         pieces.build(str(self.root), accept=False)
         page = (self.root / "screens-src" / "api.html").read_text()
-        self.assertIn("Diagramas UML", page)
+        self.assertIn("UML diagrams", page)
         self.assertIn("Order flow", page)
         self.assertIn("<svg", page)
         self.assertIn("<script", page)  # the page's own script enlarges a diagram; the SVG itself may hold none
         plain = (self.root / "screens-src" / "db.html").read_text()
-        self.assertNotIn("Diagramas UML", plain)
+        self.assertNotIn("UML diagrams", plain)
         self.assertNotIn("<script", plain)  # a piece without diagrams carries no overlay code
         self.assertNotIn("dialog", plain)
 
@@ -131,7 +131,7 @@ class PiecesTest(unittest.TestCase):
         self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "sections": sections}, SOURCE["nodes"][1]]})
         pieces.build(str(self.root), accept=False)
         page = (self.root / "screens-src" / "api.html").read_text()
-        shown = ("Asked", "a1", "a2", "Done", "d1", "Conexiones")
+        shown = ("Asked", "a1", "a2", "Done", "d1", "Connections")
         body = page[page.index("<div class='c'>"):]  # the style block before it holds short strings like "a1"
         for text in shown: self.assertIn(text, body)
         order = [body.index(text) for text in shown]
@@ -562,19 +562,61 @@ class PiecesTest(unittest.TestCase):
         pieces.build(str(self.root), accept=False)
         after = (self.root / "screens-src" / "db.html").read_text()
 
-        self.assertIn("hecha", block(after, "Finished decision"))
-        self.assertIn("confirmada 2000-01-01", block(after, "Finished decision"))
-        self.assertIn("obsoleta", block(after, "Dropped decision"))
-        self.assertIn("confirmada 2000-02-02", block(after, "Dropped decision"))
-        self.assertIn("hecha", block(after, "Finished risk"))
-        self.assertIn("confirmada 2000-04-04", block(after, "Finished risk"))
-        self.assertIn("obsoleta", block(after, "Dropped risk"))
-        self.assertNotIn("confirmada", block(after, "Dropped risk"))
-        self.assertIn("reemplazada", block(after, "Replaced decision"))
-        for word in ("hecha", "obsoleta"): self.assertNotIn(word, block(after, "Replaced decision"))
+        self.assertIn(">done<", block(after, "Finished decision"))  # the mark itself: the class of the block already says "done"
+        self.assertIn("confirmed 2000-01-01", block(after, "Finished decision"))
+        self.assertIn(">outdated<", block(after, "Dropped decision"))
+        self.assertIn("confirmed 2000-02-02", block(after, "Dropped decision"))
+        self.assertIn(">done<", block(after, "Finished risk"))
+        self.assertIn("confirmed 2000-04-04", block(after, "Finished risk"))
+        self.assertIn(">outdated<", block(after, "Dropped risk"))
+        self.assertNotIn("confirmed", block(after, "Dropped risk"))
+        self.assertIn("replaced by", block(after, "Replaced decision"))
+        for word in (">done<", ">outdated<"): self.assertNotIn(word, block(after, "Replaced decision"))
         self.assertIn("line-through", after)
         self.assertIn("opacity", after)
         for title in ("Queue orders", "No backup"): self.assertEqual(block(after, title), block(before, title))  # a plain item has no new markup
+
+    def test_rebuilding_an_older_map_keeps_what_the_author_wrote_in_spanish_and_writes_every_fixed_text_of_the_page_in_english(self):
+        repo = Path(self.tmp.name) / "repo"
+        (repo / "src").mkdir(parents=True)
+        (repo / "src" / "pagos.py").write_text("def cobrar():\n    return 1\n")
+        why = {"why": "Menos llamadas.", "nodes": ["api"]}
+        source = {"title": "Tienda", "repo": str(repo), "nodes": [
+            {"id": "api", "view": "Sistema", "type": "service", "title": "Pasarela de pagos", "summary": "Cobra al cliente.", "facts": [{"k": "Lenguaje", "v": "Python"}],
+             "code": [{"path": "src/pagos.py", "pattern": "^def cobrar", "note": "El cobro"}, {"path": "src/falta.py", "pattern": "^x", "note": "Lo que falta"}],
+             "sections": [{"title": "Pedido", "items": ["Arreglar el cobro"]}]},
+            {"id": "db", "view": "Sistema", "type": "database", "title": "Libro mayor", "summary": "Guarda los cobros."}],
+            "edges": [{"from": "api", "to": "db", "label": "escribe", "kind": "write"}],
+            "cards": [{"id": "c1", "q": "¿Dónde viven los cobros?", "a": "En el libro mayor.", "piece": "api"}],
+            "risks": [{"id": "r1", "title": "Sin respaldo", "severity": "high", "why": "Un cobro se puede perder.", "mitigation": "Réplica nocturna.", "nodes": ["api"], "evidence": "verified"}],
+            "decisions": [{"id": "d1", "title": "Cobrar por lote", "rejected": "Uno por uno.", "cost": "Más latencia.", "source": "reunión del lunes", "doc": "El texto pide uno por uno.",
+                           "evidence": "read", "status": "replaced", "replaced_by": "d2", **why},
+                          {"id": "d2", "title": "Cobrar en línea", "evidence": "deduced", **why}]}
+        self.write(source)
+        pieces.build(str(self.root), accept=False)
+        (repo / "src" / "pagos.py").write_text("def cobrar():\n    return 2\n")  # the code under the first anchor changes after it was accepted
+        (self.root / "screens-src" / "api.html").write_text("<h2>Datos</h2><h2>Puntos críticos</h2><span>Por qué:</span>")  # the page an older build left
+        written = (self.root / "pieces.json").read_text()
+        pieces.build(str(self.root), accept=False)
+
+        page = (self.root / "screens-src" / "api.html").read_text()
+        body = page[page.index("<div class='c'>"):]  # the style block before it is not text of the page
+        self.assertEqual(re.findall(r"<h2>(.*?)</h2>", body), ["What this page has", "Facts", "Pedido", "Critical points", "Decisions", "Code", "Connections", "Questions answered here"])
+        for fixed in ("severity high", "<span>What contains it:</span>", "<span>Why:</span>", "<span>Rejected:</span>", "<span>Cost:</span>", "<span>Source:</span>",
+                      "<span class='warn'>The document says otherwise:</span>", "replaced by Cobrar en línea", "code not found", "code changed",
+                      "checked against the code", "read earlier, not checked again", "deduced, not checked"):
+            self.assertIn(fixed, body)
+        for spanish in ("Datos", "Puntos críticos", "Decisiones", "Código", "Conexiones", "Preguntas que", "Por qué", "Se descartó", "A cambio de", "De dónde", "otra cosa", "Qué lo contiene",
+                        "gravedad", "reemplazada", "confirmada", "no encontrado", "el código cambió", "comprobado", "leído", "deducido"):
+            self.assertNotIn(spanish, body)
+        for written_by_the_author in ("Pasarela de pagos", "Cobra al cliente.", "Lenguaje", "Pedido", "Arreglar el cobro", "El cobro", "Sin respaldo", "Un cobro se puede perder.", "Réplica nocturna.",
+                                      "Cobrar por lote", "Uno por uno.", "Más latencia.", "reunión del lunes", "El texto pide uno por uno.", "¿Dónde viven los cobros?", "En el libro mayor.", "Libro mayor", "escribe"):
+            self.assertIn(written_by_the_author, body)
+        self.assertEqual((self.root / "pieces.json").read_text(), written)
+        built = json.loads((self.root / "map.json").read_text())
+        screens = {s["id"]: s for s in built["screens"]}
+        self.assertEqual({id: (s["title"], s["description"]) for id, s in screens.items()}, {"api": ("Pasarela de pagos", "Cobra al cliente."), "db": ("Libro mayor", "Guarda los cobros.")})
+        self.assertEqual({f["title"] for f in built["flows"]}, {"Sistema"})
 
     def built_pages(self, source, name):
         """Builds `source` in its own map folder and returns the page text of each piece, by id."""
@@ -732,7 +774,7 @@ class PiecesTest(unittest.TestCase):
             self.assertTrue(on_edge(last, box_of[target]), f"arrow {n} does not end on the edge of {target}")
         self.assertNotIn("<by ", page)  # a name and a trigger are text, never markup
         self.assertIn("id='zoom'", page)  # a click on the drawing enlarges it, as it does on the Sequence
-        order = [page.index(text) for text in ("class='lead'", "What this page has", "<h2>Datos</h2>", "<h2>States</h2>", "<h2>Sequence</h2>")]
+        order = [page.index(text) for text in ("class='lead'", "What this page has", "<h2>Facts</h2>", "<h2>States</h2>", "<h2>Sequence</h2>")]
         self.assertEqual(order, sorted(order))
         self.assertEqual([part for part, _, _ in self.checklist_of(page)], ["summary", "facts", "code", "sequence"])  # a life cycle is optional: it adds no line
 
@@ -793,7 +835,7 @@ class PiecesTest(unittest.TestCase):
                 self.assertEqual(self.checklist_of(pages[key][piece_id]), expected)
         page = pages[id(with_story)]["api"]
         self.assertLess(page.index("class='lead'"), page.index("What this page has"))
-        self.assertLess(page.index("What this page has"), page.index("<h2>Datos</h2>"))  # right under the summary, above the sections that were already there
+        self.assertLess(page.index("What this page has"), page.index("<h2>Facts</h2>"))  # right under the summary, above the sections that were already there
 
     def test_a_part_the_source_lists_as_deduced_reads_deduced_in_amber_on_its_line_and_stays_on_the_page_and_a_deduced_part_that_is_also_missing_reads_missing(self):
         facts, code = [{"k": "Tables", "v": "ledger rows"}], [{"path": "a.py", "pattern": "^x"}]
@@ -802,7 +844,7 @@ class PiecesTest(unittest.TestCase):
         pages = self.built_pages(source, "deduced")
         self.assertEqual(self.checklist_of(pages["api"]), [
             ("summary", "summary · present", False), ("facts", "facts · deduced, not checked", True), ("code", "code · present", False), ("sequence", "sequence · present", False)])
-        self.assertIn("<h2>Datos</h2>", pages["api"])  # the part itself stays
+        self.assertIn("<h2>Facts</h2>", pages["api"])  # the part itself stays
         self.assertIn("ledger rows", pages["api"])
         self.assertEqual(self.checklist_of(pages["sampler"]), [  # nothing was read, so there is nothing to call deduced
             ("summary", "summary · present", False), ("facts", "facts · missing", True), ("code", "code · missing", True), ("sequence", "sequence · missing", True)])
@@ -875,7 +917,7 @@ class PiecesTest(unittest.TestCase):
         self.assertEqual(sorted(range(len(places)), key=lambda i: (places[i][1], places[i][0])), list(range(len(places))))  # row by row, left to right, in the given order
         self.assertIn("id='zoom'", page)  # a click on the drawing enlarges it, as it does on the Sequence
         self.assertEqual(self.built_pages(with_model, "model-again")["db"], page)
-        order = [page.index(text) for text in ("class='lead'", "What this page has", "<h2>Datos</h2>", "<h2>Data model</h2>", "<h2>Who writes and reads it</h2>", "<h2>Sequence</h2>", "<h2>Conexiones</h2>")]
+        order = [page.index(text) for text in ("class='lead'", "What this page has", "<h2>Facts</h2>", "<h2>Data model</h2>", "<h2>Who writes and reads it</h2>", "<h2>Sequence</h2>", "<h2>Connections</h2>")]
         self.assertEqual(order, sorted(order))
 
         plain = self.built_pages(SOURCE, "no-model")["db"]
@@ -915,12 +957,12 @@ class PiecesTest(unittest.TestCase):
         self.assertEqual(self.table_of(pages["policy"])[0], question)
         self.assertEqual([said(row) for row in self.table_of(pages["policy"])[1]], [
             {"when": "the institution has evals off", "result": "refuse the session"},
-            {"when": "the flag is on and the session is fresh", "result": "accept it as a sample", "note": "checked on every call", "evidence": "comprobado en el código"},
-            {"when": 'a<script>x</script> & "b"', "result": "<i>ignore</i>", "note": "n & m", "evidence": "deducido, sin comprobar"},
-            {"when": "the flag is on and the session is older than a day", "result": "ask again", "evidence": "leído, sin volver a comprobar"}])
+            {"when": "the flag is on and the session is fresh", "result": "accept it as a sample", "note": "checked on every call", "evidence": "checked against the code"},
+            {"when": 'a<script>x</script> & "b"', "result": "<i>ignore</i>", "note": "n & m", "evidence": "deduced, not checked"},
+            {"when": "the flag is on and the session is older than a day", "result": "ask again", "evidence": "read earlier, not checked again"}])
         self.assertNotIn("<script>x</script>", pages["policy"])  # every text is escaped
         self.assertNotIn("<i>ignore</i>", pages["policy"])
-        order = [pages["policy"].index(text) for text in ("class='lead'", "What this page has", "<h2>Datos</h2>", "<h2>Decision table</h2>", "<h2>States</h2>")]
+        order = [pages["policy"].index(text) for text in ("class='lead'", "What this page has", "<h2>Facts</h2>", "<h2>Decision table</h2>", "<h2>States</h2>")]
         self.assertEqual(order, sorted(order))
         columns = lambda page: {cell for row in self.table_of(page)[1] for cell in row}
         self.assertEqual(columns(pages["policy"]), {"when", "result", "note", "evidence"})

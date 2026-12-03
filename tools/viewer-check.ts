@@ -2492,25 +2492,25 @@ const scenarios: Record<string, () => Promise<string>> = {
         // the fit is computed once when the view opens: it must be the one of the big stage, not of the panel it grew from
         if (fit.h < cover.winH - 64 - 2 && fit.w < cover.winW - 32 - 2) problems.push(`4: the enlarged diagram is ${Math.round(fit.w)}x${Math.round(fit.h)} in a window of ${cover.winW}x${cover.winH}, expected it fitted to the whole window`);
 
-        for (let i = 0; i < 4; i++) await press("Acercar");
+        for (let i = 0; i < 4; i++) await press("Zoom in");
         const zoomedIn = await shown();
-        if (zoomedIn.w <= fit.w + 1) problems.push(`2: Acercar did not widen the diagram (${Math.round(fit.w)}px before, ${Math.round(zoomedIn.w)}px after)`);
+        if (zoomedIn.w <= fit.w + 1) problems.push(`2: Zoom in did not widen the diagram (${Math.round(fit.w)}px before, ${Math.round(zoomedIn.w)}px after)`);
         if (!(await scrolls())) problems.push("2: a diagram larger than the window cannot be scrolled");
-        await press("Alejar");
+        await press("Zoom out");
         const zoomedOut = await shown();
-        if (zoomedOut.w >= zoomedIn.w - 1) problems.push(`2: Alejar did not narrow the diagram (${Math.round(zoomedIn.w)}px before, ${Math.round(zoomedOut.w)}px after)`);
-        await press("Restablecer");
+        if (zoomedOut.w >= zoomedIn.w - 1) problems.push(`2: Zoom out did not narrow the diagram (${Math.round(zoomedIn.w)}px before, ${Math.round(zoomedOut.w)}px after)`);
+        await press("Reset");
         const reset = await shown();
-        if (Math.abs(reset.w - fit.w) > 1) problems.push(`2: Restablecer left the diagram at ${Math.round(reset.w)}px, expected the fitted ${Math.round(fit.w)}px`);
+        if (Math.abs(reset.w - fit.w) > 1) problems.push(`2: Reset left the diagram at ${Math.round(reset.w)}px, expected the fitted ${Math.round(fit.w)}px`);
 
         await frame.click("[role=dialog] svg"); await wait();
         if (!(await shown()).open) problems.push("3: a click on the enlarged diagram closed the overlay");
         await page.keyboard.press("Escape"); await wait();
         if ((await shown()).open) problems.push("3: Escape did not close the overlay");
         await panelBack("Escape");
-        await open(); await press("Cerrar");
-        if ((await shown()).open) problems.push("3: the Cerrar button did not close the overlay");
-        await panelBack("Cerrar");
+        await open(); await press("Close");
+        if ((await shown()).open) problems.push("3: the Close button did not close the overlay");
+        await panelBack("Close");
         await open(); await frame.click("[role=dialog]", { position: { x: 3, y: fit.winH - 3 } }); await wait();
         if ((await shown()).open) problems.push("3: a click on the backdrop did not close the overlay");
       }
@@ -2788,8 +2788,8 @@ const scenarios: Record<string, () => Promise<string>> = {
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
   },
-  // A piece, a risk or a decision that is done is struck through and says "hecha"; an outdated one is dimmed and says "obsoleta"; a date it was confirmed
-  // is shown as "confirmada <date>"; one with no status looks as before. A risk that is done or outdated does not count in the risk badge of its piece.
+  // A piece, a risk or a decision that is done is struck through and says "done"; an outdated one is dimmed and says "outdated"; a date it was confirmed
+  // is shown as "confirmed <date>"; one with no status looks as before. A risk that is done or outdated does not count in the risk badge of its piece.
   async doneAndOutdatedItemsAreMarkedOnTheBoardAndInTheCriticalSheet() {
     const root = await mkdtemp(join(tmpdir(), "fe-life-"));
     const folder = await buildPiecesMap(root, lifePieces);
@@ -2818,11 +2818,11 @@ const scenarios: Record<string, () => Promise<string>> = {
         const riskBadges = Array.from(node.querySelectorAll(".badge")).map((b) => b.textContent ?? "").filter((t) => /critical/.test(t));
         return [id, { struck, dim: opacity < 1, text: node.textContent ?? "", riskBadges }];
       })));
-      if (!board.a.struck || !board.a.text.includes("hecha")) problems.push(`L1 board: the done piece a is struck=${board.a.struck} and ${board.a.text.includes("hecha") ? "says" : "does not say"} "hecha", expected struck through with "hecha"`);
-      if (!board.b.dim || !board.b.text.includes("obsoleta")) problems.push(`L1 board: the outdated piece b is dimmed=${board.b.dim} and ${board.b.text.includes("obsoleta") ? "says" : "does not say"} "obsoleta", expected dimmed with "obsoleta"`);
+      if (!board.a.struck || !board.a.text.includes("done")) problems.push(`L1 board: the done piece a is struck=${board.a.struck} and ${board.a.text.includes("done") ? "says" : "does not say"} "done", expected struck through with "done"`);
+      if (!board.b.dim || !board.b.text.includes("outdated")) problems.push(`L1 board: the outdated piece b is dimmed=${board.b.dim} and ${board.b.text.includes("outdated") ? "says" : "does not say"} "outdated", expected dimmed with "outdated"`);
       for (const id of ["c", "d", "e"] as const) {
         const p = board[id];
-        if (p.struck || p.dim || /hecha|obsoleta/.test(p.text)) problems.push(`L1 board: the piece ${id} has no done or outdated status and is struck=${p.struck} dim=${p.dim} text=${JSON.stringify(p.text)}, expected it as before`);
+        if (p.struck || p.dim || /\b(done|outdated)\b/.test(p.text)) problems.push(`L1 board: the piece ${id} has no done or outdated status and is struck=${p.struck} dim=${p.dim} text=${JSON.stringify(p.text)}, expected it as before`);
       }
       const badges = Object.fromEntries(Object.entries(board).map(([id, p]) => [id, p.riskBadges.join("+")]));
       if (badges.c !== "critical point · medium") problems.push(`L4 badge: c has a medium risk and a high one that is done, its risk badge is ${JSON.stringify(badges.c)}, expected "critical point · medium"`);
@@ -2847,12 +2847,12 @@ const scenarios: Record<string, () => Promise<string>> = {
       for (const [title, life, date] of rows) {
         const r = sheet[title];
         if (!r) { problems.push(`L2 sheet: no row "${title}"`); continue; }
-        const word = life === "done" ? "hecha" : life === "outdated" ? "obsoleta" : null;
+        const word = life === "done" ? "done" : life === "outdated" ? "outdated" : null;
         if (life === "done" && !r.struck) problems.push(`L2 sheet: "${title}" is not struck through`);
         if (life === "outdated" && !r.dim) problems.push(`L2 sheet: "${title}" is not dimmed`);
         if (life === "plain" && (r.struck || r.dim)) problems.push(`L2 sheet: "${title}" has no status and is struck=${r.struck} dim=${r.dim}`);
-        for (const w of ["hecha", "obsoleta"]) if (r.text.includes(w) !== (w === word)) problems.push(`L2 sheet: "${title}" ${r.text.includes(w) ? "says" : "does not say"} "${w}"`);
-        if (date ? !r.text.includes(`confirmada ${date}`) : r.text.includes("confirmada")) problems.push(`L2 sheet: "${title}" ${date ? `does not say "confirmada ${date}"` : "says it was confirmed and has no date"}`);
+        for (const w of ["done", "outdated"]) if (r.text.includes(w) !== (w === word)) problems.push(`L2 sheet: "${title}" ${r.text.includes(w) ? "says" : "does not say"} "${w}"`);
+        if (date ? !r.text.includes(`confirmed ${date}`) : r.text.includes("confirmed")) problems.push(`L2 sheet: "${title}" ${date ? `does not say "confirmed ${date}"` : "says it was confirmed and has no date"}`);
       }
       if (problems.length) throw new Error(problems.join(" | "));
       return "ok";

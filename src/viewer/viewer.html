@@ -863,7 +863,7 @@ const SHOT_H = 110;
 const CAPKEY = 'captures:' + DATA.title;
 let capMode = HAS_SHOTS && ['all', 'screens', 'map'].includes(store.get(CAPKEY)) ? store.get(CAPKEY) : 'all';
 // "Hide finished" takes the pieces, critical points and decisions that are done or outdated off the board and the Critical sheet (their data stays).
-const LIFE_MARK = { done: 'hecha', outdated: 'obsoleta' };
+const LIFE_MARK = { done: 'done', outdated: 'outdated' };
 const isFinished = x => x.status in LIFE_MARK;
 const HAS_FINISHED = screens.some(s => isFinished(s.meta || {})) || [...(meta.risks || []), ...(meta.decisions || [])].some(isFinished);
 const FINISHEDKEY = 'finished:' + DATA.title;
@@ -1678,7 +1678,7 @@ const SHEETS = {
       b.children[1].classList.add('why');
       b.insertBefore(el('span', 'chip ev ' + x.evidence, EV[x.evidence]), b.lastChild);
       if (isFinished(x)) b.insertBefore(el('span', 'chip ev', LIFE_MARK[x.status]), b.lastChild);
-      if (x.confirmed) b.insertBefore(el('span', 'chip ev', 'confirmada ' + x.confirmed), b.lastChild);
+      if (x.confirmed) b.insertBefore(el('span', 'chip ev', 'confirmed ' + x.confirmed), b.lastChild);
       if (severity) b.prepend(el('span', 'chip sev ' + severity, severity));
       return b;
     };
