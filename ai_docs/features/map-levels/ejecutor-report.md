@@ -446,6 +446,18 @@ Deviation, on purpose: the `dashboard → db` read arrow was excluded by the old
 
 Risks seen, no test: a `read` arrow from the store to a note or an external system lists that piece as a reader too (as before); a `read` arrow in a map whose author meant the opposite direction (a write drawn as a read) will now show a reader that is really a writer: the author's data, not the page's.
 
+## Story 20 (`--yolo`: test list pruned by the supervisor)
+
+Commit `8691bcd`. App only. Found on the acceptance rebuild of the evals map, where a rule showed as "Service".
+
+- [x] (1) In the atlas a `rule` piece has the tag "Rule" and a look of its own (a 4px double rose border, `#b5679c`, used by no other type and neither the amber of "missing" nor the red of "fails"); the other types keep their tag and look. Scenario: `atlasGivesARuleItsOwnCard` (reads the tags and the computed border of a rule, a service and a data store).
+
+Evidence: red seen by the supervisor (the scenario FAIL: tag "Service", solid border, the colour of a service; viewer-check.ts +33/-0); green run by the supervisor: unittest 182 OK, vitest 146, viewer-check 81 PASS and 0 FAIL, typecheck 48 as before; same `git hash-object` of `tools/viewer-check.ts` at red and green. Added lines: test 33, code 2.
+
+Seen by eye (supervisor): the capture of an atlas with one card of each type shows the rule as the only card with a thick rose double outline and the tag RULE; the others are unchanged.
+
+Not done: story 21 (the "How sure" column of a decision table shown only where it says something) is written (`21-evidence-column-differs.md`) but not run; neither is the crowding of tags when two steps share one arrow, nor the long id that breaks mid-word. A highlighted rule loses the double look (the `.hl` rule sets 2px for every type).
+
 ## Next step
 
-The pending finds of the acceptance rebuild that are product polish: the `rule` card in the viewer, two steps on one arrow, a long id breaking mid-word, the "How sure" column of a decision table. Then the corrections of the evals map on the copy.
+Next: story 21 (written, ready to run). Then the corrections of the evals map on the copy.
