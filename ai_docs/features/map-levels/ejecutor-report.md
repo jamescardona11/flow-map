@@ -415,6 +415,23 @@ Seen by eye (supervisor): the capture of a rebuilt page shows all headings and l
 
 Risks seen, no test: the Changes sheet and the session task list still show Spanish words; the base piece `resumen` and its four section titles, `DEFAULT_VIEW = "Sistema"` and `Esta sesión` stay Spanish (content and view names); a page never prints the note of a missing code anchor.
 
+## Acceptance: the real evals map rebuilt on a copy
+
+Done by a separate agent on a copy in the scratchpad (`evals-rebuild`); the original folder in monobloco was not written (its git status is clean) and nothing was committed there.
+
+- `--check` exits 0, the build succeeds (20 pieces, 23 arrows, 2 walkthroughs), `--lint` prints "no findings". 11 of the 17 pieces that record depth have a diagram; the six without one (sampler, entradas, optimizer, blind, monitoring, local) each give a specific, true `no_diagram` reason.
+- Added from the code: a story of 11 steps in three phases (all 11 `code` anchors found by the check), a failing step with evidence `read`, a new arrow `bff → datalayer`, the gate `policy` as a `rule` with a 9-case decision table (every case `read`), 7 entities for `datalayer`, and 5 states with 7 transitions for `restate`.
+- Seen by eye (supervisor, captures in the scratchpad `evals-shots/`): the app opens on the story; the claim, the phase chips, the numbered drawing, the red step 8 and the list read well; the atlas says "11 of 17 pieces have a diagram" and marks six cards "no diagram" in amber; pages of a service, a store, a rule and the states render.
+
+What the real map taught about the tool (open problems, none fixed here):
+1. The direction of a `read` arrow: the existing map draws reads as `reader → store`, so the store page says "Nobody reads it." although three pieces read it, while a story step through a read must follow the call direction. An author cannot satisfy both. This is the most serious one.
+2. `rule` has no entry in `PIECE_TYPES` of the viewer: a rule card shows as "Service".
+3. The states drawing is crowded at 7 transitions (labels on lines, loops hard to follow); states can only belong to a piece, not to an entity such as a run.
+4. Two story steps on one arrow draw one line and their tags crowd (steps 3 and 11); a long id breaks mid-word in the story box ("DatasetDefiniti/on").
+5. The "how sure" column of a decision table repeats the same words on every row; a table of 9 rows is long.
+6. `--check` verifies the anchors only, not the claims of a step, the entities or the table rows.
+7. Content of the existing map is now doubtful: the risk `metrica-muda` (evidence `verified`) says the dashboard never sees the metric but the score is stored and averaged; the `policy` summary says "evalsUse gate" but the code also checks retention and a time window; the `restate` summary says the BFF queues the run, but Restate is only used under a feature flag.
+
 ## Next step
 
-Next: the done condition of the backlog: rebuild the real evals map on a copy, with a story, pages and depth, so that `--check` passes.
+The backlog has no ready story left. Next is yours: run `/cc-review dd0d4ef` (it covers the whole stack) and decide the open review items (BE2, BE3, SP1, ST1, ST5, FE3 to FE5, still unanswered) and the seven problems of the acceptance section above.
