@@ -42,17 +42,17 @@ main { flex:1; min-height:0; position:relative; overflow:hidden; }
 #world.glide { transition:transform .32s ease; }
 #wires { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }
 .part { position:absolute; border:1.5px dashed color-mix(in srgb, var(--c) 55%, transparent); background:color-mix(in srgb, var(--c) 7%, transparent); border-radius:18px; pointer-events:none; }
-.part h3 { text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); position:absolute; right:16px; top:11px; font-size:12px; letter-spacing:.09em; text-transform:uppercase; color:var(--c); font-weight:700; }
+.part h3 { text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); position:absolute; right:20px; top:16px; font-size:13px; letter-spacing:.09em; text-transform:uppercase; color:var(--c); font-weight:700; }
 
 /* a piece: compact box, icon + name + one line */
-.box { position:absolute; width:190px; height:64px; display:flex; align-items:center; gap:10px; padding:0 12px; text-align:left; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; transition:opacity .2s, border-color .2s, box-shadow .2s; }
-.box svg { width:22px; height:22px; flex:none; fill:none; stroke:var(--muted); stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-.box b { display:block; font:600 13px/1.25 ui-monospace,Menlo,monospace; }
-.box small { display:block; font-size:11.5px; color:var(--muted); line-height:1.3; }
+.box { position:absolute; width:230px; height:80px; display:flex; align-items:center; gap:12px; padding:0 16px; text-align:left; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; transition:opacity .2s, border-color .2s, box-shadow .2s; }
+.box svg { width:26px; height:26px; flex:none; fill:none; stroke:var(--muted); stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.box b { display:block; font:600 14.5px/1.3 ui-monospace,Menlo,monospace; }
+.box small { display:block; font-size:12.5px; margin-top:2px; color:var(--muted); line-height:1.3; }
 .box[data-type="external"] { border-style:dashed; background:transparent; }
 .box[data-type="rule"] { border:3px double #b5679c; }
-.box.now { border-color:var(--accent); box-shadow:0 0 0 4px rgba(140,196,238,.16); }
-.box.now.failing { border-color:var(--danger); box-shadow:0 0 0 4px rgba(239,122,112,.16); }
+.box.now { border-color:var(--accent); box-shadow:0 0 0 4px rgba(140,196,238,.16); animation:halo 1.8s ease-in-out infinite; }
+.box.now.failing { border-color:var(--danger); box-shadow:0 0 0 4px rgba(239,122,112,.16); animation-name:halo-red; }
 .box.later { opacity:.4; }
 .box.sel { border-color:var(--accent); background:#152029; }
 .box.full { height:auto; min-height:64px; flex-wrap:wrap; padding:10px 12px; align-content:center; }
@@ -67,14 +67,17 @@ main { flex:1; min-height:0; position:relative; overflow:hidden; }
 .wire.later { opacity:.28; }
 .wire.now { stroke-width:2.4; stroke:var(--accent); stroke-dasharray:8 6; animation:flow 1.1s linear infinite; }
 @keyframes flow { to { stroke-dashoffset:-28; } }
-@media (prefers-reduced-motion:reduce) { .wire.now { animation:none; } }
+@keyframes halo { 0%,100% { box-shadow:0 0 0 4px rgba(140,196,238,.16); } 50% { box-shadow:0 0 0 11px rgba(140,196,238,0); } }
+@keyframes halo-red { 0%,100% { box-shadow:0 0 0 4px rgba(239,122,112,.2); } 50% { box-shadow:0 0 0 11px rgba(239,122,112,0); } }
+.pulse { fill:var(--accent); } .pulse.fails { fill:var(--danger); }
+@media (prefers-reduced-motion:reduce) { .wire.now, .box.now, .stag.now { animation:none !important; } .pulse { display:none; } }
 .wire.now.fails { stroke:var(--danger); }
 .wire.fade { opacity:.12; }
 .wire.quiet { opacity:.22; }
-.stag { position:absolute; display:flex; align-items:flex-start; gap:7px; transform:translate(-50%,-50%); background:var(--bg); border:0; border-radius:10px; padding:3px 9px 3px 3px; font-size:12.5px; line-height:1.25; text-align:left; white-space:normal; width:max-content; max-width:250px; cursor:pointer; color:var(--fg); transition:opacity .2s; }
-.stag i { flex:none; font-style:normal; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; border:1.5px solid var(--edge); background:var(--bg); font-size:11.5px; font-weight:700; }
-.stag .st { display:flex; flex-direction:column; align-items:flex-start; gap:3px; max-width:200px; padding-top:2px; }
-.stag em { font:600 11.5px/1.4 ui-monospace,Menlo,monospace; font-style:normal; color:var(--muted); border:1px solid var(--line2); border-radius:6px; padding:0 6px; overflow-wrap:anywhere; }
+.stag { position:absolute; display:flex; align-items:flex-start; gap:10px; transform:translate(-50%,-50%); background:var(--bg); border:0; border-radius:14px; padding:6px 14px 6px 6px; font-size:14.5px; line-height:1.35; text-align:left; white-space:normal; width:max-content; max-width:330px; cursor:pointer; color:var(--fg); transition:opacity .2s; }
+.stag i { flex:none; font-style:normal; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; border:2px solid var(--edge); background:var(--bg); font-size:13.5px; font-weight:700; }
+.stag .st { display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-width:250px; padding-top:3px; }
+.stag em { font:600 12.5px/1.5 ui-monospace,Menlo,monospace; font-style:normal; color:var(--muted); border:1px solid var(--line2); border-radius:7px; padding:0 8px; overflow-wrap:anywhere; }
 .stag.fails { color:#ffb4ac; } .stag.fails i { border-color:var(--danger); color:var(--danger); }
 .stag.later { opacity:.4; }
 .stag.now { color:var(--accent); } .stag.now i { border-color:var(--accent); background:#152029; }
@@ -211,7 +214,7 @@ const STORY = {
 const EV = { verified: 'verified', read: 'read', deduced: 'deduced' };
 
 // ---- layout of the story on the canvas: a lane for each part (in order of first appearance), a row for each new piece (in order of the steps) ----
-const BW = 190, BH = 64, LANE_W = 270, ROW = 132, PAD = 30, PAD_TOP = 44;
+const BW = 230, BH = 80, LANE_W = 400, ROW = 180, PAD = 48, PAD_TOP = 60;
 function layoutStory() {
   const lanes = [], layer = {}, at = {};
   for (const s of STORY.steps) for (const id of [s.from, s.to]) {
@@ -221,7 +224,7 @@ function layoutStory() {
   const used = {};
   for (const id of Object.keys(layer)) {
     const part = PIECE[id].part, key = part + ':' + layer[id], shift = (used[key] = (used[key] || 0) + 1) - 1;
-    at[id] = { x: 40 + lanes.indexOf(part) * LANE_W + 20 + shift * 40, y: 56 + layer[id] * ROW };
+    at[id] = { x: 60 + lanes.indexOf(part) * LANE_W + 20 + shift * 70, y: 70 + layer[id] * ROW };
   }
   return { at, lanes };
 }
@@ -239,9 +242,9 @@ const A_EDGES = [['sampler', 'policy', 'filtra instituciones'], ['sampler', 'ent
 function layoutAtlas() {
   const at = {}, parts = [];
   ATLAS.forEach(([pid, name, list], c) => {
-    const x = 40 + c * 280 + 20; let y = 50;
-    list.forEach(([id, title, line, type, depth]) => { at[id] = { x, y, title, line, type, depth, part: pid }; y += 92; });
-    parts.push({ id: pid, name, color: A_COLOR[pid], x: x - PAD, y: 50 - PAD_TOP, w: BW + 2 * PAD, h: list.length * 92 - 28 + PAD_TOP + PAD });
+    const x = 60 + c * 390 + 20; let y = 70;
+    list.forEach(([id, title, line, type, depth]) => { at[id] = { x, y, title, line, type, depth, part: pid }; y += 118; });
+    parts.push({ id: pid, name, color: A_COLOR[pid], x: x - PAD, y: 70 - PAD_TOP, w: BW + 2 * PAD, h: list.length * 118 - 38 + PAD_TOP + PAD });
   });
   return { at, parts };
 }
@@ -291,11 +294,11 @@ function anchors(a, b, dx = 0) {   // from the side of the box that faces the ot
     return { d: `M${ca.x + dx},${up ? a.y : a.y + a.h} L${cb.x + dx},${up ? b.y + b.h : b.y}`, mid: { x: ca.x + dx + (dx ? Math.sign(dx) * 12 : 0), y: (ca.y + cb.y) / 2 }, align: dx ? (dx < 0 ? 'left' : 'right') : '' };
   }
   const r = side > 0, x1 = r ? a.x + BW : a.x, y1 = a.y + a.h / 2 + dx, x2 = r ? b.x : b.x + BW, y2 = Math.abs(down) > 150 && r && false ? b.y : b.y + b.h / 2 + dx;
-  if (Math.abs(down) > 200 && Math.abs(side) < 600) {   // far below: leave by the side, arrive from above
+  if (Math.abs(down) > 300 && Math.abs(side) < 800) {   // far below: leave by the side, arrive from above
     const tx = b.x + BW / 2 + dx, ty = b.y;
-    return { d: `M${x1},${y1} C${x1 + 80},${y1} ${tx},${ty - 90} ${tx},${ty}`, mid: { x: x1 + 24, y: y1 - 30 }, align: 'right' };
+    return { d: `M${x1},${y1} C${x1 + 110},${y1} ${tx},${ty - 120} ${tx},${ty}`, mid: { x: x1 + 24, y: y1 - 30 }, align: 'right' };
   }
-  const k = Math.min(110, Math.abs(side) / 2);
+  const k = Math.min(150, Math.abs(side) / 2);
   return { d: `M${x1},${y1} C${x1 + (r ? k : -k)},${y1} ${x2 - (r ? k : -k)},${y2} ${x2},${y2}`, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 } };
 }
 function bulge(a, b) {   // the way back between two pieces of one column: curve around the right side
@@ -330,11 +333,11 @@ function drawStory() {
   });
   boxes.forEach((b) => world.appendChild(boxEl(b.id, b.x, b.y, PIECE[b.id])));
   const rectOf = (s) => { const w = s.offsetWidth, h = s.offsetHeight, x = parseFloat(s.style.left), a = s.style.transform.includes('-100%') ? 'l' : s.style.transform.includes('(0') ? 'r' : 'c'; return { x: a === 'l' ? x - w : a === 'r' ? x : x - w / 2, y: parseFloat(s.style.top) - h / 2, w, h }; };
-  const hit2 = (r, o) => r.x < o.x + o.w + 6 && o.x < r.x + r.w + 6 && r.y < o.y + o.h + 4 && o.y < r.y + r.h + 4;
+  const hit2 = (r, o) => r.x < o.x + o.w + 14 && o.x < r.x + r.w + 14 && r.y < o.y + o.h + 10 && o.y < r.y + r.h + 10;
   const placed = [...boxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }))];   // a tag never covers a box or another tag: it slides along its arrow until it is free
   world.querySelectorAll('.stag').forEach((s) => {
     const y0 = parseFloat(s.style.top);
-    for (const dy of [0, 1, -1, 2, -2, 3, -3].map((k) => k * (s.offsetHeight + 6))) { s.style.top = y0 + dy + 'px'; if (!placed.some((o) => hit2(rectOf(s), o))) break; }
+    for (const dy of [0, 1, -1, 2, -2, 3, -3].map((k) => k * (s.offsetHeight + 12))) { s.style.top = y0 + dy + 'px'; if (!placed.some((o) => hit2(rectOf(s), o))) break; }
     placed.push(rectOf(s));
   });
   const tagBoxes = Array.from(world.querySelectorAll('.stag')).map((s) => { const w = s.offsetWidth, h = s.offsetHeight, x = parseFloat(s.style.left), a = s.style.transform.includes('-100%') ? 'l' : s.style.transform.includes('(0') ? 'r' : 'c'; return { x: a === 'l' ? x - w : a === 'r' ? x : x - w / 2, y: parseFloat(s.style.top) - h / 2, w, h }; });
@@ -350,6 +353,9 @@ function mark() {   // the replay: where the story is, what is later
   const now = STORY.steps[step - 1], used = new Set(step ? STORY.steps.slice(0, step).flatMap((s) => [s.from, s.to]) : [...Object.keys(PIECE)]);
   world.querySelectorAll('.box').forEach((b) => { const id = b.dataset.id; b.classList.toggle('now', !!now && (now.from === id || now.to === id)); b.classList.toggle('failing', !!now && !!now.fails); b.classList.toggle('sel', id === selected); b.classList.toggle('later', step > 0 && !used.has(id)); });
   const cls = (n, k) => { const later = step > 0 && n > k; return later; };
+  wires.querySelectorAll('.pulse').forEach((c) => c.remove());   // a dot travels along the arrow of the current step
+  const cur = now && wires.querySelector(`.wire[data-step="${step}"]`);
+  if (cur) { const c = document.createElementNS(NS, 'circle'); c.setAttribute('r', 5); c.setAttribute('class', 'pulse' + (now.fails ? ' fails' : '')); const m = document.createElementNS(NS, 'animateMotion'); m.setAttribute('dur', '1.8s'); m.setAttribute('repeatCount', 'indefinite'); m.setAttribute('path', cur.getAttribute('d')); c.appendChild(m); wires.appendChild(c); }
   wires.querySelectorAll('.wire').forEach((w) => { const n = +w.dataset.step; w.classList.toggle('later', cls(n, step)); w.classList.toggle('now', n === step); });
   world.querySelectorAll('.stag').forEach((t) => { const n = +t.dataset.step; t.classList.toggle('later', cls(n, step)); t.classList.toggle('now', n === step); });
   const inPart = (id) => !focusPart || PIECE[id].part === focusPart, hit = (n) => inPart(STORY.steps[n - 1].from) || inPart(STORY.steps[n - 1].to);
@@ -368,7 +374,7 @@ function go(k, move = true) {
   if (!move) return;
   if (!k) { fit(); return; }
   const s = STORY.steps[k - 1], a = geo.at[s.from], b = geo.at[s.to], t = world.querySelector(`.stag[data-step="${k}"]`);
-  const tb = { x: parseFloat(t.style.left) - 90, y: parseFloat(t.style.top) - 14, w: 180, h: 28 };
+  const tb = { x: parseFloat(t.style.left) - 130, y: parseFloat(t.style.top) - 24, w: 260, h: 48 };
   frame(bbox([{ ...a, w: BW, h: BH }, { ...b, w: BW, h: BH }, tb]), 60, 1);
 }
 function renderPanel() {
