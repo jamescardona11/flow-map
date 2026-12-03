@@ -523,6 +523,15 @@ class PiecesTest(unittest.TestCase):
         pieces.build(str(root), accept=False)
         return {node["id"]: (root / "screens-src" / f"{node['id']}.html").read_text() for node in source["nodes"]}
 
+    def built_depth(self, source, name):
+        """Builds `source` in its own map folder and returns `meta.depth` of each piece as map.json records it, by id; a piece that records none is not in the result."""
+        root = Path(self.tmp.name) / name
+        flowmap.init(root, title="Example", platform="web")
+        (root / "pieces.json").write_text(json.dumps(source))
+        pieces.build(str(root), accept=False)
+        built = json.loads((root / "map.json").read_text())
+        return {s["id"]: s["meta"]["depth"] for s in built["screens"] if "depth" in s.get("meta", {})}
+
     @staticmethod
     def sequence_of(page):
         """What the Sequence section of a page draws: (columns [(id, x, title)], arrows [(n, from, to, y, text)]), read from the svg; None when the page has no `<h2>Sequence</h2>`."""
@@ -862,6 +871,31 @@ class PiecesTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertNotIn("<h2>Decision table</h2>", page)
                 self.assertNotIn("data-decision", page)
+
+    def test_a_piece_records_the_generated_diagrams_of_its_page_in_the_order_sequence_model_states_table_empty_when_none_a_note_or_external_that_draws_none_records_nothing_the_same_source_gives_the_same_list_and_a_session_map_records_none(self):
+        # worked out by hand from the story below (api → db, api → policy); the order is not the one of the page, which draws model, table, states, sequence
+        expected = {
+            "api": ["sequence", "states"],  # a service the story names, with a life cycle
+            "db": ["sequence", "model", "states"],  # a database with entities, in the story, with a life cycle
+            "policy": ["sequence", "states", "table"],  # a rule with a table, in the story, with a life cycle
+            "tabled": ["table"],  # a rule with a table that no step names
+            "ledger": [],  # a database with no entities: "Who writes and reads it" is a list, not a diagram
+            "plain": [],  # a service that says why it has no diagram
+            "person": [],  # an actor that says why it has no diagram
+            "memo-states": ["states"],  # a note whose page draws a diagram records it
+        }
+        source = self.story_source([story_step(), story_step(piece="policy")])
+        entities = [{"name": "orders", "fields": ["id · uuid"]}]
+        nodes = [{**source["nodes"][0], **self.LIFE_CYCLE}, {**source["nodes"][1], "entities": entities, **self.LIFE_CYCLE},
+                 extra_piece("policy", "rule", table={"question": "May it run?", "cases": [{"when": "yes", "result": "run"}]}, **self.LIFE_CYCLE),
+                 extra_piece("tabled", "rule", table={"question": "Is it on?", "cases": [{"when": "no", "result": "skip"}]}),
+                 extra_piece("ledger", "database"), extra_piece("plain", "service", no_diagram=NO_DIAGRAM), extra_piece("person", "actor", no_diagram=NO_DIAGRAM),
+                 extra_piece("memo", "note"), extra_piece("outside", "external"), extra_piece("memo-states", "note", **self.LIFE_CYCLE)]
+        source = {**source, "nodes": nodes, "edges": SOURCE["edges"] + [{"from": "api", "to": "policy", "label": "asks", "kind": "call"}, {"from": "api", "to": "ledger", "label": "writes", "kind": "write"}]}
+        first = self.built_depth(source, "depth-first")
+        self.assertEqual(first, expected)  # "memo" and "outside" are not in it: a note and an external system that draw none record nothing
+        self.assertEqual(self.built_depth(source, "depth-again"), first)
+        self.assertEqual(self.built_depth({**source, "session": {"cwd": "/work", "day": "2026-12-03"}}, "depth-session"), {})
 
     @unittest.skipIf(resource is None, "needs the resource module to make a write fail midway")
     def test_saving_map_json_and_pieces_json_is_atomic_a_failed_write_leaves_the_old_file_and_no_temp_file(self):

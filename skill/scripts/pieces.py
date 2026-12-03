@@ -701,6 +701,15 @@ def checklist(n, arch, drawn):
     return "<h2>What this page has</h2><ul class='parts'>" + "".join(lines) + "</ul>"
 
 
+def depth(n, arch, nodes):
+    """The generated diagrams the page of `n` draws, in the order sequence, model, states, table; None when the piece records no depth: a session map,
+    or a type that asks for no diagram (a note, an external system) and whose page draws none."""
+    if arch.get("session"): return None
+    drawn = [word for word, svg in (("sequence", sequence(n, arch, nodes)), ("model", data_model(n)), ("states", life_cycle(n)), ("table", decision_table(n))) if svg]
+    asks = bool({"sequence", "model", "table"} & set(TYPES[n["type"]]))
+    return drawn if drawn or asks else None
+
+
 def page(n, arch, code, nodes, gloss, svgs=None):
     esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
@@ -799,7 +808,7 @@ def build(folder, accept):
         s["title"], s["description"] = n["title"], n["summary"]
         s["meta"] = {"kind": "piece", "type": n["type"], "lines": n.get("lines", []), "media": n.get("media", []), "tags": n.get("tags", []),
                      **({"highlight": True} if n.get("highlight") else {}), **({"opens": flow_of[n["opens"]]} if n.get("opens") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}), **({"status": n["status"]} if n.get("status") in LIFE_MARK else {}),
-                     **({"risk": rs[0], "risks": len(rs)} if rs else {})}
+                     **({"risk": rs[0], "risks": len(rs)} if rs else {}), **({"depth": d} if (d := depth(n, arch, nodes)) is not None else {})}
     # a piece taken out of the source leaves the map, with its arrows; captures and diagrams are not pieces of the source and stay
     gone = {s["id"] for s in mp["screens"] if s["id"] not in ids and s.get("meta", {}).get("kind") == "piece" and s["meta"].get("type") in TYPES}
     mp["screens"] = [s for s in mp["screens"] if s["id"] not in gone]

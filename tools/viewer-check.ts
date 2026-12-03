@@ -3252,7 +3252,10 @@ const scenarios: Record<string, () => Promise<string>> = {
       } }];
     // the atlas of the same pieces with no story is the picture the atlas of the story must give
     const baselineRoot = await storyRoot();
-    const baseline = await openedMap(baselineRoot, await buildPiecesMap(baselineRoot, withoutStory));
+    const baselineFolder = await buildPiecesMap(baselineRoot, source), baselineMap = JSON.parse(await readFile(join(baselineFolder, "map.json"), "utf8"));
+    delete baselineMap.kind; delete baselineMap.story;  // built with the story, so its pieces record the same depth as the ones of the map with a story
+    await writeFile(join(baselineFolder, "map.json"), JSON.stringify(baselineMap));
+    const baseline = await openedMap(baselineRoot, baselineFolder);
     let expected: Record<string, number[]>;
     try { await until("the baseline atlas is drawn", () => atlasShown(baseline.page)); expected = await atlasPieces(baseline.page); } finally { await baseline.close(); }
     for (const c of cases) {
@@ -3447,6 +3450,97 @@ const scenarios: Record<string, () => Promise<string>> = {
         await replayIsAtStep(`after ${how} closed the page`);
         if (await drawingGeometry(w.page) !== still) say(`after ${how} closed the page, something in the drawing of the story is in another place`);
       }
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The atlas of a system map says in the top bar, with no menu to open, how many of the pieces that record their depth have a diagram, and a piece that records none carries an
+  // amber "no diagram". A note records nothing unless its page draws a diagram, so it counts for neither. The same map with `meta.depth` taken out of map.json shows neither.
+  async atlasCountsThePiecesThatHaveADiagram() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const source = {
+      nodes: [piece("a", "Main", { states: ["queued", "running"] }), piece("b", "Main", { type: "database", entities: [{ name: "orders", fields: ["id · uuid"] }] }), piece("c", "Main"), piece("d", "Main", { type: "note" })],
+      edges: [{ from: "a", to: "b", label: "x", kind: "write" }],
+    };
+    const AMBER = { background: "rgb(74, 52, 16)", color: "rgb(240, 192, 96)" };
+    // the count as the reader sees it: a leaf of the top bar that says it, shown (a closed menu has no boxes)
+    const countsShown = (page: Page) => page.evaluate(() => {
+      const says = (e: Element) => /have a diagram/.test(e.textContent ?? "");
+      return Array.from(document.querySelectorAll("header *")).filter((e) => says(e) && !Array.from(e.children).some(says) && e.getClientRects().length > 0 && !e.closest("details:not([open])")).map((e) => (e.textContent ?? "").trim());
+    });
+    const badges = (page: Page) => page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll("#canvas .node")).map((n) => {
+      const b = Array.from(n.querySelectorAll(".badge")).find((x) => x.textContent?.trim() === "no diagram");
+      return [n.id.replace(/^node-/, ""), b ? { background: getComputedStyle(b).backgroundColor, color: getComputedStyle(b).color } : null];
+    })));
+    const root = await storyRoot(), withoutDepth = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    try {
+      await until("the atlas is drawn", async () => (await w.page.locator(".node").count()) === 4);
+      const shown = await countsShown(w.page);
+      if (shown.length !== 1 || !shown[0]!.includes("2 of 3 pieces have a diagram")) say(`with depth recorded, the top bar shows ${JSON.stringify(shown)}, expected one text with "2 of 3 pieces have a diagram" that is visible with no menu opened`);
+      const marked = await badges(w.page);
+      if (JSON.stringify(marked) !== JSON.stringify({ a: null, b: null, c: AMBER, d: null })) say(`with depth recorded, the "no diagram" badges are ${JSON.stringify(marked)}, expected only c, in amber ${JSON.stringify(AMBER)}`);
+
+      const folder = await buildPiecesMap(withoutDepth, source), path = join(folder, "map.json"), map = JSON.parse(await readFile(path, "utf8"));
+      for (const s of map.screens) delete s.meta.depth;  // a map written before depth existed
+      await writeFile(path, JSON.stringify(map));
+      await w.open(folder);
+      await w.page.goto(w.base + "/");
+      await until("the older map is drawn", async () => (await w.page.locator(".node").count()) === 4);
+      if ((await countsShown(w.page)).length) say("a map whose pieces record no depth still says how many pieces have a diagram");
+      const none = await badges(w.page);
+      if (Object.values(none).some(Boolean)) say(`a map whose pieces record no depth still shows "no diagram" badges: ${JSON.stringify(none)}`);
+    } finally { await w.close(); await rm(withoutDepth, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Pointing at a piece of the atlas, or moving the keyboard focus to it, fades the arrows that do not touch it and the pieces that are not at the end of one of them; leaving puts
+  // everything back. The fade is an opacity (its own times that of its ancestors); nothing moves and nothing is removed. A click still opens the page of the piece.
+  async atlasFadesWhatIsNotAroundThePieceYouPointAt() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const ids = ["a", "b", "c", "d", "e"], chain = ids.slice(1).map((to, i) => ({ from: ids[i]!, to, label: "x", kind: "call" }));
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, { nodes: ids.map((id) => piece(id, "Main")), edges: chain }));
+    // what is faded now: the pieces by id and the arrows as "from>to" (an arrow is its line and its label: faded when either is)
+    const faded = (page: Page) => page.evaluate(() => {
+      const seen = (e: Element) => { let o = 1; for (let x: Element | null = e; x && x.id !== "canvas"; x = x.parentElement) o *= Number(getComputedStyle(x).opacity); return o; };
+      const nodes = Array.from(document.querySelectorAll("#canvas .node")).filter((n) => Math.min(seen(n), ...Array.from(n.querySelectorAll(".piece")).map(seen)) < 1).map((n) => n.id.replace(/^node-/, ""));
+      const arrows = new Map<string, number>();
+      for (const e of Array.from(document.querySelectorAll("#canvas [data-from][data-to]")).filter((x) => !x.classList.contains("hit"))) {
+        const key = `${e.getAttribute("data-from")}>${e.getAttribute("data-to")}`;
+        arrows.set(key, Math.min(arrows.get(key) ?? 1, seen(e)));
+      }
+      return { nodes: nodes.sort(), drawn: Array.from(arrows.keys()).sort(), arrows: Array.from(arrows).filter(([, o]) => o < 1).map(([k]) => k).sort() };
+    });
+    const parts = (page: Page) => page.evaluate(() => ({ lines: document.querySelectorAll("#svg path").length, labels: document.querySelectorAll("#canvas .lab").length }));
+    const reaches = async (what: string, nodes: string[], arrows: string[]) => {
+      const want = JSON.stringify({ nodes, arrows });
+      let now = await faded(w.page);
+      for (let i = 0; i < 20 && JSON.stringify({ nodes: now.nodes, arrows: now.arrows }) !== want; i++) { await new Promise((r) => setTimeout(r, 150)); now = await faded(w.page); }
+      if (JSON.stringify({ nodes: now.nodes, arrows: now.arrows }) !== want) say(`${what}: faded ${JSON.stringify({ nodes: now.nodes, arrows: now.arrows })}, expected ${want}`);
+    };
+    try {
+      await until("the atlas is drawn", async () => (await w.page.locator(".node").count()) === 5);
+      const still = JSON.stringify(await atlasPieces(w.page)), built = await parts(w.page), start = await faded(w.page);
+      if (JSON.stringify(start.drawn) !== JSON.stringify(chain.map((e) => `${e.from}>${e.to}`))) say(`the arrows drawn carry data-from and data-to ${JSON.stringify(start.drawn)}, expected ${JSON.stringify(chain.map((e) => `${e.from}>${e.to}`))}`);
+      await reaches("before pointing at anything", [], []);
+
+      await w.page.hover("#node-b");
+      await reaches("pointing at b", ["d", "e"], ["c>d", "d>e"]);
+      if (JSON.stringify(await atlasPieces(w.page)) !== still) say("pointing at b moved a piece");
+      if (JSON.stringify(await parts(w.page)) !== JSON.stringify(built)) say("pointing at b removed or added arrows");
+      await w.page.hover("#q");
+      await reaches("after the pointer left b", [], []);
+
+      await w.page.locator("#node-c").focus();
+      await reaches("with the focus on c", ["a", "e"], ["a>b", "d>e"]);
+      await w.page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await reaches("after the focus left c", [], []);
+
+      await w.page.hover("#node-b");
+      await w.page.click("#node-b");
+      await until("the page of b opens", () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return !r.hidden && r.getClientRects().length > 0 && r.dataset.piece === "b"; }), 3000)
+        .catch(() => say("a click on b, which is being pointed at, did not open its page"));
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";

@@ -27,8 +27,8 @@
   #chooseMap { flex:none; display:inline-flex; align-items:center; min-height:32px; padding:0 4px; color:var(--muted); font-size:13px; text-decoration:none; white-space:nowrap; }
   #chooseMap:hover { color:var(--fg); }
   #chooseMap:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  #legend, #sub { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:12px; line-height:20px; padding:0 9px; border:1px solid var(--line2); border-radius:999px; white-space:nowrap; }
-  #legend:empty, #sub:empty { display:none; }
+  #legend, #sub, #depth { flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:12px; line-height:20px; padding:0 9px; border:1px solid var(--line2); border-radius:999px; white-space:nowrap; }
+  #legend:empty, #sub:empty, #depth:empty { display:none; }
   #legend .warnCount { color:var(--warn); font-weight:600; }
   /* the bar keeps what is used all the time; the rest is in the "⋯" menu, with a dot when something in it is not at its default */
   #changesBadge { display:inline-block; min-width:18px; height:18px; line-height:18px; padding:0 5px; margin-left:6px; border-radius:9px; background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:700; text-align:center; }
@@ -298,6 +298,10 @@
   #sheet .it b { font-size:15px; } #sheet .it span.why { font-size:14px; color:var(--edge); }
   #sheet .defs { display:grid; grid-template-columns:minmax(120px, 220px) 1fr; column-gap:24px; margin:0; }
   #sheet .defs dt, #sheet .defs dd { padding:12px 0; border-top:1px solid var(--line); } #sheet .defs dt { font-weight:600; } #sheet .defs dd { margin:0; color:var(--edge); }
+  .node .badge.nodiagram { background:#4a3410; color:#f0c060; border-color:#6b4a14; }
+  /* Pointing at a piece (or focusing it) fades the arrows that do not touch it and the pieces that are not at the end of one of its arrows; class `faded` is set by paintFocus */
+  #canvas[data-focus] .faded { opacity:.15; }
+  #canvas[data-focus] .node, #canvas[data-focus] #svg path, #canvas[data-focus] .lab { transition:opacity .15s; }
   .node .badge.stale { background:#4a3410; color:#f0c060; border-color:#6b4a14; } .node .badge.drift { background:#4a1d1d; color:#ff9c9c; border-color:#6b2a2a; }
   .node .piece .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px; }
   .node .piece .chips:empty { display:none; }
@@ -504,6 +508,7 @@
   <h1 id="title"></h1>
   <span id="sub"></span>
   <span id="legend"></span>
+  <span id="depth" title="Pieces whose page draws a diagram the build generated: a sequence, a data model, states or a decision table"></span>
   <div class="tools">
     <input id="q" type="search" placeholder="Search screens ( / )" aria-label="Search screens" autocomplete="off">
     <div id="viewSel" role="tablist" aria-label="What to look at" hidden></div>
@@ -881,6 +886,8 @@ function updateLegend() {
   if (unexplored) counts.push(el('span', 'warnCount', `${unexplored} unexplored ${unexplored === 1 ? 'branch' : 'branches'}`));
   if (changed) counts.push(el('span', 'warnCount', `${changed} changed`));
   $('legend').replaceChildren(...counts.flatMap((part, i) => i ? [' · ', part] : [part]));
+  const recorded = screens.filter(s => Array.isArray(s.meta?.depth));  // only a map built with depth says anything; older maps and session maps record none
+  $('depth').textContent = recorded.length ? `${recorded.filter(s => s.meta.depth.length).length} of ${recorded.length} pieces have a diagram` : '';
   if (PIECES) return;  // its "Capture history" button has no badge
   $('changesBadge').hidden = !changed;
   $('changesBadge').textContent = changed;
@@ -1052,7 +1059,7 @@ const curveAt = ([a, b, c, d], t) => {
   const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
   return { x: k[0] * a.x + k[1] * b.x + k[2] * c.x + k[3] * d.x, y: k[0] * a.y + k[1] * b.y + k[2] * c.y + k[3] * d.y };
 };
-function edgeLabel(curve, text, to) {
+function edgeLabel(curve, text, to, edge) {
   const d = label(0, 0, text, '', to), w = d.offsetWidth / 2, h = d.offsetHeight / 2, GAP = 6;
   const taken = [...screens.map(s => nodeEl(s.id)).filter(n => n?.offsetWidth).map(n => ({ x: n.offsetLeft - GAP, y: n.offsetTop - GAP, w: n.offsetWidth + 2 * GAP, h: n.offsetHeight + 2 * GAP })),
     ...[...$('canvas').querySelectorAll('.lab')].filter(l => l !== d).map(l => ({ x: l.offsetLeft - l.offsetWidth / 2, y: l.offsetTop - l.offsetHeight / 2, w: l.offsetWidth, h: l.offsetHeight }))];
@@ -1061,6 +1068,7 @@ function edgeLabel(curve, text, to) {
   const spots = LABEL_SPOTS.map(t => curveAt(curve, t)), beside = [1, -1, 2, -2].map(k => ({ x: spots[0].x, y: spots[0].y + k * (2 * h + GAP) }));
   const spot = [...spots, ...beside].find(p => !covers(p)) ?? spots[0];
   d.style.left = spot.x + 'px'; d.style.top = spot.y + 'px';
+  d.dataset.from = edge.from; d.dataset.to = edge.to;
 }
 // How an edge of a map of pieces is drawn, by `edge.kind`; `edge.highlight` marks the path the view is about.
 const EDGE_KINDS = {
@@ -1071,13 +1079,14 @@ const EDGE_KINDS = {
   ref:   { stroke: '#56606c', width: 1.2, dash: '3 5' },
 };
 const edgeLook = e => e?.highlight ? { stroke: '#e0a63a', width: 3, dash: EDGE_KINDS[e.kind]?.dash, marker: 'ahw' } : (PIECES ? EDGE_KINDS[e?.kind] || EDGE_KINDS.call : null);
-function path(d, { dashed = false, pending = false, to = null, look = null } = {}) {
+function path(d, { dashed = false, pending = false, to = null, look = null, edge = null } = {}) {
   const attrs = { d, fill: 'none', stroke: pending ? '#e0a63a' : '#c9d3dc', 'marker-end': pending ? 'url(#ahw)' : 'url(#ah)' };
   if (dashed) attrs['stroke-dasharray'] = '5 4';
   if (look) {
     attrs.stroke = look.stroke; attrs['stroke-width'] = look.width; attrs['marker-end'] = `url(#${look.marker || 'ahm'})`;
     if (look.dash) attrs['stroke-dasharray'] = look.dash;
   }
+  if (edge) { attrs['data-from'] = edge.from; attrs['data-to'] = edge.to; }
   const line = svgEl('path', pending ? { ...attrs, class: 'front' } : attrs);
   $('svg').appendChild(line);
   drawn?.push(line);
@@ -1102,14 +1111,14 @@ function drawEdge(e) {
   if (b.x > a.x) {
     const sx = a.x + aw, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H / 2, tx = b.x, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H / 2;
     const dx = Math.max(40, (tx - sx) / 2);
-    path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to, look: edgeLook(e) });
-    if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx + dx, y: sy }, { x: tx - dx, y: ty }, { x: tx, y: ty }], e.action, e.to);
+    path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to, look: edgeLook(e), edge: e });
+    if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx + dx, y: sy }, { x: tx - dx, y: ty }, { x: tx, y: ty }], e.action, e.to, e);
   } else {
     // a return or jump back: goes around below the thumbnails
     const sx = a.x + aw / 2, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H, tx = b.x + bw / 2, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H;
     const yb = Math.max(sy, ty) + 55;
-    path(`M${sx},${sy} C${sx},${yb} ${tx},${yb} ${tx},${ty}`, { dashed: true, to: e.to, look: edgeLook(e) });
-    if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx, y: yb }, { x: tx, y: yb }, { x: tx, y: ty }], `${e.action} → ${byId[e.to].title}`, e.to);  // the return lands far away: the destination goes in the label
+    path(`M${sx},${sy} C${sx},${yb} ${tx},${yb} ${tx},${ty}`, { dashed: true, to: e.to, look: edgeLook(e), edge: e });
+    if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx, y: yb }, { x: tx, y: yb }, { x: tx, y: ty }], `${e.action} → ${byId[e.to].title}`, e.to, e);  // the return lands far away: the destination goes in the label
   }
 }
 function drawFrontier(id) {
@@ -1121,6 +1130,19 @@ function drawFrontier(id) {
     label(sx + 8, sy - 4, 'unexplored: ' + f.action, 'f');
   });
 }
+// Pointing at a piece, or moving the keyboard focus to it, fades the arrows that do not touch it and the pieces that are not at the end of one of its arrows.
+// Only classes change (`faded`, on the drawn elements, and `data-focus` on the canvas): nothing is drawn again and nothing moves. An arrow that is drawn again is painted as it is made.
+let pointed = null, focused = null;
+const focusedPiece = () => pointed ?? focused;
+const touches = (from, to, id) => from === id || to === id;
+function paintFocus() {
+  const id = focusedPiece();
+  if (id) $('canvas').dataset.focus = id; else delete $('canvas').dataset.focus;
+  const near = new Set(id ? [id, ...DATA.edges.filter(e => touches(e.from, e.to, id)).flatMap(e => [e.from, e.to])] : []);
+  $('canvas').querySelectorAll('.node').forEach(n => n.classList.toggle('faded', !!id && !near.has(n.id.slice(NODE_PREFIX.length))));
+  edgeEls.forEach(paintArrow);
+}
+const paintArrow = els => els.forEach(n => { if (n.dataset?.from !== undefined) n.classList.toggle('faded', !!focusedPiece() && !touches(n.dataset.from, n.dataset.to, focusedPiece())); });
 // Draws an arrow remembering its elements; if it was already drawn, it first removes the old ones.
 function track(key, draw) {
   edgeEls.get(key)?.forEach(n => n.remove());
@@ -1128,6 +1150,7 @@ function track(key, draw) {
   draw();
   drawn = null;
   edgeEls.set(key, els);
+  paintArrow(els);
   if (tour && key === tourEdge(tourStep())) tourPaint();
 }
 function drawEdges() {
@@ -1185,6 +1208,7 @@ function pieceBody(s, img, badge = null) {
         ...(isFinished(m) ? [el('span', 'badge life ' + m.status, LIFE_MARK[m.status])] : []),
         ...(m.risk ? [Object.assign(el('span', 'badge risk-' + m.risk, (m.risks > 1 ? m.risks + ' critical points' : 'critical point') + ' · ' + m.risk), { title: 'Something delicate lives here. See the Critical view.' })] : []),
         ...(m.stale ? [el('span', 'badge stale', 'code changed')] : []),
+        ...(Array.isArray(m.depth) && !m.depth.length ? [el('span', 'badge nodiagram', 'no diagram')] : []),
         ...(m.tags || []).map(t => Object.assign(el('span', 'badge tag', t), { title: 'Show only the pieces tagged ' + t, onclick: e => { e.stopPropagation(); filterTag(t); } }))),
       chips), viewer);
   box.style.minHeight = THUMB_H + shotH(s) + 'px';
@@ -1256,6 +1280,10 @@ function drawNodes() {
       openNav(s.id, true, e.target.closest('.half')?.dataset.side);  // in a pair, each half opens its own capture
     };
     // Space picks the focused screen like shift-click; both phases are cancelled so the button does not also "click" and open the detail
+    b.onmouseenter = () => { pointed = s.id; paintFocus(); };
+    b.onmouseleave = () => { pointed = null; paintFocus(); };
+    b.onfocus = () => { if (b.matches(':focus-visible')) { focused = s.id; paintFocus(); } };  // a click focuses it too: only the keyboard counts
+    b.onblur = () => { if (focused === s.id) { focused = null; paintFocus(); } };
     b.onkeydown = e => { if (canAnnotate && e.key === ' ') { e.preventDefault(); if (!e.repeat) toggleSelected(s.id); } };
     b.onkeyup = e => { if (canAnnotate && e.key === ' ') e.preventDefault(); };
     $('canvas').appendChild(b);
@@ -1709,6 +1737,7 @@ function showEmptyMapHelp() {
 
 // called again when flows are hidden or shown
 function rebuildMap(first = false) {
+  pointed = focused = null; delete $('canvas').dataset.focus;  // the pieces it named are drawn again
   $('canvas').querySelectorAll('.zone,.node,.group,.flowframe').forEach(n => n.remove());
   clearEdges();
   Object.keys(pos).forEach(k => delete pos[k]);
