@@ -26,3 +26,8 @@ UI: decided → `ui/boards/MapLevels.html`, state `historia`; the board draws th
 - r25-steps-match-arrows: a step with a `from` is shown on the arrow of the map that goes from that piece to the piece of the step (checked on the EMR and evals maps: every step has such an arrow); a step with no matching arrow gets its number on its piece (assumption: a story written by hand may not match).
 - r25-two-steps-one-tag: two steps on one arrow share a tag with both numbers (supervisor, `--yolo`; found on the evals map, where steps 3 and 11 stacked their tags).
 - r25-header-kept: the header tools stay visible in the story mode (resolves the open review item SP2).
+- r25-one-mode: starting Tour or Cards (header buttons or the keys `t` and `s`) while the story is on leaves the story first (supervisor, `--yolo`, answering the executor; set aside: blocking those keys in the story).
+- r25-keys-work: `/`, `0`, `+`, `-`, `f` and `e` work in the story mode; the old blocker of keys is deleted, not narrowed (supervisor, `--yolo`; the executor found nothing left worth blocking).
+- r25-hidden-flow: a piece in a flow that starts hidden is not revealed by the story: its step stays in the list and no number is drawn (supervisor, `--yolo`; recorded as a risk, no test).
+- r25-story-fade-wins: the hover and focus fade is off while the story is on (supervisor, `--yolo`).
+- r25-scenarios: four scenarios of the old drawing were deleted because what they proved no longer exists (own layout, fit beside the list, layout on resize, inert atlas); the keyboard opening of a piece by Enter on an atlas node has no scenario (reported as a risk).
