@@ -3613,6 +3613,39 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // A piece of type rule is tagged "Rule" in the atlas and has a card of its own: a double border in a colour that no other type uses, neither the amber of "missing" nor the red of "fails".
+  // A service and a data store keep their tag and their look.
+  async atlasGivesARuleItsOwnCard() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const source = {
+      nodes: [
+        piece("s", "Main"),
+        piece("r", "Main", { type: "rule", table: { question: "Is it free?", cases: [{ when: "the order has no items", result: "free" }] } }),
+        piece("d", "Main", { type: "database", entities: [{ name: "orders", fields: ["id · uuid"] }] }),
+      ],
+      edges: [{ from: "s", to: "d", label: "x", kind: "write" }],
+    };
+    const AMBER = "rgb(232, 176, 74)", RED = "rgb(239, 122, 112)";
+    const cards = (page: Page) => page.evaluate(() => Object.fromEntries(["s", "r", "d"].map((id) => {
+      const card = document.querySelector(`#node-${id} .piece`)!, tag = document.querySelector(`#node-${id} .tag.kind`)!, css = getComputedStyle(card);
+      return [id, { tag: (tag.textContent ?? "").trim(), style: css.borderTopStyle, color: css.borderTopColor, bottom: css.borderBottomWidth, radius: css.borderTopLeftRadius }];
+    })));
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    try {
+      await until("the atlas is drawn", async () => (await w.page.locator(".node").count()) === 3);
+      const { s, r, d } = await cards(w.page) as Record<string, { tag: string; style: string; color: string; bottom: string; radius: string }>;
+      if (r!.tag !== "Rule") say(`the rule is tagged "${r!.tag}", expected "Rule"`);
+      if (s!.tag !== "Service") say(`the service is tagged "${s!.tag}", expected "Service"`);
+      if (d!.tag !== "Data store") say(`the data store is tagged "${d!.tag}", expected "Data store"`);
+      if (r!.style !== "double") say(`the rule card has a ${r!.style} border, expected a double one`);
+      if ([s!.color, d!.color, AMBER, RED].includes(r!.color)) say(`the rule card border colour ${r!.color} is the one of a service ${s!.color}, a data store ${d!.color}, amber or red`);
+      if (s!.style !== "solid" || s!.color !== "rgb(51, 61, 73)" || s!.radius !== "12px") say(`the service card changed: ${JSON.stringify(s)}`);
+      if (d!.style !== "solid" || d!.bottom !== "4px" || d!.color !== "rgb(63, 143, 134)") say(`the data store card changed: ${JSON.stringify(d)}`);
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // Pointing at a piece of the atlas, or moving the keyboard focus to it, fades the arrows that do not touch it and the pieces that are not at the end of one of them; leaving puts
   // everything back. The fade is an opacity (its own times that of its ancestors); nothing moves and nothing is removed. A click still opens the page of the piece.
   async atlasFadesWhatIsNotAroundThePieceYouPointAt() {

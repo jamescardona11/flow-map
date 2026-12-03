@@ -237,6 +237,7 @@
   .node .piece.t-actor { --t:#6f7c8c; border-left-width:4px; }  /* who starts: the same box as the rest, marked on the side it starts from */
   .node .piece.t-diagram { --t:#7a6fd0; border-style:dashed; }
   .node .piece.t-note { --t:#7d6a2c; background:rgba(232,176,74,.07); }
+  .node .piece.t-rule { --t:#b5679c; border-width:4px; border-style:double; }  /* a business rule: a double border in a colour no other type or state uses */
   .node .piece.hl { --t:#9d8cff; border-width:2px; background:#1c1a33; box-shadow:0 0 0 4px rgba(157,140,255,.12); }
   .node:hover .piece.hl, .node.cur .piece.hl { background:#232042; border-color:#b8abff; }
   .node .piece img { display:none; border:0; border-radius:0 0 10px 10px; width:100%; height:auto !important; background:var(--bg); }
@@ -1181,7 +1182,7 @@ const scheduleEdges = id => {
 // meta.highlight marks the piece the view is about. What there is to look at stays closed: `meta.media` lists it as
 // [{ kind: 'screen' | 'diagram', ref: <id of the screen that holds the image and its detail page> }], one chip per kind.
 // A chip opens its images inside the card; a piece with nothing to show offers to ask for a graphic.
-const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', screen: 'Real screen' };
+const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', rule: 'Rule', screen: 'Real screen' };
 const MEDIA_KINDS = { screen: 'Flow map', diagram: 'Diagram' };
 const mediaOpen = new Map();  // piece id -> { kind, i }: the image open in its card
 const mediaOf = s => {
