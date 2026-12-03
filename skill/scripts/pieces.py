@@ -9,13 +9,14 @@ import datetime, hashlib, html, json, os, re, struct, tempfile, zlib
 import flowmap
 
 # What the page of each type of piece must have: its parts, in the order of the lines of «What this page has», each with the words the page uses for it.
-# The only place that knows what a type needs; `check` and `page` both read it. A part is present when the source gives it: summary, facts, code, model (`entities`), or (sequence) a story step that names the piece.
+# The only place that knows what a type needs; `check` and `page` both read it. A part is present when the source gives it: summary, facts, code, model (`entities`), table (`table`, of a rule), or (sequence) a story step that names the piece.
 TYPES = {
     "service": {"summary": "summary", "facts": "facts", "code": "code", "sequence": "sequence"},
     "database": {"summary": "summary", "facts": "what it stores", "model": "data model", "code": "code"},
     "external": {"summary": "summary", "facts": "facts"},
     "actor": {"summary": "summary", "sequence": "sequence"},
     "note": {"summary": "summary"},
+    "rule": {"summary": "summary", "facts": "facts", "code": "code", "table": "decision table"},
 }
 PARTS = {part for parts in TYPES.values() for part in parts}
 EDGE_KINDS = {"call", "write", "read", "event", "ref"}
@@ -40,7 +41,8 @@ code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px
 .b{display:inline-block;font:600 11px system-ui;border-radius:999px;padding:1px 9px;margin-left:8px}.stale{background:#4a3410;color:#f0c060}
 .sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.r-high{border-color:#b04a4a}.d.r-medium{border-color:#a8791f}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}.d.done{text-decoration:line-through;color:#8a95a3}.d.outdated{opacity:.55}
 .uml{margin:0 0 20px}.uml .t{font-weight:600;margin:0 0 2px}.uml .k{font:600 11px system-ui;letter-spacing:.06em;text-transform:uppercase;color:#8cc4ee;margin-left:8px}.uml .cap{color:#8a95a3;font-size:13px;margin:0 0 6px}.uml .box{overflow:auto;background:#10161c;border:1px solid #1d242d;border-radius:8px;padding:12px}.uml svg{max-width:100%;height:auto}
-abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}.parts{list-style:none;padding:0}"""
+abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}.parts{list-style:none;padding:0}
+.dt th{text-align:left;font:600 12px system-ui;letter-spacing:.06em;text-transform:uppercase;color:#8a95a3;padding:0 10px 6px 0;border-bottom:1px solid #2a3340}.dt td:first-child{color:inherit;white-space:normal;width:auto}.dt .b{margin-left:0;white-space:nowrap}"""
 
 # What a page with UML diagrams adds: a click on a diagram opens a copy of it in an overlay that fits the window, with buttons to zoom.
 # It is the page's own script (the CSP of the server allows inline ones only), so the page stays self-contained.
@@ -241,6 +243,20 @@ def _life_cycle_problems(piece_id, n):
     return bad
 
 
+def _table_problems(piece_id, table):
+    """Why `table` is not `{question, cases: [{when, result, note?, evidence?}]}`, one line for each fault; a case is named by its place (`case 2`)."""
+    if not isinstance(table, dict): return [f"{piece_id}: table must be an object {{question, cases}}"]
+    bad = [] if _is_text(table.get("question")) else [f"{piece_id}: table needs a question (text)"]
+    cases = table.get("cases")
+    if not (isinstance(cases, list) and cases): return bad + [f"{piece_id}: table needs cases, a list of {{when, result}} with at least one"]
+    for i, c in enumerate(cases, 1):
+        if not isinstance(c, dict): bad.append(f"{piece_id}: case {i}: must be an object {{when, result}}"); continue
+        bad += [f"{piece_id}: case {i}: needs a {field} (text)" for field in ("when", "result") if not _is_text(c.get(field))]
+        if "note" in c and not _is_text(c["note"]): bad.append(f"{piece_id}: case {i}: note must be a text")
+        if "evidence" in c and not _one_of(c["evidence"], EVIDENCE): bad.append(f"{piece_id}: case {i}: evidence must be one of {sorted(EVIDENCE)}")
+    return bad
+
+
 def _arrows(piece_id, steps):
     """The steps of a flow that name `piece_id` with an arrow, as (number in the flow, step): `from` is set, it is not the piece itself, and one end is `piece_id`."""
     return [(i, s) for i, s in enumerate(steps, 1) if s.get("from") and s["from"] != s["piece"] and piece_id in (s["from"], s["piece"])]
@@ -271,6 +287,7 @@ def check(arch, mp):
             if not (isinstance(f, dict) and "k" in f and "v" in f): bad.append(f"{n['id']}: a fact needs k and v")
         if "entities" in n: bad += _entity_problems(n["id"], n["entities"])
         if "states" in n or "transitions" in n: bad += _life_cycle_problems(n["id"], n)
+        if "table" in n: bad += _table_problems(n["id"], n["table"])
         if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
         if any("|" in t for t in _items(n, "tags", n["id"], bad)): bad.append(f"{n['id']}: a tag cannot hold the character |")
         for part in _items(n, "deduced", n["id"], bad):
@@ -534,6 +551,18 @@ def data_model(n):
             f"aria-label='{html.escape('Data model of ' + n['title'], quote=True)}' font-family='system-ui,sans-serif'>" + "".join(out) + "</svg></div></div>")
 
 
+def decision_table(n):
+    """The decision table of rule `n` (`table: {question, cases: [{when, result, note?, evidence?}]}`): the question, then one row for each case in the given order.
+    The note and evidence columns are there only when some case has one. Written from the data: nothing placed by hand, every text escaped."""
+    table = n.get("table") if n.get("type") == "rule" else None
+    if not table: return ""
+    esc = html.escape
+    columns = [("when", "When"), ("result", "Result")] + [(c, label) for c, label in (("note", "Note"), ("evidence", "How sure")) if any(case.get(c) for case in table["cases"])]
+    text = lambda case, column: f"<span class='b ev'>{EVIDENCE[case[column]]}</span>" if column == "evidence" and case.get(column) else esc(case.get(column, ""))
+    rows = "".join(f"<tr data-case='{i}'>" + "".join(f"<td data-cell='{column}'>{text(case, column)}</td>" for column, _ in columns) + "</tr>" for i, case in enumerate(table["cases"], 1))
+    return (f"<p data-question='true'>{esc(table['question'])}</p><table class='dt' data-decision='true'><tr>" + "".join(f"<th>{label}</th>" for _, label in columns) + f"</tr>{rows}</table>")
+
+
 def data_access(n, arch, nodes):
     """«Who writes and reads it» of data store `n`: the pieces with an arrow of kind `write` into it and the ones it has an arrow of kind `read` to, each with the label
     of its arrow, in the order of the arrows. An arrow follows the data: a writer is the `from` of a write into the store, a reader the `to` of a read out of it."""
@@ -661,7 +690,7 @@ def life_cycle(n):
 def checklist(n, arch, drawn):
     """«What this page has»: a line for each part the type of piece must have, present, deduced (`deduced` on the piece) or missing; the last two in amber.
     A map with no story asks no piece for a sequence. `drawn` is the Sequence of the page, or "" when it has none."""
-    have = {"summary": bool(n.get("summary")), "facts": bool(n.get("facts")), "code": bool(n.get("code")), "model": bool(n.get("entities")), "sequence": bool(drawn)}
+    have = {"summary": bool(n.get("summary")), "facts": bool(n.get("facts")), "code": bool(n.get("code")), "model": bool(n.get("entities")), "table": bool(n.get("table")), "sequence": bool(drawn)}
     story = isinstance(arch.get("story"), dict)
     lines = []
     for part, label in TYPES[n["type"]].items():
@@ -675,12 +704,13 @@ def checklist(n, arch, drawn):
 def page(n, arch, code, nodes, gloss, svgs=None):
     esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
-    drawn, model, access, states = sequence(n, arch, nodes), "", "", ""
-    if not arch.get("session"): model, access, states = data_model(n), data_access(n, arch, nodes), life_cycle(n)
+    drawn, model, access, states, decisions = sequence(n, arch, nodes), "", "", "", ""
+    if not arch.get("session"): model, access, states, decisions = data_model(n), data_access(n, arch, nodes), life_cycle(n), decision_table(n)
     if not arch.get("session"): h.append(checklist(n, arch, drawn))
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
     if model: h.append("<h2>Data model</h2>" + model)
+    if decisions: h.append("<h2>Decision table</h2>" + decisions)
     if access: h.append(access)
     if states: h.append("<h2>States</h2>" + states)
     if drawn: h.append("<h2>Sequence</h2>" + drawn)

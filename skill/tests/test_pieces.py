@@ -8,6 +8,7 @@ import signal
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -379,6 +380,9 @@ class PiecesTest(unittest.TestCase):
         def store(**fields): return {**SOURCE, "nodes": [SOURCE["nodes"][0], {**SOURCE["nodes"][1], **fields}]}
         def with_step(**fields): return {**SOURCE, "walkthroughs": [{"id": "w", "title": "W", "steps": [{"piece": "db", "from": "api", "title": "1 · writes", **fields}]}]}
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced"}
+        table = {"question": "May the session count?", "cases": [{"when": "evals is off", "result": "refuse"}, {"when": "evals is on", "result": "accept"}]}
+        def rule(table): return node(type="rule", table=table)
+        def with_cases(case): return {**table, "cases": [table["cases"][0], case]}  # the second case is the one that is wrong
         rows = [
             (node(code=[{"path": "a.py"}]), ("api", "code anchor")),
             (node(code=[{"path": "a.py", "pattern": "("}]), ("api", "code anchor")),
@@ -436,6 +440,22 @@ class PiecesTest(unittest.TestCase):
             (node(states=["queued", "running"], transitions=[{"from": ["queued"], "to": "running", "on": "x"}]), ("api", "transition 1", "from")),  # a list cannot be looked up among the states
             (node(states="queued"), ("api", "states")),
             (node(transitions="queued"), ("api", "transitions")),
+            (rule("when it is off"), ("api", "table")),
+            (rule(without(table, "question")), ("api", "question")),
+            (rule({**table, "question": ""}), ("api", "question")),
+            (rule({**table, "question": 3}), ("api", "question")),
+            (rule(without(table, "cases")), ("api", "cases")),
+            (rule({**table, "cases": []}), ("api", "cases")),
+            (rule({**table, "cases": "refuse"}), ("api", "cases")),
+            (rule(with_cases("refuse")), ("api", "case 2")),  # a case that is not an object
+            (rule(with_cases(without(table["cases"][1], "when"))), ("api", "case 2", "when")),  # a case is named by its place
+            (rule(with_cases({**table["cases"][1], "when": ""})), ("api", "case 2", "when")),
+            (rule(with_cases(without(table["cases"][1], "result"))), ("api", "case 2", "result")),
+            (rule(with_cases({**table["cases"][1], "note": 3})), ("api", "case 2", "note")),
+            (rule(with_cases({**table["cases"][1], "note": ["x"]})), ("api", "case 2", "note")),
+            (rule(with_cases({**table["cases"][1], "evidence": "guess"})), ("api", "case 2", "evidence")),
+            (rule(with_cases({**table["cases"][1], "evidence": ["verified"]})), ("api", "case 2", "evidence")),  # a list cannot be looked up among the three words
+            (node(deduced=["table"]), ("api", "deduced", "table", "does not need")),  # only a rule has a decision table
         ]
         for source, named in rows:
             with self.subTest(source=source, named=named):
@@ -456,6 +476,10 @@ class PiecesTest(unittest.TestCase):
         self.assertEqual(pieces.problems(str(self.root)), [])
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(flowmap.main(["pieces", str(self.root), "--check"]), 0)
+        full_table = {"question": "May the session count?", "cases": [{"when": "evals is off", "result": "refuse", "note": "checked on every call", "evidence": "verified"},
+                                                                       {"when": "evals is on", "result": "accept"}, {"when": "unknown", "result": "ask", "evidence": "deduced"}, {"when": "old", "result": "retry", "evidence": "read"}]}
+        self.write({**valid, "nodes": valid["nodes"] + [extra_piece("policy", "rule", table=full_table, deduced=["table"])]})  # a rule may say its table is deduced
+        self.assertEqual(pieces.problems(str(self.root)), [])
 
     def test_a_piece_page_marks_done_and_outdated_decisions_and_risks_and_shows_the_confirmed_date_and_leaves_plain_items_as_they_were(self):
         def block(page, title):
@@ -530,6 +554,29 @@ class PiecesTest(unittest.TestCase):
             name = next(words(e) for e in g.iter() if e.get("data-name") is not None)
             boxes.append((name, [words(e) for e in g.iter() if e.get("data-field") is not None], tuple(float(g.get(k)) for k in ("data-x", "data-y", "data-w", "data-h"))))
         return boxes
+
+    @staticmethod
+    def table_of(page):
+        """What the Decision table section of a page shows: (question, [{cell: text}]) with one dict for each `<tr data-case=…>`, its cells named by `data-cell`
+        (`when`, `result`, `note`, `evidence`); None when the page has no `<h2>Decision table</h2>`. A cell that is in the markup and has no text is kept, with the text ""."""
+        if "<h2>Decision table</h2>" not in page: return None
+        class Reader(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.question, self.rows, self.into = "", [], None
+            def handle_starttag(self, tag, attrs):
+                found = dict(attrs)
+                if "data-question" in found: self.into = "question"
+                elif "data-case" in found: self.rows.append({})
+                elif "data-cell" in found: self.into = found["data-cell"]; self.rows[-1][self.into] = ""
+            def handle_endtag(self, tag):
+                if tag in ("p", "td"): self.into = None
+            def handle_data(self, data):
+                if self.into == "question": self.question += data
+                elif self.into: self.rows[-1][self.into] += data
+        reader = Reader()
+        reader.feed(page.split("<h2>Decision table</h2>")[1].split("</table>")[0])
+        return " ".join(reader.question.split()), [{cell: " ".join(text.split()) for cell, text in row.items()} for row in reader.rows]
 
     @staticmethod
     def access_of(page):
@@ -649,6 +696,8 @@ class PiecesTest(unittest.TestCase):
         def piece(id, type, **fields): return {"id": id, "view": "System", "type": type, "title": id, "summary": f"The {id}.", **fields}
         nodes = [piece("api", "service", facts=facts, code=code), piece("db", "database"), piece("sampler", "service"), piece("ext", "external", facts=facts),
                  piece("person", "actor"), piece("memo", "note"), piece("ledger", "database", entities=[{"name": "orders", "fields": ["id · uuid"]}])]
+        table = {"question": "May the session count?", "cases": [{"when": "evals is off", "result": "refuse"}]}
+        nodes += [piece("policy", "rule", facts=facts, code=code, table=table), piece("gate", "rule")]
         with_story = {**self.story_source([story_step()]), "nodes": [{**n, "no_diagram": NO_DIAGRAM} if n["id"] in ("sampler", "person") else n for n in nodes]}  # the story is api → db: only those two have a sequence
         without_story = {**SOURCE, "nodes": nodes}
         cases = [
@@ -662,6 +711,9 @@ class PiecesTest(unittest.TestCase):
             ("a service with no story on the map: no sequence is asked", without_story, "api", [present("summary"), present("facts"), present("code")]),
             ("a service with nothing but a summary and no story on the map", without_story, "sampler", [present("summary"), missing("facts"), missing("code")]),
             ("an actor with no story on the map", without_story, "person", [present("summary")]),
+            ("a rule that has a table: its last part is the decision table, and it needs no sequence even when the story is on the map", with_story, "policy", [present("summary"), present("facts"), present("code"), present("table", "decision table")]),
+            ("a rule with nothing but a summary", with_story, "gate", [present("summary"), missing("facts"), missing("code"), missing("table", "decision table")]),
+            ("a rule with no story on the map", without_story, "gate", [present("summary"), missing("facts"), missing("code"), missing("table", "decision table")]),
         ]
         pages = {}
         for name, source, piece_id, expected in cases:
@@ -777,6 +829,39 @@ class PiecesTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.access_of(page), {"writers": writers, "readers": readers})
         self.assertIsNone(self.access_of(pages["api"]))  # only a data store has the section
+
+    def test_a_rule_page_draws_a_decision_table_with_its_question_and_one_row_for_each_case_in_the_given_order_with_the_note_and_evidence_only_where_given_escaped_and_the_same_source_gives_the_same_page_and_a_piece_with_no_table_or_a_session_map_has_no_decision_table_section(self):
+        cases = [{"when": "the institution has evals off", "result": "refuse the session"},  # not in alphabetical order: the order is the one the author gave
+                 {"when": "the flag is on and the session is fresh", "result": "accept it as a sample", "note": "checked on every call", "evidence": "verified"},
+                 {"when": 'a<script>x</script> & "b"', "result": "<i>ignore</i>", "note": "n & m", "evidence": "deduced"},
+                 {"when": "the flag is on and the session is older than a day", "result": "ask again", "evidence": "read"}]
+        question = "May the session count as a sample?"
+        policy = extra_piece("policy", "rule", facts=[{"k": "Flag", "v": "evalsUse"}], table={"question": question, "cases": cases}, **self.LIFE_CYCLE)
+        plain = extra_piece("plain", "rule", table={"question": "Is it on?", "cases": [{"when": "yes", "result": "run"}, {"when": "no", "result": "skip", "note": "silently"}]})
+        source = self.story_source([story_step()])
+        source = {**source, "nodes": source["nodes"] + [policy, plain, extra_piece("bare", "rule")]}
+        pages = self.built_pages(source, "rule")
+        said = lambda row: {cell: text for cell, text in row.items() if text}  # a column that a case leaves empty may be there or not
+        self.assertEqual(self.table_of(pages["policy"])[0], question)
+        self.assertEqual([said(row) for row in self.table_of(pages["policy"])[1]], [
+            {"when": "the institution has evals off", "result": "refuse the session"},
+            {"when": "the flag is on and the session is fresh", "result": "accept it as a sample", "note": "checked on every call", "evidence": "comprobado en el código"},
+            {"when": 'a<script>x</script> & "b"', "result": "<i>ignore</i>", "note": "n & m", "evidence": "deducido, sin comprobar"},
+            {"when": "the flag is on and the session is older than a day", "result": "ask again", "evidence": "leído, sin volver a comprobar"}])
+        self.assertNotIn("<script>x</script>", pages["policy"])  # every text is escaped
+        self.assertNotIn("<i>ignore</i>", pages["policy"])
+        order = [pages["policy"].index(text) for text in ("class='lead'", "What this page has", "<h2>Datos</h2>", "<h2>Decision table</h2>", "<h2>States</h2>")]
+        self.assertEqual(order, sorted(order))
+        columns = lambda page: {cell for row in self.table_of(page)[1] for cell in row}
+        self.assertEqual(columns(pages["policy"]), {"when", "result", "note", "evidence"})
+        self.assertEqual(columns(pages["plain"]), {"when", "result", "note"})  # no case has an evidence word: no evidence column
+        self.assertEqual(self.built_pages(source, "rule-again"), pages)
+
+        session = self.built_pages({**source, "session": {"cwd": "/work", "day": "2026-12-03"}}, "rule-session")
+        for name, page in (("a rule with no table", pages["bare"]), ("a service", pages["api"]), ("a rule on a session map", session["policy"])):
+            with self.subTest(name):
+                self.assertNotIn("<h2>Decision table</h2>", page)
+                self.assertNotIn("data-decision", page)
 
     @unittest.skipIf(resource is None, "needs the resource module to make a write fail midway")
     def test_saving_map_json_and_pieces_json_is_atomic_a_failed_write_leaves_the_old_file_and_no_temp_file(self):
