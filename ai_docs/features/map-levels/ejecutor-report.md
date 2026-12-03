@@ -432,6 +432,20 @@ What the real map taught about the tool (open problems, none fixed here):
 6. `--check` verifies the anchors only, not the claims of a step, the entities or the table rows.
 7. Content of the existing map is now doubtful: the risk `metrica-muda` (evidence `verified`) says the dashboard never sees the metric but the score is stored and averaged; the `policy` summary says "evalsUse gate" but the code also checks retention and a time window; the `restate` summary says the BFF queues the run, but Restate is only used under a feature flag.
 
+## Story 19 (`--yolo`: test list pruned by the supervisor)
+
+Commit `c2e1363`. Skill only. Written after the acceptance rebuild, to close its most serious finding (the direction of a `read` arrow).
+
+- [x] (1) "Who writes and reads it" lists as a reader the other end of every `read` arrow that touches the store, in either direction, with the label of the first arrow of each piece; the store is never its own reader.
+- [x] (2) Writers and the "Nobody writes it." / "Nobody reads it." lines are as before.
+Test: the existing data-store access test, extended (new piece `exporter` joined both ways, `dashboard → db`, a self-loop) and renamed.
+
+Evidence: red seen by the supervisor (182 python tests, exactly 1 failure, for the right reason); green run by the supervisor: unittest 182 OK, vitest 146, viewer-check 80 PASS and 0 FAIL, typecheck 48 as before; the test file has the same `git hash-object` at red and green.
+
+Deviation, on purpose: the `dashboard → db` read arrow was excluded by the old assertion and is now listed; its comment was reworded.
+
+Risks seen, no test: a `read` arrow from the store to a note or an external system lists that piece as a reader too (as before); a `read` arrow in a map whose author meant the opposite direction (a write drawn as a read) will now show a reader that is really a writer: the author's data, not the page's.
+
 ## Next step
 
-The backlog has no ready story left. Next is yours: run `/cc-review dd0d4ef` (it covers the whole stack) and decide the open review items (BE2, BE3, SP1, ST1, ST5, FE3 to FE5, still unanswered) and the seven problems of the acceptance section above.
+The pending finds of the acceptance rebuild that are product polish: the `rule` card in the viewer, two steps on one arrow, a long id breaking mid-word, the "How sure" column of a decision table. Then the corrections of the evals map on the copy.
