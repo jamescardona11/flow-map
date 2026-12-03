@@ -361,6 +361,24 @@ Decisions: the hook-install paragraph stays in the router, never in `live-sessio
 
 Risks seen, no test: rules 1 and 2 of "Before touching the app" apply to screen maps but sit in the shared rules; `screens.md` still holds "link this session", which applies to any map; the story rules are described in prose in `pieces.md` and `understand.md` and in code in `check` (three places to keep equal); no real Claude session has followed the new router.
 
+## Story 15 (`--yolo`: test list pruned by the supervisor)
+
+Commit `3b0822d`. Skill and app.
+
+- [x] (1) `flowmap.py journey <folder> --id --title --step SCREEN TEXT …` saves a walkthrough in `meta.walkthroughs` (each step after the first with `from`); the same id replaces it; an unknown screen, a step with no edge from the previous screen, an edge the wrong way, a repeated screen with no edge of its own and a map of pieces are refused naming the screen and `step N`, leaving the folder byte for byte the same. Test: `test_journey_saves_a_walkthrough_over_existing_edges_…`.
+- [x] (2) Starting the tour shows each journey screen with its number (the first one for a screen visited twice), the current one lit, journey screens readable at 0.7 opacity, and no number when the tour ends. Scenario: `journeyNumbersTheScreensOfTheTour`.
+- [x] (3) A screens map with no journey, or a pieces map with a tour, shows no number and no new button. Scenario: `journeyShowsNothingWithoutAJourney` (passes before the code: it is an absence guard that also checks the tour really ran).
+
+Evidence: red seen by the supervisor (180 python tests, 1 failure; the numbers scenario FAIL for the missing badge; test files only additions); green run by the supervisor: unittest 180 OK, vitest 146, viewer-check 79 PASS and 0 FAIL, typecheck 48 as before; the two test files have the same `git hash-object` at red and green. Added lines: tests 132, code 65 (+ docs).
+
+Decisions (r17-* in the story file): journey screens are drawn at 0.7 opacity during the tour, a small departure from "the tour does not change"; a map of pieces, or a screens map that also holds pieces, is refused because the next `pieces` build would erase the journey; at least one step is required; the command is `journey`, not `route`.
+
+Deviation: the scenario fixture writes `meta.walkthroughs` directly instead of calling `journey`, because the test could not be edited in Phase 2 and had to fail for the missing badge, not the missing command. The shape the viewer reads is the literal of the CLI test, so a change in `journey` that the viewer cannot read would not be caught by a single test.
+
+Seen by eye (supervisor): the capture of step 2 of a four-step journey shows the amber numbered circle on each journey screen, the current screen lit, a repeated screen keeping its first number, and the screen outside the journey faded.
+
+Risks seen, no test: `rebuildMap` in the middle of a tour (a hidden flow revealed) clears the numbers until the next step, as it does today with the lit mark; the tour card keeps its words ("Open piece", "Step N of M") on a map of screens; a journey step that crosses flows does not light its arrow (existing behaviour: arrows between flows are drawn only for the open screen).
+
 ## Next step
 
-Next: story 15, a numbered route through captured-app screens.
+Next: story 16, steps of a story grouped by phase.
