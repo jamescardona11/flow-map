@@ -824,7 +824,13 @@ def build(folder, accept):
                 _write_text(draft, text)
                 flowmap.add(folder, n["id"], n["title"], n.get("view", DEFAULT_VIEW), blank, description=n["summary"], html=draft)
     mp, ids = flowmap._load(folder), set(nodes)
-    flow_of = {f["title"]: f["id"] for f in mp["flows"]}
+    for s in mp["screens"]:  # a piece is in the part its `view` names, whether it is new or was already in the map
+        if s["id"] not in nodes: continue
+        part = nodes[s["id"]].get("view", DEFAULT_VIEW)
+        s["flow"] = flowmap._slug(part)
+        if not any(f["id"] == s["flow"] for f in mp["flows"]):
+            mp["flows"].append(dict(id=s["flow"], title=part, color=flowmap.PALETTE[len(mp["flows"]) % len(flowmap.PALETTE)]))
+    flow_of ={f["title"]: f["id"] for f in mp["flows"]}
     inside = {flow_of[n["opens"]] for n in arch["nodes"] if n.get("opens")}
     was = set(lock.get("inside", []))
     for f in mp["flows"]:  # the inside of a piece is not drawn until the piece is opened; a flow the person showed again stays shown

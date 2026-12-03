@@ -7,6 +7,8 @@ import collections, datetime, re
 
 STALE_DAYS = 30  # an active item confirmed longer ago than this is stale
 HUB_MIN_EDGES = 5
+ONE_PART_MIN = 8  # a system map of more pieces than this (notes not counted) that has them all in one part of the system is flagged
+DEFAULT_PART = "Sistema"  # the part of a piece that names none: the same as DEFAULT_VIEW of pieces.py
 HUB_SHARE = 0.8  # one node on this share of the edges (and at least HUB_MIN_EDGES edges) makes the map a hub-and-spoke
 NOT_ORPHAN = ("session", "resumen")  # the root of a session map and its summary hold the map together without an edge
 REVIEW_MAX = 5
@@ -50,7 +52,7 @@ def _finding(kind, list_name, item, why):
 
 
 def findings(source, today):
-    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a missing resumen (not in a live session map: its node session is the summary), and in a live session map long and untagged items, decisions and risks that may no longer be true (drift) and a large thread with no walkthrough (unexplained). A healthy map gives []."""
+    """What is weak in the map: stale, undated, duplicate and orphan items, a hub, a system map with every piece in one part of the system, a missing resumen (not in a live session map: its node session is the summary), and in a live session map long and untagged items, decisions and risks that may no longer be true (drift) and a large thread with no walkthrough (unexplained). A healthy map gives []."""
     found = []
     for kind in LISTS:
         for item in _items(source, kind):
@@ -77,6 +79,9 @@ def findings(source, today):
     session_map = any(n["id"] == "session" for n in nodes)
     if nodes and not session_map and not any(n["id"] == "resumen" for n in nodes):  # in a session map the node session is the summary
         found.append(_finding("missing", "nodes", "resumen", MISSING_RESUMEN))
+    pieces = [n for n in nodes if n.get("type") != "note"]
+    if not session_map and len(pieces) > ONE_PART_MIN and len({n.get("view", DEFAULT_PART) for n in pieces}) == 1:
+        found.append(_finding("one-part", "nodes", pieces[0]["id"], f"one part holds all {len(pieces)} pieces: group them by part of the system, naming it in each piece's view"))
     if session_map: found += _session_map_findings(source)  # the limits of live-session.md are those of a live session map
     return found
 

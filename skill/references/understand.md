@@ -35,7 +35,7 @@ The story is the map's first screen: the flow the map opens on. Fill it from the
 
 ## 4. Pieces and arrows
 
-**8 to 20 pieces.** One box per thing a person would name on a whiteboard, with the names of the code. Two views at most to start: the system, and one request step by step. The first piece is a base one, id `resumen`, titled "Resumen", with four `sections` on its page (Qué es, Cómo funciona, Qué es delicado, Qué falta): a person who opens the map starts there. It has no arrows and no `code`, so mark what it says as `deduced` unless you checked it in this session.
+**8 to 20 pieces.** One box per thing a person would name on a whiteboard, with the names of the code. Group the pieces into parts of the system with `view` (3 to 6 parts a person would name, for example the client, the service, the data, the outside systems): the atlas draws each part as a square, and a story names the part of each step. `--lint` flags a map of more than eight pieces that all sit in one part. The first piece is a base one, id `resumen`, titled "Resumen", with four `sections` on its page (Qué es, Cómo funciona, Qué es delicado, Qué falta): a person who opens the map starts there. It has no arrows and no `code`, so mark what it says as `deduced` unless you checked it in this session.
 
 **Arrows with a verb** (`label`) and a `kind` (`call`, `write`, `read`, `event`, `ref`). Highlight the one path the map is about.
 

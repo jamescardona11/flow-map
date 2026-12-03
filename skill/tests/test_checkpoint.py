@@ -71,6 +71,27 @@ class CheckpointTest(unittest.TestCase):
                     self.assertEqual(f["id"], f"{f['kind']}:{f['list']}:{f['item']}")
                     self.assertTrue(f["why"])
 
+    def test_findings_reports_one_part_when_a_system_map_of_more_than_eight_pieces_that_are_not_notes_names_a_single_part_the_default_included_and_not_for_two_parts_eight_pieces_or_a_session_map(self):
+        def piece(id, view=None):  # no view is the default part
+            return {k: v for k, v in node(id, **({"view": view} if view else {})).items() if view or k != "view"}
+        def system(*nodes): return {"title": "t", "nodes": [node("resumen", type="note"), *nodes], "edges": []}
+        default_and_named = [piece(f"p{i}", "Sistema" if i % 2 else None) for i in range(9)]
+        eight = [piece(f"p{i}") for i in range(8)]
+        notes = [node(f"n{i}", type="note", view="v") for i in range(3)]
+        rows = [
+            ("nine pieces, some with no view and some naming the default, are one part", system(*default_and_named), ["one-part:nodes:p0"]),
+            ("eight pieces and three notes are eight pieces", system(*eight, *notes), []),
+            ("nine pieces in two parts", system(*eight[:7], piece("p7", "Data"), piece("p8")), []),
+            ("a session map", {**system(*default_and_named), "nodes": [piece("session"), *default_and_named]}, []),
+        ]
+        for name, given, expected in rows:
+            with self.subTest(name):
+                found = [f for f in checkpoint.findings(given, TODAY) if f["kind"] == "one-part"]
+                self.assertEqual([f["id"] for f in found], expected)
+                for f in found:
+                    self.assertIn("part of the system", f["why"])
+                    self.assertIn("group", f["why"])
+
     def test_findings_reports_long_for_a_text_over_200_characters_of_an_active_item_and_only_in_a_session_map(self):
         ok, over = "x" * 200, "x" * 201
         with_section = source()

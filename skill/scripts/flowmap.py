@@ -661,7 +661,7 @@ def _parser():
     command("hotspots", (["--overwrite"], dict(action="store_true")))
     command("annotations")
     command("pieces", (["--accept"], dict(action="store_true", help="accept the code as it is now (clears \"code changed\")")), (["--check"], dict(action="store_true", help="check pieces.json and write nothing")),
-            (["--lint"], dict(action="store_true", help="list what is weak in pieces.json (stale, undated, repeated, loose and over-connected pieces) and write nothing")),
+            (["--lint"], dict(action="store_true", help="list what is weak in pieces.json (stale, undated, repeated, loose and over-connected pieces, and a system map with every piece in one part) and write nothing")),
             (["--new"], dict(metavar="TITLE", help="start a map of pieces in this folder, with a pieces.json to fill in")), (["--repo"], dict(help="with --new: the code the pieces point at")))
     command("live", (["--start"], dict(action="store_true", help="the SessionStart hook of Claude Code: reads the session as JSON on stdin, finds or starts its map in this folder, prints nothing")),
             (["--notify"], dict(action="store_true", help="the Stop hook: leaves a notice that the session has something new for its map")),

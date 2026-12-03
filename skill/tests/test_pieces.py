@@ -103,6 +103,32 @@ class PiecesTest(unittest.TestCase):
         changes = json.loads((self.root / "map.json").read_text())["meta"]["changes"]
         self.assertEqual([(c["op"], c["what"], c["id"]) for c in changes][:1], [("remove", "tarjeta", "c1")])  # newest first
 
+    def test_a_piece_whose_view_changes_moves_to_the_flow_of_its_new_part_on_rebuild_the_part_left_with_no_piece_is_dropped_and_the_changes_list_records_the_move_as_a_change_of_the_piece(self):
+        def rebuild(api_view):
+            api, db = (extra_piece("api", "service", view=api_view), extra_piece("db", "database", view="Core"))
+            self.write({**SOURCE, "nodes": [api, db], "cards": [], "risks": []})
+            pieces.build(str(self.root), accept=False)
+            built = json.loads((self.root / "map.json").read_text())
+            return built, {s["id"]: s["flow"] for s in built["screens"]}, {f["title"]: f["id"] for f in built["flows"]}
+
+        built, flow_of, parts = rebuild("Edge")
+        self.assertEqual(sorted(parts), ["Core", "Edge"])
+        self.assertEqual(flow_of["api"], parts["Edge"])
+
+        built, flow_of, parts = rebuild("Core")  # into a part that exists
+        self.assertEqual(flow_of["api"], parts["Core"])
+        self.assertEqual(flow_of["db"], parts["Core"])
+        self.assertEqual(sorted(parts), ["Core"], "Edge has no piece left")
+        move = built["meta"]["changes"][0]
+        self.assertEqual((move["op"], move["what"], move["id"]), ("change", "pieza", "api"))
+        self.assertIn("view", move["text"])
+        self.assertEqual(flowmap.check(self.root), [])
+
+        built, flow_of, parts = rebuild("Data")  # into a part that is new
+        self.assertEqual(flow_of["api"], parts["Data"])
+        self.assertEqual(flow_of["db"], parts["Core"])
+        self.assertEqual(flowmap.check(self.root), [])
+
     def test_a_piece_page_shows_its_uml_diagrams_and_a_missing_or_unsafe_file_is_a_problem(self):
         (self.root / "uml").mkdir()
         (self.root / "uml" / "flow.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>")
