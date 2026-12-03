@@ -6,7 +6,9 @@
      and its keys wait until the page is closed.
      The replay (Back, Next, Show all and the keys) is only a look: it marks the current step and dims the later ones, nothing moves and nothing is kept.
      Steps that carry a `phase` are grouped in the list by a heading before the first step of each phase, and a strip of chips above the list replays up to the first step of a phase;
-     a story with no phase shows neither. A heading is not a step: it has no number and the replay does not mark it. -->
+     a story with no phase shows neither. A heading is not a step: it has no number and the replay does not mark it.
+     The panel folds away (the header button or the key P) and the choice stays while the map is open. Going to a step moves the canvas to it (the arrow, its two pieces and its number in view,
+     as large as fits and at most 100%); Show all fits the whole map. When the map has two or more parts each line of the list names the part of its piece. -->
 <style>
   #story { --fail:#ff9c9c; --mono:ui-monospace,"SF Mono",Menlo,monospace; position:fixed; top:var(--bar-h); right:0; bottom:0; z-index:16; box-sizing:border-box; width:340px; overflow-y:auto; padding:20px 18px 24px;
     background:var(--bg); border-left:1px solid var(--line2); box-shadow:-18px 0 48px rgba(0,0,0,.45); }
@@ -28,6 +30,7 @@
   #story .phases { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
   #story .phases button { height:26px; padding:0 10px; border-radius:999px; font-size:12.5px; }
   #story li b { display:block; font-size:14px; font-weight:600; }
+  #story li span.partname { display:block; color:var(--muted); font-size:12px; line-height:1.4; }
   #story li span.note { display:block; color:var(--muted); font-size:12.5px; line-height:1.4; }
   #story .replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:14px; }
   #story .replay .where { flex-basis:100%; color:var(--muted); font-size:13px; }
@@ -47,6 +50,11 @@
      ones the replay has not reached are dimmed to .4. The dock and the hint keep out of the panel. */
   body.story-open { --dock-right:340px; --fail:#ff9c9c; }
   body.story-open #hint { right:356px; }
+  /* folded: the panel is gone (not hidden: the story stays painted on the canvas) and the canvas keeps the room */
+  body.story-folded #story { display:none; }
+  #storyFold { white-space:nowrap; }
+  body.story-open.story-folded { --dock-right:0px; }
+  body.story-open.story-folded #hint { right:16px; }
   body.story-open .node.story-used, body.story-open #svg > path.story-used, body.story-open .lab.story-used { opacity:1; }
   body.story-open .node.story-used.story-later, body.story-open #svg > path.story-used.story-later, body.story-open .lab.story-used.story-later { opacity:.4; }
   body.story-open .node[aria-current] .piece { border-color:var(--accent); box-shadow:0 0 0 3px rgba(140,196,238,.25); }
@@ -125,25 +133,46 @@
   }
   storyRepaint = paint;
 
-  // The replay: no step (every step shown) or step k. It only marks and dims what is already drawn.
+  // The canvas goes where the replay is: the whole map for Show all, the step otherwise. The step's piece, the piece it comes from, its arrow and its number are put in view beside the
+  // panel (the whole window when it is folded), as large as fits and at most 100%. A step whose piece is not on the canvas (its flow is hidden) moves nothing.
+  function follow() {
+    if (shown === null) return fit();
+    const step = steps[shown - 1], nodes = [step.piece, step.from].map(id => id && nodeEl(id)).filter(Boolean);
+    const tag = canvas.querySelector(`.snum[data-story-step="${shown}"]`);
+    if (!nodeEl(step.piece) || !tag) return;
+    const arrow = (edgeEls.get(tourEdge(step)) || []).filter(e => e.tagName === 'path');
+    const origin = viewEl.getBoundingClientRect();
+    const boxes = [...nodes, tag, ...arrow].map(e => e.getBoundingClientRect()).map(r => ({ x0: (r.left - origin.left - tx) / zoom, y0: (r.top - origin.top - ty) / zoom, x1: (r.right - origin.left - tx) / zoom, y1: (r.bottom - origin.top - ty) / zoom }));
+    const x0 = Math.min(...boxes.map(b => b.x0)), y0 = Math.min(...boxes.map(b => b.y0)), w = Math.max(...boxes.map(b => b.x1)) - x0, h = Math.max(...boxes.map(b => b.y1)) - y0;
+    // the bar to ask Claude (or the card of a run) floats over the bottom of the canvas: the step is kept clear of it
+    const pad = 40, vw = visibleW(), vh = viewEl.clientHeight, bar = [$('runCard'), $('ask')].find(e => e && e.getClientRects().length);
+    const bottom = Math.max(pad, bar ? origin.bottom - bar.getBoundingClientRect().top + 16 : 0), room = vh - pad - bottom;
+    const z = clampZ(Math.min(1, (vw - 2 * pad) / w, room / h));
+    animateTo(z, (vw - w * z) / 2 - x0 * z, pad + (room - h * z) / 2 - y0 * z);
+  }
+
+  // The replay: no step (every step shown) or step k. It only marks and dims what is already drawn; `move` is false for the one that opens the story, which fits the map by itself.
   let shown = null;
-  const counter = el('span', 'where'), back = el('button', '', 'Back'), next = el('button', '', 'Next'), showAll = el('button', '', 'Show all');
+  const counter = el('span', 'where'), fold = el('button', '', 'Hide panel'), back = el('button', '', 'Back'), next = el('button', '', 'Next'), showAll = el('button', '', 'Show all');
   const markLine = (e, current, later) => { mark(e, current, 'aria-current', 'step'); e.classList.toggle('later', later); };
-  function replay(k) {
+  function replay(k, move = true) {
     const lines = story.querySelectorAll('ol[data-steps] > li:not([data-phase])');
     steps.forEach((s, i) => markLine(lines[i], i + 1 === k, k !== null && i + 1 > k));
     counter.textContent = k === null ? `All ${steps.length} steps` : `Step ${k} of ${steps.length}`;
     back.disabled = k === null || k === 1; next.disabled = k === steps.length; showAll.disabled = k === null;
     shown = k;
     paint();
+    if (move) follow();
   }
   next.onclick = () => replay((shown ?? 0) + 1);
   back.onclick = () => replay(shown - 1);
   showAll.onclick = () => replay(null);
   // a disabled button ignores click(): the keys do nothing at the ends, when the story shows every step, or while the page of a piece is open over it
   addEventListener('keydown', e => {
+    if (story.hidden || !$('reader').hidden || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'p') { e.preventDefault(); if (!e.repeat) fold.click(); return; }
     const control = { ArrowRight: next, ArrowLeft: back, Escape: showAll }[e.key];
-    if (!control || control.disabled || story.hidden || !$('reader').hidden || e.target.matches('textarea,input,select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!control || control.disabled) return;
     e.preventDefault();
     control.click();
   });
@@ -159,7 +188,7 @@
     const failure = s.fails && el('span', 'failure', s.fails.note, el('span', 'ev', EV[s.fails.evidence]));
     const source = s.code ? el('code', 'source', `${s.code.path} · ${s.code.pattern}`) : el('span', 'source none', 'no source');
     const line = el('li', s.fails ? 'fail' : '', null, el('span', 'num', String(i + 1)),
-      el('div', '', null, el('b', '', plain(s)), ...travelsOf(s, i + 1), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : []), source));
+      el('div', '', null, el('b', '', plain(s)), ...(DATA.flows.length >= 2 ? [el('span', 'partname', flowOf[byId[s.piece].flow].title)] : []), ...travelsOf(s, i + 1), ...(s.note ? [el('span', 'note', s.note)] : []), ...(failure ? [failure] : []), source));
     line.onclick = () => replay(i + 1);
     pressable(line);
     list.appendChild(line);
@@ -169,8 +198,18 @@
 
   const button = el('button', '', 'Atlas');
   button.id = 'storyBtn';
+  // The fold is a flag of its own, kept while the map is open: `story.hidden` is the story mode itself (paint and the keys read it). The button is in the header, so it is there to bring the panel back.
+  fold.id = 'storyFold';
+  fold.setAttribute('aria-expanded', 'true');
+  fold.onclick = () => {
+    const folded = document.body.classList.toggle('story-folded');
+    fold.textContent = folded ? 'Show panel' : 'Hide panel';
+    fold.setAttribute('aria-expanded', String(!folded));
+    follow();  // the room beside the panel changed: the step stays in view
+  };
   const show = open => {
     story.hidden = !open;
+    fold.hidden = !open;
     document.body.classList.toggle('story-open', open);
     button.textContent = open ? 'Atlas' : 'Story';
     paintFocus();  // pointing at a piece fades nothing while the story is shown
@@ -179,8 +218,9 @@
   button.onclick = () => show(story.hidden);
   storyLeave = () => { if (!story.hidden) show(false); };  // the tour and the cards are modes of the canvas too: one at a time
   document.querySelector('header .tools').prepend(button);
+  button.after(fold);
   story.replaceChildren(el('h1', '', DATA.story.claim), el('div', 'replay', null, counter, back, next, showAll), ...(phases.length ? [strip] : []), list);
-  replay(null);
+  replay(null, false);
   show(true);
   fit(0);  // the whole map beside the panel, with no animation
 })();

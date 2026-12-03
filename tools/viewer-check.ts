@@ -391,6 +391,44 @@ async function replayPress(page: Page, how: "buttons" | "keys", move: keyof type
   await pressButton(page, move);
 }
 
+// The canvas moves with an animation of its own (requestAnimationFrame, which `settled` does not wait for): it is at rest when its transform has not changed for 150 ms.
+async function canvasAtRest(page: Page) {
+  let last = "";
+  for (let n = 0; n < 40; n++) {
+    const now = await page.evaluate(() => document.getElementById("canvas")!.style.transform);
+    if (now === last) return;
+    last = now;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error("the canvas never came to rest");
+}
+// What the reader sees of a step once the canvas is at rest, as a list of problems: the zoom is at most 100%, the number of the step is at least 16 px wide on the screen, and the number,
+// the two pieces and the arrow (when the step has one) lie inside the canvas, beside the panel while it is shown and anywhere in the window area when it is folded.
+// The size, the limits and the places are read from the screen (getBoundingClientRect), never worked out with the viewer's own numbers. One line per step, all its problems in it.
+async function stepInViewProblems(page: Page, step: { n: number; piece: string; from: string | null }, where: string): Promise<string[]> {
+  await canvasAtRest(page);
+  return page.evaluate(({ n, piece, from }: { n: number; piece: string; from: string | null }) => {
+    const problems: string[] = [], view = document.getElementById("view")!.getBoundingClientRect(), panel = document.getElementById("story")!;
+    const right = panel.getClientRects().length > 0 ? panel.getBoundingClientRect().left : view.right;
+    const inside = (e: Element) => { const r = e.getBoundingClientRect(); return r.left >= view.left - 0.5 && r.right <= right + 0.5 && r.top >= view.top - 0.5 && r.bottom <= view.bottom + 0.5; };
+    const zoom = parseInt(document.getElementById("zlabel")!.textContent!, 10);
+    if (zoom > 100) problems.push(`the zoom is ${zoom}%, it must not pass 100%`);
+    const tag = document.querySelector(`.snum[data-story-step="${n}"]`);
+    if (!tag) return [[...problems, `the number of step ${n} is not on the canvas`].join(", ")];
+    const width = tag.getBoundingClientRect().width;
+    if (width < 15.99) problems.push(`the number of step ${n} is ${width.toFixed(1)} px wide, expected at least 16`);
+    const seen: [string, Element | null][] = [["the number", tag], [`the piece ${piece}`, document.getElementById("node-" + piece)], ...(from ? [[`the piece ${from}`, document.getElementById("node-" + from)] as [string, Element | null], ["the arrow", document.querySelector(`#svg path[data-from="${from}"][data-to="${piece}"]`)] as [string, Element | null]] : [])];
+    for (const [what, e] of seen) if (!e || !inside(e)) problems.push(`${what} is not in view`);
+    return problems.length ? [problems.join(", ")] : [];
+  }, step).then((found) => found.map((p) => `${where}: ${p}`));
+}
+// A reader who zoomed in by hand: the key + until the canvas stops at the largest zoom
+async function zoomInByHand(page: Page) {
+  for (let n = 0; n < 12; n++) await page.keyboard.press("+");
+  await canvasAtRest(page);
+  if ((await page.evaluate(() => document.getElementById("zlabel")!.textContent)) !== "200%") throw new Error("the zoom keys did not reach 200%");
+}
+
 // A map of captured screens made with the skill's own commands: `main` holds a1 -> a2 -> a3 -> a1 and `side`, a screen no other one leads to.
 // With `journey` the map also says, in `meta.walkthroughs`, the numbered path a1, a2, a3, a1 (the shape `flowmap.py journey` writes).
 async function buildScreensMap(root: string, journey: boolean): Promise<string> {
@@ -3421,8 +3459,8 @@ const scenarios: Record<string, () => Promise<string>> = {
     const pressHeader = (view: string) => w.page.locator(`#viewSel [data-view="${view}"]`).click({ timeout: 3000 }).catch(() => say(`the header has no button ${view} that can be pressed with the story shown`));
     try {
       await until("the story is drawn", () => storyIsShown(w.page));
+      const start = await zoom();  // the canvas fitted beside the panel, before a step moves it
       await replayPress(w.page, "buttons", "Next");
-      const start = await zoom();
       await w.page.keyboard.press("+"); await quiet();
       if ((await zoom()) === start) say(`with the story shown, + leaves the zoom at ${start}`);
       await w.page.keyboard.press("0"); await quiet();
@@ -3474,16 +3512,16 @@ const scenarios: Record<string, () => Promise<string>> = {
       for (const how of ["the Close button", "Escape"]) {
         await w.page.locator(`#story ol[data-steps] > li:nth-child(${AT}) b`).first().click();
         const still = await drawingGeometry(w.page);
-        await w.page.locator("#node-runner").click({ timeout: 3000 }).catch(() => null);  // a piece that cannot be clicked is reported below as a page that did not open
+        await w.page.locator("#node-worker").click({ timeout: 3000 }).catch(() => null);  // a piece that cannot be clicked is reported below as a page that did not open
         const opened = await until("the page of the piece opens", async () => (await reader()).open, 2000).then(() => true, () => false);
         if (!opened) {
-          say(`${how}: a click on the piece runner on the canvas, with the story shown, did not open its page`);
-          await w.page.evaluate(() => (globalThis as unknown as { openNav(id: string, fresh: boolean): void }).openNav("runner", true));
+          say(`${how}: a click on the piece worker on the canvas, with the story shown, did not open its page`);
+          await w.page.evaluate(() => (globalThis as unknown as { openNav(id: string, fresh: boolean): void }).openNav("worker", true));
         }
         const now = await reader();
-        if (!now.open || now.piece !== "runner") say(`${how}: the reader shows ${JSON.stringify(now)}, expected the page of runner`);
-        await until("the page of runner is loaded", async () => (await w.page.frames().find((f) => f.url().endsWith("runner.html"))?.evaluate(() => document.querySelector("h1")?.textContent)) === "Experiment runner", 5000)
-          .catch(() => say(`${how}: the page opened is not the one of the piece runner (its h1 is not "Experiment runner")`));
+        if (!now.open || now.piece !== "worker") say(`${how}: the reader shows ${JSON.stringify(now)}, expected the page of worker`);
+        await until("the page of worker is loaded", async () => (await w.page.frames().find((f) => f.url().endsWith("worker.html"))?.evaluate(() => document.querySelector("h1")?.textContent)) === "Durable worker", 5000)
+          .catch(() => say(`${how}: the page opened is not the one of the piece worker (its h1 is not "Durable worker")`));
         if (!(await storyIsShown(w.page))) say(`${how}: the story is not under the page of the piece`);
 
         for (const key of ["ArrowRight", "ArrowLeft"]) {
@@ -3826,6 +3864,133 @@ const scenarios: Record<string, () => Promise<string>> = {
       const back = (await partsLook(w.page)).squares.scoring!;
       if (Math.abs(back.w - before.w) > 2 || Math.abs(back.h - before.h) > 2) say(`the square is ${back.w} x ${back.h} after judge came back, it was ${before.w} x ${before.h}`);
     } finally { await w.close(); await rm(screensRoot, { recursive: true, force: true }); await rm(partsRoot, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The panel of the story folds away: a button of the header (outside the panel, so it can bring it back) and the key P hide it and show it again; the canvas under it is free and still
+  // carries the story (the numbers stay); the choice stays while the map is open, also across the Atlas and Story buttons
+  async storyPanelFolds() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const look = () => w.page.evaluate(() => ({
+      panel: document.getElementById("story")!.getClientRects().length > 0,
+      coversTheCanvas: !!document.elementFromPoint(1400, 450)?.closest("#story"),
+      numbers: document.querySelectorAll(".snum[data-story-step]").length,
+      storyMode: document.body.classList.contains("story-open"),
+    }));
+    const expectFolded = async (what: string) => {
+      const now = await look();
+      if (now.panel || now.coversTheCanvas) say(`${what}: the panel is still over the canvas (${JSON.stringify(now)})`);
+      if (now.numbers !== story.steps.length || !now.storyMode) say(`${what}: the story left the canvas (${JSON.stringify(now)})`);
+      if ((await buttonsNamed(w.page, "Show panel")) !== 1 || (await buttonsNamed(w.page, "Hide panel")) !== 0) say(`${what}: the header does not offer one control named Show panel and no Hide panel`);
+    };
+    const expectShown = async (what: string) => {
+      const now = await look();
+      if (!now.panel || !now.coversTheCanvas) say(`${what}: the panel is not over the canvas (${JSON.stringify(now)})`);
+      if ((await buttonsNamed(w.page, "Hide panel")) !== 1 || (await buttonsNamed(w.page, "Show panel")) !== 0) say(`${what}: the header does not offer one control named Hide panel and no Show panel`);
+    };
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      if ((await buttonsNamed(w.page, "Hide panel")) !== 1) throw new Error("the story does not offer one control named Hide panel");
+      await expectShown("when the story opens");
+      await pressButton(w.page, "Hide panel");
+      await expectFolded("after the button");
+      await pressButton(w.page, "Show panel");
+      await expectShown("after the button again");
+      await w.page.keyboard.press("p");
+      await expectFolded("after the key P");
+      await w.page.keyboard.press("p");
+      await expectShown("after the key P again");
+      await w.page.keyboard.press("p");
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is drawn", () => w.page.evaluate(() => !document.body.classList.contains("story-open")));
+      await pressButton(w.page, "Story");
+      await until("the story is back on the canvas", () => w.page.evaluate(() => document.body.classList.contains("story-open")));
+      await expectFolded("back from the atlas");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Going to a step moves the canvas: the arrow of the step, its two pieces and its number are in view (the panel excluded, or the whole window when it is folded), the number is at least
+  // 16 px wide and the zoom never passes 100%, whatever zoom the reader had. Next, Back, a chip, a line of the list and the key all do it; Show all puts the whole story in view. A step with
+  // no `from` has no arrow: its number is on its piece.
+  async canvasFollowsTheStep() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, session = EXAMPLE_STORIES[1]!;
+    const source = await readExample(story.name);
+    [{ name: "Setup", first: 1 }, { name: "Run", first: 3 }, { name: "Scoring", first: 6 }].forEach((phase) => { source.walkthroughs[0].steps[phase.first - 1].phase = phase.name; });
+    const root = await storyRoot(), sessionRoot = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    const check = async (story: (typeof EXAMPLE_STORIES)[number], n: number, where: string) => {
+      const s = story.steps[n - 1]!;
+      problems.push(...(await stepInViewProblems(w.page, { n, piece: s.piece, from: s.from }, where)));
+    };
+    const clickLine = (n: number) => w.page.evaluate((k: number) => (document.querySelectorAll("#story ol[data-steps] > li:not([data-phase])")[k - 1] as HTMLElement).click(), n);
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await zoomInByHand(w.page);
+      for (let n = 1; n <= story.steps.length; n++) { await replayPress(w.page, "buttons", "Next"); await check(story, n, `Next, step ${n}`); }
+      for (const n of [7, 6]) { await replayPress(w.page, "buttons", "Back"); await check(story, n, `Back, step ${n}`); }
+      await w.page.click("#story [data-phases] button:nth-child(2)");
+      await check(story, 3, "the chip Run");
+      await clickLine(5);
+      await check(story, 5, "a click on line 5");
+      if ((await buttonsNamed(w.page, "Hide panel")) !== 1) {
+        problems.push("the story does not offer one control named Hide panel");
+        await clickLine(6);
+      } else {
+        await pressButton(w.page, "Hide panel");
+        await check(story, 5, "folding the panel on step 5");
+        await replayPress(w.page, "keys", "Next");
+        await check(story, 6, "Next with the panel folded, step 6");
+        await pressButton(w.page, "Show panel");
+        await check(story, 6, "showing the panel on step 6");
+      }
+      await replayPress(w.page, "buttons", "Show all");
+      await canvasAtRest(w.page);
+      const lost = await w.page.evaluate((ids: string[]) => {
+        const view = document.getElementById("view")!.getBoundingClientRect(), panel = document.getElementById("story")!.getBoundingClientRect();
+        const outside = (e: Element) => { const r = e.getBoundingClientRect(); return !(r.left >= view.left - 0.5 && r.right <= panel.left + 0.5 && r.top >= view.top - 0.5 && r.bottom <= view.bottom + 0.5); };
+        return [...ids.map((id) => document.getElementById("node-" + id)!), ...Array.from(document.querySelectorAll(".snum[data-story-step]"))].filter(outside).map((e) => e.id || "number " + e.textContent);
+      }, Object.keys(story.pieces));
+      if (lost.length) problems.push(`Show all: ${JSON.stringify(lost)} are not in view`);
+
+      await w.open(await buildPiecesMap(sessionRoot, await readExample(session.name)));
+      await w.page.goto(w.base + "/");
+      await until("the session story is drawn", () => storyIsShown(w.page));
+      await zoomInByHand(w.page);
+      for (const n of [1, 2]) { await replayPress(w.page, "keys", "Next"); await check(session, n, `the key, step ${n} of the session story`); }
+    } finally { await w.close(); await rm(sessionRoot, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // On a map with two or more parts each line of the list names the part of its piece (the title of its flow); a map with one part names none
+  async storyLinesNameTheirPart() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const source = await readExample(story.name);
+    const parts = ["Intake", "Runner", "Scoring"];
+    const viewOf = (id: string) => ["console", "gateway", "catalog"].includes(id) ? "Intake" : ["worker", "runner", "replay"].includes(id) ? "Runner" : "Scoring";
+    const twoParts = { ...source, nodes: source.nodes.map((node: any) => ({ ...node, view: viewOf(node.id) })) };
+    const expected = ["Intake", "Intake", "Runner", "Runner", "Runner", "Scoring", "Scoring", "Scoring"];  // the parts of gateway, catalog, worker, runner, replay, scorers, judge, store
+    const root = await storyRoot(), oneRoot = await storyRoot();
+    const lines = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll("#story ol[data-steps] > li:not([data-phase])")).map((l) => l.textContent ?? ""));
+    const w = await openedMap(root, await buildPiecesMap(root, twoParts));
+    try {
+      await until("the story of two parts is drawn", () => storyIsShown(w.page));
+      const shown = await lines(w.page);
+      if (shown.length !== expected.length) say(`the list has ${shown.length} lines, expected ${expected.length}`);
+      expected.forEach((part, i) => {
+        const text = shown[i] ?? "";
+        if (!text.includes(part)) say(`line ${i + 1} does not name its part ${part}: ${JSON.stringify(text)}`);
+        for (const other of parts.filter((p) => p !== part)) if (text.includes(other)) say(`line ${i + 1} names ${other}, its part is ${part}`);
+      });
+      await w.open(await buildPiecesMap(oneRoot, source));
+      await w.page.goto(w.base + "/");
+      await until("the story of one part is drawn", () => storyIsShown(w.page));
+      const one = await lines(w.page);
+      if (one.length !== expected.length) say(`the list of the map with one part has ${one.length} lines, expected ${expected.length}`);
+      one.forEach((text, i) => { if (text.includes("System")) say(`line ${i + 1} of the map with one part names its part: ${JSON.stringify(text)}`); });
+    } finally { await w.close(); await rm(oneRoot, { recursive: true, force: true }); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
