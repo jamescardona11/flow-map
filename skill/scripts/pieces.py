@@ -8,7 +8,16 @@ import datetime, hashlib, html, json, os, re, struct, tempfile, zlib
 
 import flowmap
 
-TYPES = {"service", "database", "external", "actor", "note"}
+# What the page of each type of piece must have: its parts, in the order of the lines of «What this page has», each with the words the page uses for it.
+# The only place that knows what a type needs; `check` and `page` both read it. A part is present when the source gives it: summary, facts, code, or (sequence) a story step that names the piece.
+TYPES = {
+    "service": {"summary": "summary", "facts": "facts", "code": "code", "sequence": "sequence"},
+    "database": {"summary": "summary", "facts": "what it stores", "code": "code"},
+    "external": {"summary": "summary", "facts": "facts"},
+    "actor": {"summary": "summary", "sequence": "sequence"},
+    "note": {"summary": "summary"},
+}
+PARTS = {part for parts in TYPES.values() for part in parts}
 EDGE_KINDS = {"call", "write", "read", "event", "ref"}
 MEDIA_KINDS = {"screen", "diagram"}
 SEVERITY = ["high", "medium", "low"]
@@ -31,7 +40,7 @@ code{font:12.5px ui-monospace,Menlo,monospace;background:#141a21;padding:2px 6px
 .b{display:inline-block;font:600 11px system-ui;border-radius:999px;padding:1px 9px;margin-left:8px}.stale{background:#4a3410;color:#f0c060}
 .sev-high{background:#4a1d1d;color:#ff9c9c}.sev-medium{background:#4a3410;color:#f0c060}.sev-low{background:#1f2a36;color:#9fb6cc}.ev{background:#1a2028;color:#8a95a3;font-weight:500}.d.r-high{border-color:#b04a4a}.d.r-medium{border-color:#a8791f}.warn{color:#f0c060!important}.d{border-left:3px solid #2a3340;padding:2px 0 2px 14px;margin:0 0 16px}.d b{display:block;margin-bottom:4px}.d span{color:#8a95a3}.d.done{text-decoration:line-through;color:#8a95a3}.d.outdated{opacity:.55}
 .uml{margin:0 0 20px}.uml .t{font-weight:600;margin:0 0 2px}.uml .k{font:600 11px system-ui;letter-spacing:.06em;text-transform:uppercase;color:#8cc4ee;margin-left:8px}.uml .cap{color:#8a95a3;font-size:13px;margin:0 0 6px}.uml .box{overflow:auto;background:#10161c;border:1px solid #1d242d;border-radius:8px;padding:12px}.uml svg{max-width:100%;height:auto}
-abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}"""
+abbr{text-decoration:underline dotted #5b6675;cursor:help}li{margin:5px 0}ul{margin:0;padding-left:20px}.q{color:#cfd6de}.q i{color:#8a95a3;font-style:normal}.parts{list-style:none;padding:0}"""
 
 # What a page with UML diagrams adds: a click on a diagram opens a copy of it in an overlay that fits the window, with buttons to zoom.
 # It is the page's own script (the CSP of the server allows inline ones only), so the page stays self-contained.
@@ -215,7 +224,7 @@ def check(arch, mp):
     if len(set(tour_ids)) != len(tour_ids): bad.append("two walkthroughs or traces share an id")
     for n in node_list:
         if not flowmap.ID_PATTERN.match(n["id"]): bad.append(f"{n['id']}: an id is lowercase letters, digits and hyphens")
-        if n.get("type") not in TYPES: bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
+        if not _one_of(n.get("type"), TYPES): bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
         _check_life(n["id"], n, STATUSES, bad)
         if not _is_text(n.get("title")): bad.append(f"{n['id']}: needs a title (text)")
         if not n.get("summary"): bad.append(f"{n['id']}: needs a summary (one or two sentences)")
@@ -226,6 +235,9 @@ def check(arch, mp):
             if not (isinstance(f, dict) and "k" in f and "v" in f): bad.append(f"{n['id']}: a fact needs k and v")
         if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
         if any("|" in t for t in _items(n, "tags", n["id"], bad)): bad.append(f"{n['id']}: a tag cannot hold the character |")
+        for part in _items(n, "deduced", n["id"], bad):
+            if not _one_of(part, PARTS): bad.append(f"{n['id']}: deduced names {part!r}, which is not a part of a page; the parts are {sorted(PARTS)}")
+            elif _one_of(n.get("type"), TYPES) and part not in TYPES[n["type"]]: bad.append(f"{n['id']}: deduced names {part!r}, which a {n['type']} page does not need")
         for m in _items(n, "media", n["id"], bad):
             if not isinstance(m, dict) or m.get("kind") not in MEDIA_KINDS or m.get("ref") not in screens: bad.append(f"{n['id']}: media {m} is not a capture or diagram of this map")
     pairs = set()
@@ -439,12 +451,27 @@ def sequence(n, arch, nodes):
     return "<div class='uml'><div class='box'>" + "".join(out) + "</svg></div></div>"
 
 
+def checklist(n, arch, drawn):
+    """«What this page has»: a line for each part the type of piece must have, present, deduced (`deduced` on the piece) or missing; the last two in amber.
+    A map with no story asks no piece for a sequence. `drawn` is the Sequence of the page, or "" when it has none."""
+    have = {"summary": bool(n.get("summary")), "facts": bool(n.get("facts")), "code": bool(n.get("code")), "sequence": bool(drawn)}
+    story = isinstance(arch.get("story"), dict)
+    lines = []
+    for part, label in TYPES[n["type"]].items():
+        if part == "sequence" and not story: continue
+        state = "missing" if not have[part] else "deduced, not checked" if part in n.get("deduced", []) else "present"
+        warn = "" if state == "present" else " class='warn'"
+        lines.append(f"<li data-part='{part}'{warn}><b>{label}</b> · {state}</li>")
+    return "<h2>What this page has</h2><ul class='parts'>" + "".join(lines) + "</ul>"
+
+
 def page(n, arch, code, nodes, gloss, svgs=None):
     esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
+    drawn = sequence(n, arch, nodes)
+    if not arch.get("session"): h.append(checklist(n, arch, drawn))
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
-    drawn = sequence(n, arch, nodes)
     if drawn: h.append("<h2>Sequence</h2>" + drawn)
     if n.get("uml"):
         h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))

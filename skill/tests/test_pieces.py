@@ -374,6 +374,13 @@ class PiecesTest(unittest.TestCase):
             (with_step(code={"pattern": "^x"}), ("walkthrough w step 1", "code")),
             (with_step(code={"path": "a.py"}), ("walkthrough w step 1", "code")),
             (with_step(code={"path": "a.py", "pattern": "("}), ("walkthrough w step 1", "code")),
+            ({**SOURCE, "nodes": [SOURCE["nodes"][0], {**SOURCE["nodes"][1], "type": "external", "deduced": ["code"]}]}, ("db", "deduced", "code")),  # an outside system has no code of ours
+            (node(type="note", deduced=["facts"]), ("api", "deduced", "facts")),
+            (node(type="actor", deduced=["code"]), ("api", "deduced", "code")),
+            ({**SOURCE, "nodes": [SOURCE["nodes"][0], {**SOURCE["nodes"][1], "deduced": ["stores"]}]}, ("db", "deduced", "stores")),  # what a store keeps is its facts: there is no part `stores`
+            (node(deduced=["colour"]), ("api", "deduced", "colour")),
+            (node(deduced=["code", ["x"]]), ("api", "deduced")),
+            (node(deduced="code"), ("api", "deduced")),
         ]
         for source, named in rows:
             with self.subTest(source=source, named=named):
@@ -387,7 +394,7 @@ class PiecesTest(unittest.TestCase):
                     pieces.build(str(self.root), accept=False)
                 self.assertTrue(any(all(word in line for word in named) for line in str(refused.exception).splitlines()), str(refused.exception))
 
-        valid = {**SOURCE, "nodes": [{**SOURCE["nodes"][0], "status": "active", "confirmed": "2000-01-01"}, {**SOURCE["nodes"][1], "status": "done"}],
+        valid = {**SOURCE, "nodes": [{**SOURCE["nodes"][0], "status": "active", "confirmed": "2000-01-01", "deduced": ["code", "sequence"]}, {**SOURCE["nodes"][1], "status": "done", "deduced": ["facts"]}],  # a service may say its sequence is deduced even on a map with no story
                  "decisions": [{**decision, "status": "done", "confirmed": "2000-01-01"}, {**decision, "id": "d2", "status": "replaced", "replaced_by": "d3"}, {**decision, "id": "d3", "status": "outdated"}],
                  "risks": [{**SOURCE["risks"][0], "status": "outdated", "confirmed": "2000-01-01"}]}
         self.write(valid)
@@ -447,6 +454,56 @@ class PiecesTest(unittest.TestCase):
         columns = [(e.get("data-column"), float(e.get("data-x")), words(e)) for e in root.iter() if e.get("data-column")]
         arrows = [(int(e.get("data-arrow")), e.get("data-from"), e.get("data-to"), float(e.get("data-y")), words(e)) for e in root.iter() if e.get("data-arrow")]
         return columns, arrows
+
+    @staticmethod
+    def checklist_of(page):
+        """What «What this page has» lists, as [(part, text, amber)] in page order, read from its `<li data-part=…>` lines; None when the page has no such section."""
+        found = re.search(r"<h2>What this page has</h2>(<ul.*?</ul>)", page, re.S)
+        if not found: return None
+        return [(li.get("data-part"), " ".join(" ".join(li.itertext()).split()), "warn" in (li.get("class") or "").split())
+                for li in ElementTree.fromstring(found.group(1)).iter("li")]
+
+    def test_a_piece_page_lists_under_its_summary_a_line_for_each_part_its_type_must_have_marking_a_missing_part_in_amber_and_a_present_one_not_and_asks_for_no_sequence_when_the_map_has_no_story(self):
+        present = lambda part, label=None: (part, f"{label or part} · present", False)
+        missing = lambda part, label=None: (part, f"{label or part} · missing", True)
+        facts, code = [{"k": "Tables", "v": "orders"}], [{"path": "a.py", "pattern": "^x"}]
+        def piece(id, type, **fields): return {"id": id, "view": "System", "type": type, "title": id, "summary": f"The {id}.", **fields}
+        nodes = [piece("api", "service", facts=facts, code=code), piece("db", "database"), piece("sampler", "service"), piece("ext", "external", facts=facts),
+                 piece("person", "actor"), piece("memo", "note")]
+        with_story = {**self.story_source([story_step()]), "nodes": nodes}  # the story is api → db: only those two have a sequence
+        without_story = {**SOURCE, "nodes": nodes}
+        cases = [
+            ("a service that has everything, and a sequence", with_story, "api", [present("summary"), present("facts"), present("code"), present("sequence")]),
+            ("a data store: its facts are what it stores; it needs no sequence even when the story names it", with_story, "db", [present("summary"), missing("facts", "what it stores"), missing("code")]),
+            ("a service the story does not name", with_story, "sampler", [present("summary"), missing("facts"), missing("code"), missing("sequence")]),
+            ("an external system: no code, no sequence", with_story, "ext", [present("summary"), present("facts")]),
+            ("an actor the story does not name", with_story, "person", [present("summary"), missing("sequence")]),
+            ("a note: its summary only", with_story, "memo", [present("summary")]),
+            ("a service with no story on the map: no sequence is asked", without_story, "api", [present("summary"), present("facts"), present("code")]),
+            ("a service with nothing but a summary and no story on the map", without_story, "sampler", [present("summary"), missing("facts"), missing("code")]),
+            ("an actor with no story on the map", without_story, "person", [present("summary")]),
+        ]
+        pages = {}
+        for name, source, piece_id, expected in cases:
+            with self.subTest(name):
+                key = id(source)
+                if key not in pages: pages[key] = self.built_pages(source, f"checklist-{len(pages)}")
+                self.assertEqual(self.checklist_of(pages[key][piece_id]), expected)
+        page = pages[id(with_story)]["api"]
+        self.assertLess(page.index("class='lead'"), page.index("What this page has"))
+        self.assertLess(page.index("What this page has"), page.index("<h2>Datos</h2>"))  # right under the summary, above the sections that were already there
+
+    def test_a_part_the_source_lists_as_deduced_reads_deduced_in_amber_on_its_line_and_stays_on_the_page_and_a_deduced_part_that_is_also_missing_reads_missing(self):
+        facts, code = [{"k": "Tables", "v": "ledger rows"}], [{"path": "a.py", "pattern": "^x"}]
+        def piece(id, **fields): return {"id": id, "view": "System", "type": "service", "title": id, "summary": f"The {id}.", **fields}
+        source = {**self.story_source([story_step()]), "nodes": [piece("api", facts=facts, code=code, deduced=["facts"]), piece("db", type="database"), piece("sampler", deduced=["facts", "sequence"])]}
+        pages = self.built_pages(source, "deduced")
+        self.assertEqual(self.checklist_of(pages["api"]), [
+            ("summary", "summary · present", False), ("facts", "facts · deduced, not checked", True), ("code", "code · present", False), ("sequence", "sequence · present", False)])
+        self.assertIn("<h2>Datos</h2>", pages["api"])  # the part itself stays
+        self.assertIn("ledger rows", pages["api"])
+        self.assertEqual(self.checklist_of(pages["sampler"]), [  # nothing was read, so there is nothing to call deduced
+            ("summary", "summary · present", False), ("facts", "facts · missing", True), ("code", "code · missing", True), ("sequence", "sequence · missing", True)])
 
     def test_a_piece_page_draws_one_column_for_the_piece_and_one_for_each_piece_it_talks_to_in_the_story_and_one_numbered_arrow_per_step_that_names_it_with_its_text_in_story_order(self):
         evals, session = example("evals-story"), example("session-story")
