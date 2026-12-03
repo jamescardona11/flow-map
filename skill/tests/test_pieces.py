@@ -435,6 +435,20 @@ class PiecesTest(unittest.TestCase):
                     pieces.build(str(self.root), accept=False)  # as with the code of a piece that is not found: the map is built
                 self.assertEqual(len(json.loads((self.root / "map.json").read_text())["screens"]), len(source["nodes"]))
 
+    def test_a_step_whose_code_file_is_not_valid_utf8_is_reported_as_not_found_like_a_missing_file_and_neither_the_check_nor_the_build_crashes(self):
+        repo = Path(self.tmp.name) / "repo"
+        (repo / "gateway").mkdir(parents=True)
+        (repo / "gateway" / "binary.dat").write_bytes(b"\xff\xfe")
+        source = example("evals-story")
+        source["walkthroughs"][0]["steps"][0]["code"]["path"] = "gateway/binary.dat"
+        self.write({**source, "repo": str(repo)})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(flowmap.main(["pieces", str(self.root), "--check"]), 1, out.getvalue())
+        self.assertIn(f"walkthrough experiment step 1: code gateway/binary.dat is not found in {repo}", out.getvalue().splitlines())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flowmap.main(["pieces", str(self.root)]), 0)
+
     def test_a_malformed_source_is_reported_as_problems_naming_the_item_and_the_field_never_a_crash(self):
         def node(**fields): return {**SOURCE, "nodes": [{**SOURCE["nodes"][0], **fields}, SOURCE["nodes"][1]]}
         without = lambda item, key: {k: v for k, v in item.items() if k != key}

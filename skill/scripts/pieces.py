@@ -387,7 +387,7 @@ def _find_place(repo, files, path, pattern):
     if path not in files:
         try:
             with open(os.path.join(repo, path), encoding="utf-8") as f: files[path] = f.read().split("\n")
-        except OSError: files[path] = None
+        except (OSError, UnicodeDecodeError): files[path] = None
     lines = files[path]
     if lines is None: return None, None
     return lines, next((k for k, line in enumerate(lines) if re.search(pattern, line)), None)
