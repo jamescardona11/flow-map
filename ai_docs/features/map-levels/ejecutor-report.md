@@ -229,6 +229,22 @@ Seen by eye (executor, supervisor looked at `runner`): the sequence of `runner` 
 
 Risks seen, no test: the pieces of the story are clickable with the mouse only; the drawing is estimated by characters, not measured, so very long words are cut.
 
+## Story 7 (`--yolo`: test list pruned by the supervisor)
+
+Base: `46f8efc`. Commit `2bc2bac`. Skill only.
+
+- [x] (1) The page of a piece has "What this page has": one line per part its type needs, present or missing, missing in amber. Test: `test_a_piece_page_lists_under_its_summary_…`.
+- [x] (2) A part listed in `deduced` reads "deduced, not checked" in amber and stays on the page; a deduced part that is also missing reads missing. Test: `test_a_part_the_source_lists_as_deduced_…`.
+- [x] (3) `deduced` naming a part the type does not need, a part that does not exist, or a malformed list is refused, naming the piece. Test: 7 rows added to `test_a_malformed_source_is_reported_…`.
+
+Evidence: red seen by the supervisor (unittest 168: 17 failures and 1 error); green run by the supervisor: unittest 168 OK, vitest 146, viewer-check 74 PASS, typecheck 48 as before; the test file has the same `git hash-object` at red and green.
+
+Decisions (story file, r9-*): `TYPES` became the one table of parts per type (service: summary, facts, code, sequence; data store: summary, "what it stores" (= `facts`), code; external: summary, facts; actor: summary, sequence; note: summary); `deduced` is a list on the piece, validated against its type only; a map with no story requires no sequence of anyone; session maps get no section; `code` is present when anchors are given, found or not; labels are English among Spanish headings (settle in #14).
+
+Seen by eye: the page of `runner` shows `facts · missing` and `code · missing` in amber, `summary` and `sequence` present. On a copy of the real evals map (no story): 52 lines, 49 present, 3 missing (`facts` of two services and one external). Every piece of the two examples shows amber on `facts` and `code` because the examples have neither: honest, and noisy.
+
+Risks seen, no test: the page already used amber for "code changed", "not found" and "replaced", so amber is not yet only "deduced or missing"; `TYPES` has a twin `PIECE_TYPES` in `viewer.html` with no link between them.
+
 ## Next step
 
-Next: story 7, the page lists what it must have and marks what is missing or deduced.
+Next: story 8, the check fails when a piece lacks its diagram and gives no reason.
