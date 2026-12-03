@@ -924,17 +924,21 @@ class PiecesTest(unittest.TestCase):
         self.assertNotIn("<h2>Data model</h2>", plain)
         self.assertNotIn("data-model", plain)
 
-    def test_a_data_store_page_lists_who_writes_it_and_who_reads_it_with_the_label_of_each_arrow_leaves_out_other_arrows_and_says_so_when_nobody_writes_or_reads_it(self):
+    def test_a_data_store_page_lists_who_writes_it_and_who_reads_it_whichever_way_the_read_arrow_points_with_the_label_of_the_first_arrow_of_each_piece_leaves_out_other_arrows_and_the_store_itself_and_says_so_when_nobody_writes_or_reads_it(self):
         nobody = [(None, "Nobody writes it.")], [(None, "Nobody reads it.")]
-        pieces_ = [extra_piece(id, "service") for id in ("worker", "report", "auditor", "dashboard")] + [extra_piece("lonely", "database")]
+        pieces_ = [extra_piece(id, "service") for id in ("worker", "report", "auditor", "dashboard", "exporter")] + [extra_piece("lonely", "database")]
         edges = [{"from": "worker", "to": "db", "label": "retries failed saves", "kind": "write"}, {"from": "db", "to": "report", "label": "reads the totals", "kind": "read"},
-                 {"from": "auditor", "to": "db", "label": "inspects", "kind": "call"}, {"from": "dashboard", "to": "db", "label": "looks at it", "kind": "read"}]  # a read arrow points from the store to who reads it
+                 {"from": "auditor", "to": "db", "label": "inspects", "kind": "call"}, {"from": "dashboard", "to": "db", "label": "looks at it", "kind": "read"},  # a read arrow counts whichever way it points
+                 {"from": "exporter", "to": "db", "label": "exports nightly", "kind": "read"}, {"from": "db", "to": "exporter", "label": "feeds the export", "kind": "read"},
+                 {"from": "report", "to": "db", "label": "counts rows", "kind": "read"},  # report and exporter are joined both ways: listed once, with the first arrow
+                 {"from": "db", "to": "db", "label": "compacts itself", "kind": "read"}]  # the store is not its own reader
         mixed = {**SOURCE, "nodes": SOURCE["nodes"] + pieces_, "edges": SOURCE["edges"] + edges}
         evals = self.built_pages(example("evals-story"), "access-evals")
         pages = self.built_pages(mixed, "access-mixed")
         cases = [
             ("the real results store of the evals example: two writers, no reader", evals["store"], [("runner", "Experiment runner saves the scores"), ("sampler", "Daily sampler creates samples")], nobody[1]),
-            ("a store with writers, a reader, and arrows that do not count", pages["db"], [("api", "api writes"), ("worker", "worker retries failed saves")], [("report", "report reads the totals")]),
+            ("a store with writers, readers whichever way their arrows point, a piece joined both ways, and arrows that do not count", pages["db"], [("api", "api writes"), ("worker", "worker retries failed saves")],
+             [("report", "report reads the totals"), ("dashboard", "dashboard looks at it"), ("exporter", "exporter exports nightly")]),
             ("a store nobody writes or reads", pages["lonely"], *nobody),
         ]
         for name, page, writers, readers in cases:

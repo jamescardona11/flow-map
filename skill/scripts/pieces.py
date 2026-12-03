@@ -584,15 +584,21 @@ def decision_table(n):
 
 
 def data_access(n, arch, nodes):
-    """«Who writes and reads it» of data store `n`: the pieces with an arrow of kind `write` into it and the ones it has an arrow of kind `read` to, each with the label
-    of its arrow, in the order of the arrows. An arrow follows the data: a writer is the `from` of a write into the store, a reader the `to` of a read out of it."""
+    """«Who writes and reads it» of data store `n`: the pieces with an arrow of kind `write` into it and the pieces at the other end of an arrow of kind `read` that touches it,
+    each with the label of its arrow, in the order of the arrows. A writer is the `from` of a write into the store. A reader counts whichever way its read arrow points;
+    a piece joined by two read arrows is listed once, with the first, and the store is never its own reader."""
     if n.get("type") != "database": return ""
     esc = html.escape
-    def items(kind, own_end, other_end, nobody):
-        found = [e for e in arch["edges"] if e.get("kind", "call") == kind and e[own_end] == n["id"]]
-        return "".join(f"<li data-piece='{esc(e[other_end], quote=True)}'><code>{esc(nodes[e[other_end]]['title'])}</code> {esc(e.get('label', ''))}</li>" for e in found) or f"<li data-none='true'>{nobody}</li>"
-    return ("<h2>Who writes and reads it</h2><p><b>Writes</b></p><ul data-role='writers'>" + items("write", "to", "from", "Nobody writes it.") + "</ul>"
-            "<p><b>Reads</b></p><ul data-role='readers'>" + items("read", "from", "to", "Nobody reads it.") + "</ul>")
+    def items(pairs, nobody):
+        listed = {}
+        for piece_id, label in pairs: listed.setdefault(piece_id, label)
+        return "".join(f"<li data-piece='{esc(i, quote=True)}'><code>{esc(nodes[i]['title'])}</code> {esc(label)}</li>" for i, label in listed.items()) or f"<li data-none='true'>{nobody}</li>"
+    edges = [e for e in arch["edges"] if n["id"] in (e["from"], e["to"])]
+    kind = lambda e: e.get("kind", "call")
+    writers = [(e["from"], e.get("label", "")) for e in edges if kind(e) == "write" and e["to"] == n["id"]]
+    readers = [(e["to"] if e["from"] == n["id"] else e["from"], e.get("label", "")) for e in edges if kind(e) == "read" and e["from"] != e["to"]]
+    return ("<h2>Who writes and reads it</h2><p><b>Writes</b></p><ul data-role='writers'>" + items(writers, "Nobody writes it.") + "</ul>"
+            "<p><b>Reads</b></p><ul data-role='readers'>" + items(readers, "Nobody reads it.") + "</ul>")
 
 
 # The States of a page: the life cycle of a piece (`states`: names, the first is the start; `transitions`: `{from, to, on}`), drawn as boxes in columns, one for each layer,
