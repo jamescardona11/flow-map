@@ -4,7 +4,7 @@
   "lang": "en",
   "uml": false,
   "yolo": false,
-  "round": 6,
+  "round": 7,
   "final": true,
   "artifact": null,
   "decisions": [
@@ -266,7 +266,63 @@
       "status": "decided",
       "choice": "Five pieces in one layer",
       "by": "assumption"
+    },
+    {
+      "id": "r7-words",
+      "question": "What counts as a condition",
+      "status": "decided",
+      "choice": "A fixed list of words in English and Spanish",
+      "by": "assumption"
+    },
+    {
+      "id": "r7-reason",
+      "question": "A step with no code",
+      "status": "decided",
+      "choice": "Passes when it says why",
+      "by": "assumption"
+    },
+    {
+      "id": "r7-refuses-build",
+      "question": "A story that breaks a rule",
+      "status": "decided",
+      "choice": "Is not built",
+      "by": "assumption"
+    },
+    {
+      "id": "r7-story-only",
+      "question": "Which flows are judged",
+      "status": "decided",
+      "choice": "Only the one named as the story",
+      "by": "assumption"
+    },
+    {
+      "id": "r7-twelve",
+      "question": "Most steps in a story",
+      "status": "decided",
+      "choice": "12",
+      "by": "source"
+    },
+    {
+      "id": "r7-no-sino",
+      "question": "The word sino",
+      "status": "decided",
+      "choice": "Not in the list: it is a contrast, not a condition",
+      "by": "assumption"
+    },
+    {
+      "id": "r7-title-only",
+      "question": "Where a condition is looked for",
+      "status": "decided",
+      "choice": "The title of the step only",
+      "by": "assumption"
+    },
+    {
+      "id": "r7-field",
+      "question": "Field for the reason",
+      "status": "decided",
+      "choice": "no_code, a short text",
+      "by": "assumption"
     }
   ],
-  "story": 17
+  "story": 5
 }

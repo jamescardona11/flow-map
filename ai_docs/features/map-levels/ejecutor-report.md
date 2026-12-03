@@ -181,6 +181,38 @@ Not verified: a real drag of the window edge by hand (the executor fired 20 quic
 
 Refactor suggestion, now the third time: the layout as a function with no page around it.
 
+## Second cleanup
+
+`/simplify` on `340d2ee..aaa7c2c`, commit `033c847`: each tag is measured once however many times the drawing is placed again; one function decides when to draw (first drawing, resize, back from the atlas); sizes and paddings have names; the skill reads each code file once per build; one helper for "is one of". The helper also closed the rest of BE1 (the `evidence` of risks and decisions). Suites after it: unittest 161, vitest 146, viewer-check 73.
+
+Left alone, each needs a decision: replacing the try-again layout loop by a direct computation; one predicate for the atlas keys in place of the allow-list guard; two panes in place of three nested scroll areas; the app receiving the resolved place of a step's code; de-duplicating helpers inside the browser checks.
+
+## Story 5
+
+Base: `033c847`. Commit `a8e33cc`. Skill only.
+
+- [x] (1) A story of more than 12 steps is refused, saying how many it has. Test: `test_refuses_a_story_of_more_than_12_steps_…`.
+- [x] (2) A step whose title holds a condition word is refused, naming the step and the word. Test: `test_refuses_a_story_step_whose_title_holds_a_condition_word_…`.
+- [x] (3) A step with no code and no reason is refused; one that says why passes. Test: `test_refuses_a_story_step_with_no_code_and_no_reason_…`.
+
+The list of words changed before the test list was approved: "sino" was removed (it means "but rather"; "si no" is caught by "si"), and a passing row keeps it out.
+
+Evidence: red seen by the supervisor (164 tests, 12 failures: 1 + 10 + 1, each "ok" where a refusal was expected); green run by the supervisor: unittest 164 OK, vitest 146, viewer-check 73 PASS, typecheck 48 errors as before. `skill/tests/test_pieces.py` has the same `git hash-object` at red and at green.
+
+Test list: approved by the user, 3 tests against a budget of 3, nothing pruned.
+
+Deviation, allowed by the supervisor: the new rule refused the wide stories that three browser scenarios build (their extra steps had no code and no reason), so the maps were not built and the scenarios failed. One line of `tools/viewer-check.ts` changed: the extra step of `evalsWithMorePieces` gained `no_code`. The supervisor checked that the diff of that file is that line only; no expectation changed.
+
+Decisions taken: only the title of a step is judged for conditions; the reason is the field `no_code`; a story that breaks a rule is not built; only the flow named as the story is judged, never a trace; one message per step.
+
+On a copy of the real evals map with a story added (the original was not written), `--check` prints one line for each of its 8 steps: "no code and no reason: say why in no_code". None of its steps has code today. No title holds a condition word.
+
+Risks seen, no test:
+- False positives a fixed list cannot avoid: "else" in "someone else", "if" as an identifier, "Si" as a name. Only titles are judged.
+- The session example needed a reason on all six steps. A real session map will be the same; story 13 must decide whether session maps are exempt.
+- The story view still says "no source" for a step that gives a reason.
+- The note the app gives Claude does not list `no_code`.
+
 ## Next step
 
-`/cc-review 012b00d` covers stories 4 and 17. Next: story 5, the check refuses a story that is too long, has a condition in a verb or a step with no source.
+`/cc-review 012b00d` covers stories 4, 17 and 5 and the second cleanup. Next: story 6, open a piece from the story and see the sequence of its main operation.

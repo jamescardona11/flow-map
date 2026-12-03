@@ -134,9 +134,9 @@ code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well)
 
 <main class="page" data-lang="en" data-final="true">
   <header style="display: flex; flex-direction: column; gap: 10px;">
-    <p class="eyebrow"><span>Flow Map · Story 17 · Round 6</span><span class="final-badge" data-i18n="final">Final</span></p>
+    <p class="eyebrow"><span>Flow Map · Story 5 · Round 7</span><span class="final-badge" data-i18n="final">Final</span></p>
     <h1>Levels of a map</h1>
-    <p class="lede">Story 17 of 17, refined, taken next on purpose: a wide story fits beside its list and every tag stays on its own arrow. Stories 1 to 4 are built. Nothing is asked of you here; comment on any line to change it.</p>
+    <p class="lede">Story 5 of 17, refined: the check keeps a story readable and checkable. Stories 1 to 4 and 17 are built. Nothing is asked of you here; comment on any line to change it.</p>
     <p id="status" data-i18n="loading">Loading choices…</p>
   </header>
 
@@ -158,49 +158,50 @@ code { font-family: var(--font-mono); font-size: 12.5px; background: var(--well)
   <section id="result" aria-labelledby="result-title">
     <div class="section-head"><h2 id="result-title" data-i18n="resultTitle">Result</h2><span data-i18n="resultHint">What you would take away today.</span></div>
     <article class="card">
-      <p class="story-line">As a <b>reader of a system map</b>, I want <b>a story with many pieces side by side to fit beside its list of steps</b>, so that <b>I see the whole flow without scrolling sideways</b>.</p>
+      <p class="story-line">As an <b>author of a map</b>, I want <b>the check to reject a story that is too long, has a condition in a verb or has a step with no source</b>, so that <b>every story stays readable and checkable</b>.</p>
       <div class="block"><h3 data-i18n="criteria">Acceptance criteria</h3>
-        <ul class="criteria gwt"><li><span><b>Given</b> a story with five pieces in one layer, <b>when</b> the reader opens it in a 1440 × 900 window, <b>then</b> every piece and every tag is inside the drawing column with no sideways scroll, no piece is cut, and no text covers another text or a piece.</span></li><li><span><b>Given</b> any of the example stories or that wide story, <b>when</b> it is opened, <b>then</b> the tag of each step touches the line of its own arrow.</span></li><li><span><b>Given</b> a story with more pieces in one layer than fit side by side at the smallest spacing, <b>when</b> it is opened, <b>then</b> the drawing scrolls sideways beside the list, as it does today, and the window can be resized: the drawing is laid out again for the new width, and the same width always gives the same drawing.</span></li></ul></div>
-      <div class="block"><h3 data-i18n="plan">Plan</h3><ul class="points"><li>App only, in the story view: the layout takes the width the drawing column really has. The space between pieces shrinks from today's value down to a smallest one before the drawing is allowed to be wider than its column.</li><li>A tag is placed only on its own arrow. When no free spot is left on the line, the layout gives that arrow more room (more height between the two layers) and tries again; it never moves the tag away from its arrow.</li><li>The layout stays a function of the steps and the width alone: nothing stored, nothing random.</li><li>The drawing is laid out again when the window changes size, keeping the replay step.</li><li>Start with a throwaway trial on the two examples and the five-wide story. If, after one more attempt, they do not come out clean with every tag on its arrow, stop and report before going on.</li></ul></div>
-      <div class="block"><h3 data-i18n="outOfScope">Out of scope</h3><ul class="points"><li>Scaling the drawing down (zoom), or breaking a layer into two rows.</li><li>Reordering the pieces of a layer to reduce crossing arrows.</li><li>Heights under 900 px and the list being taller than the window.</li><li>A mobile or narrow layout under 1280 px wide.</li><li>The atlas, the skill and the map folder.</li></ul></div>
-      <div class="block"><h3 data-i18n="suggestions">Suggestions (your call)</h3><ul class="points"><li>The layout lives inside the story view and is only checked in a browser. This is the third story that changes it; as a function with no page around it, "the same steps and width give the same drawing" could be tested without a browser. The text sizes it needs are the only part that must come from the browser.</li></ul></div>
+        <ul class="criteria gwt"><li><span><b>Given</b> a map whose story has more than 12 steps, <b>when</b> the author runs the check, <b>then</b> it is refused with a message that says how many steps the story has and that 12 is the most.</span></li><li><span><b>Given</b> a story with a step whose text holds a condition ("if", "unless", "otherwise", "else", or in Spanish "si", "sino", "a menos que", "en caso de"), <b>when</b> the author runs the check, <b>then</b> it is refused with a message that names the step and the word, and says a story tells one case with no branches.</span></li><li><span><b>Given</b> a story with a step that has no place in the code and gives no reason for it, <b>when</b> the author runs the check, <b>then</b> it is refused with a message that names the step; a step that says why it has no code (for example, a person does it by hand) passes.</span></li></ul></div>
+      <div class="block"><h3 data-i18n="plan">Plan</h3><ul class="points"><li>Skill only. The three rules apply to the flow the map names as its story, and to no other flow: a map with no story is checked as today.</li><li>They are authoring rules, so they sit with the other shape rules of the check: a story that breaks one is not built either.</li><li>A step gains a short text that says why it has no code. The reference of the source gains that field and the three rules.</li><li>The condition words are matched as whole words, whatever their case, in the text of the step.</li><li>The two example stories must pass: the evals example has two steps with no code, which gain their reason.</li></ul></div>
+      <div class="block"><h3 data-i18n="outOfScope">Out of scope</h3><ul class="points"><li>Showing the reason in the story view: a step with no code still reads "no source" there. It can follow as its own small change.</li><li>Warning instead of refusing; a way to switch a rule off.</li><li>Judging flows that are not the story, traces, or session maps.</li><li>Any other writing rule (a step with two verbs, a step with no origin, the length of a text).</li><li>The recipe of the skill (#14).</li></ul></div>
+      <div class="block"><h3 data-i18n="suggestions">Suggestions (your call)</h3><ul class="points"><li>The check already has one loop over the steps of every flow, with a message format "walkthrough &lt;id&gt; step &lt;n&gt;". The story rules should use that loop and that format, not a second pass.</li></ul></div>
     </article>
     <div class="export">
-      <script type="text/plain" id="md-source" data-filename="17-wide-story-fits.md"># 17: A wide story fits beside its list
+      <script type="text/plain" id="md-source" data-filename="05-story-limits.md"># 05: The check keeps a story readable and checkable
 
 ## Story
-As a reader of a system map, I want a story with many pieces side by side to fit beside its list of steps, so that I see the whole flow without scrolling sideways.
+As an author of a map, I want the check to reject a story that is too long, has a condition in a verb or has a step with no source, so that every story stays readable and checkable.
 
-Requires: #1
-UI: none. The look of the story does not change; only where things are placed.
+Requires: #4
+UI: none.
 
 ## Acceptance criteria
-- [ ] Given a story with five pieces in one layer, when the reader opens it in a 1440 × 900 window, then every piece and every tag is inside the drawing column with no sideways scroll, no piece is cut, and no text covers another text or a piece.
-- [ ] Given any of the example stories or that wide story, when it is opened, then the tag of each step touches the line of its own arrow.
-- [ ] Given a story with more pieces in one layer than fit side by side at the smallest spacing, when it is opened, then the drawing scrolls sideways beside the list, as it does today, and the window can be resized: the drawing is laid out again for the new width, and the same width always gives the same drawing.
+- [ ] Given a map whose story has more than 12 steps, when the author runs the check, then it is refused with a message that says how many steps the story has and that 12 is the most.
+- [ ] Given a story with a step whose text holds a condition (&quot;if&quot;, &quot;unless&quot;, &quot;otherwise&quot;, &quot;else&quot;, or in Spanish &quot;si&quot;, &quot;sino&quot;, &quot;a menos que&quot;, &quot;en caso de&quot;), when the author runs the check, then it is refused with a message that names the step and the word, and says a story tells one case with no branches.
+- [ ] Given a story with a step that has no place in the code and gives no reason for it, when the author runs the check, then it is refused with a message that names the step; a step that says why it has no code (for example, a person does it by hand) passes.
 
 ## Plan
-- App only, in the story view: the layout takes the width the drawing column really has. The space between pieces shrinks from today&#x27;s value down to a smallest one before the drawing is allowed to be wider than its column.
-- A tag is placed only on its own arrow. When no free spot is left on the line, the layout gives that arrow more room (more height between the two layers) and tries again; it never moves the tag away from its arrow.
-- The layout stays a function of the steps and the width alone: nothing stored, nothing random.
-- The drawing is laid out again when the window changes size, keeping the replay step.
-- Start with a throwaway trial on the two examples and the five-wide story. If, after one more attempt, they do not come out clean with every tag on its arrow, stop and report before going on.
+- Skill only. The three rules apply to the flow the map names as its story, and to no other flow: a map with no story is checked as today.
+- They are authoring rules, so they sit with the other shape rules of the check: a story that breaks one is not built either.
+- A step gains a short text that says why it has no code. The reference of the source gains that field and the three rules.
+- The condition words are matched as whole words, whatever their case, in the text of the step.
+- The two example stories must pass: the evals example has two steps with no code, which gain their reason.
 
 ## Out of scope
-- Scaling the drawing down (zoom), or breaking a layer into two rows.
-- Reordering the pieces of a layer to reduce crossing arrows.
-- Heights under 900 px and the list being taller than the window.
-- A mobile or narrow layout under 1280 px wide.
-- The atlas, the skill and the map folder.
+- Showing the reason in the story view: a step with no code still reads &quot;no source&quot; there. It can follow as its own small change.
+- Warning instead of refusing; a way to switch a rule off.
+- Judging flows that are not the story, traces, or session maps.
+- Any other writing rule (a step with two verbs, a step with no origin, the length of a text).
+- The recipe of the skill (#14).
 
 ## Suggestions (your call)
-- The layout lives inside the story view and is only checked in a browser. This is the third story that changes it; as a function with no page around it, &quot;the same steps and width give the same drawing&quot; could be tested without a browser. The text sizes it needs are the only part that must come from the browser.
+- The check already has one loop over the steps of every flow, with a message format &quot;walkthrough &lt;id&gt; step &lt;n&gt;&quot;. The story rules should use that loop and that format, not a second pass.
 
 ## Decisions
-- r6-shrink-then-scroll: the space between pieces shrinks to a smallest value, and only past that the drawing scrolls sideways (assumption: found by review finding FE2; set aside: scaling the whole drawing, which makes text smaller).
-- r6-tag-on-arrow: a tag is never placed away from its own arrow; the layout makes room instead (assumption: seen in story 4, where the tag of step 8 ended beside another piece; a tag that cannot be matched to its arrow is worse than a taller drawing).
-- r6-resize: the drawing is laid out again when the window changes size (assumption: otherwise &quot;fits its column&quot; is true only at the size the map was opened in).
-- r6-five: the wide example has five pieces in one layer (assumption: at 1440 wide the column is about 970 px and a piece is 150 px, so five is the most that can fit with room for tags; six or more is the case that scrolls).
+- r7-twelve: the most is 12 steps (by a source: the Domain Storytelling guidance the redesign follows, and the backlog discussion that fixed &quot;max 12 steps&quot;).
+- r7-words: a condition is a fixed list of words in English and Spanish (assumption: maps are written in both; a list is checkable and explains itself; set aside: &quot;or&quot;/&quot;o&quot; and &quot;when&quot;/&quot;cuando&quot;, which are too common in plain sentences).
+- r7-reason: a step with no code passes when it says why (assumption: a step done by a person or by an outside system has no code to point at; without this the rule would force authors to invent a place. Set aside: every step must have code).
+- r7-refuses-build: a story that breaks a rule is not built (assumption: unlike a code place that moved, these are faults of the writing and do not appear by themselves over time).
+- r7-story-only: only the flow named as the story is judged (assumption: other flows are older walkthroughs that never promised this).
 </script>
       <div class="export-bar">
         <button type="button" class="btn primary" id="save-md" data-i18n="saveFile">Save as file</button>
@@ -223,6 +224,10 @@ UI: none. The look of the story does not change; only where things are placed.
     <div class="table-wrap"><table class="my-calls">
       <thead><tr><th data-i18n="thCall">Call</th><th data-i18n="thDid">What I did</th><th data-i18n="thWhy">Why</th></tr></thead>
       <tbody>
+        <tr><td>What counts as a condition</td><td>A fixed list of words in English and Spanish</td><td>Checkable and explains itself. Set aside: or / o and when / cuando, too common in plain sentences.</td></tr>
+        <tr><td>A step with no code</td><td>Passes when it says why</td><td>A step done by a person has no code to point at. Set aside: every step must have code.</td></tr>
+        <tr><td>A story that breaks a rule</td><td>Is not built</td><td>These are faults of the writing; they do not appear by themselves over time.</td></tr>
+        <tr><td>Which flows are judged</td><td>Only the one named as the story</td><td>Other flows never promised this.</td></tr>
         <tr><td>A story wider than its column</td><td>The space between pieces shrinks to a smallest value; past that it scrolls sideways</td><td>Set aside: scaling the whole drawing, which makes text smaller.</td></tr>
         <tr><td>A tag with no free spot on its arrow</td><td>The layout makes room; the tag never leaves its arrow</td><td>Seen in story 4: the tag of step 8 ended beside another piece.</td></tr>
         <tr><td>Changing the size of the window</td><td>The drawing is laid out again</td><td>Otherwise it fits only at the size the map was opened in.</td></tr>
