@@ -27,3 +27,10 @@ Done for the whole backlog: the evals map (monobloco, `ai_docs/features/evals-fr
 17. As a reader of a system map, I want a story with many pieces side by side to fit beside its list of steps, so that I see the whole flow without scrolling sideways. Requires: #1
 18. As a reader of a system map, I want the fixed titles of a page of a piece to be in English like the rest of the product, so that a page does not mix two languages. Requires: #14
 19. As a reader of a system map, I want the page of a data store to list the pieces that read it whichever way the author drew the arrow, so that a store that three pieces read does not say nobody reads it. Requires: #9
+20. As a reader of a system map, I want a piece of type rule to look like a rule in the atlas, so that I tell a business rule from a service at a glance. Requires: #11
+21. As a reader of a system map, I want the "How sure" column of a decision table shown only where it says something, so that nine rows do not repeat the same word. Requires: #11
+22. As the author of a system map, I want the part of the system I name for a piece to apply when I rebuild, and a map that puts every piece in one part to be flagged, so that a reader can tell which part of the system each piece belongs to. Requires: #1
+23. As a reader of a system map, I want each part of the system drawn as a square around its pieces, so that I see at a glance which piece belongs to which part. Requires: #22
+24. As a reader of a system map, I want the story to play on the same canvas as the atlas, so that I keep the pan, the zoom and every tool of the map while I follow one flow. Requires: #23
+25. As a reader of a system map, I want to fold the panel of the story and have the canvas move to the step I am on, so that I see the whole map or the step without moving anything by hand. Requires: #24
+26. As a reader of a system map, I want each piece to carry an icon of its type, so that I tell a person, a service, a store, an outside system, a note and a rule apart without reading the tag. Requires: #20
