@@ -25,3 +25,4 @@ Done for the whole backlog: the evals map (monobloco, `ai_docs/features/evals-fr
 15. As a person who captured an app, I want to mark a numbered route through its screens, so that I can show one journey on top of everything that exists. Requires: #1
 16. As a reader of a system map, I want the steps of a story grouped by phase, so that I see the stages of the flow before its steps. Requires: #1
 17. As a reader of a system map, I want a story with many pieces side by side to fit beside its list of steps, so that I see the whole flow without scrolling sideways. Requires: #1
+18. As a reader of a system map, I want the fixed titles of a page of a piece to be in English like the rest of the product, so that a page does not mix two languages. Requires: #14

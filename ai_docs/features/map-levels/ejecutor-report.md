@@ -345,6 +345,22 @@ Not tested, verified by reading: the instructions of the updater changed in `ski
 
 Risks seen, no test: with the story open the header tools are hidden, including Changes, where the history of a session lives (one click through Atlas; open review item SP2); every step of a session story reads "no source" in amber because session steps have no code; `checkpoint.py` `_unexplained_findings` counts the story walkthrough among the three, so a nag may go quiet one walkthrough early; the test of criterion 1 is one sequential test, so a failure hides the assertions after it.
 
+## Story 14 (`--yolo`: test list pruned by the supervisor)
+
+Commit `42f1990`. Skill documentation and the scaffold.
+
+- [x] (1) `pieces --new` writes a story to replace (a claim and the walkthrough `main-case`, a step along each arrow with a `no_code` placeholder) and the folder builds and passes `--check` as it is. Test: `test_starts_a_map_of_pieces_with_a_story_to_replace_…` (the existing test, now through `main`).
+- [x] (2) The description names the three tasks within 1024 characters (810); SKILL.md is a router of 40 lines; every file it names exists and every file under `references/` is named. Test: `test_skill_doc.py`.
+- [x] (3) `references/understand.md` opens with the claim, the scenario and the reader to settle with the person before drawing, then the steps in order up to the check. Verified by reading (supervisor read it whole: the three questions are step 1, the story rules, the type table and the optional diagrams match `pieces.md`).
+
+Evidence: red seen by the supervisor (179 tests: 2 failures and 1 error, the expected ones); green run by the supervisor: unittest 179 OK, vitest 146, typecheck 48 as before, the two test files have the same `git hash-object` at red and green. The full viewer-check was not run: no app file changed. The moved text was proved by a script: 83 of 83 lines of the screens block verbatim in `screens.md`, 111 of 111 inline code spans and all 24 flags kept; four command lines of the old pieces section changed only by the path form.
+
+Deviations: the test of the scaffold replaced three lines of the existing test (`scaffold(...)` → `main(["pieces", …, "--new"])`, and the refusal asserted as exit code 1); nothing else changed. `INSTALL.md` lines 60 and 86 were edited, outside the named files, because the move left them pointing at text that moved.
+
+Decisions: the hook-install paragraph stays in the router, never in `live-session.md` or `pieces.md`, because `live.py` pastes both into the prompt of the updater.
+
+Risks seen, no test: rules 1 and 2 of "Before touching the app" apply to screen maps but sit in the shared rules; `screens.md` still holds "link this session", which applies to any map; the story rules are described in prose in `pieces.md` and `understand.md` and in code in `check` (three places to keep equal); no real Claude session has followed the new router.
+
 ## Next step
 
-Next: story 14, the skill recipe (claim, scenario and reader before drawing; skill split by task; fixed description; language of fixed titles).
+Next: story 15, a numbered route through captured-app screens.
