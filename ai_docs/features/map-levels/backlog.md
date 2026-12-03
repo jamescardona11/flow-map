@@ -34,3 +34,5 @@ Done for the whole backlog: the evals map (monobloco, `ai_docs/features/evals-fr
 24. As a reader of a system map, I want the story to play on the same canvas as the atlas, so that I keep the pan, the zoom and every tool of the map while I follow one flow. Requires: #23
 25. As a reader of a system map, I want to fold the panel of the story and have the canvas move to the step I am on, so that I see the whole map or the step without moving anything by hand. Requires: #24
 26. As a reader of a system map, I want each piece to carry an icon of its type, so that I tell a person, a service, a store, an outside system, a note and a rule apart without reading the tag. Requires: #20
+27. As a reader of a system map, I want the story drawn as a clean diagram on the infinite canvas, with each part of the system as a lane, so that I follow one flow, see which part each piece belongs to, and still pan and zoom like in the atlas. Requires: #24, #25
+28. As a reader of a system map, I want to resize the panel with the page of a piece, so that it does not hide the map while I read it. Requires: #6
