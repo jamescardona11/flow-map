@@ -376,6 +376,7 @@ class PiecesTest(unittest.TestCase):
     def test_a_malformed_source_is_reported_as_problems_naming_the_item_and_the_field_never_a_crash(self):
         def node(**fields): return {**SOURCE, "nodes": [{**SOURCE["nodes"][0], **fields}, SOURCE["nodes"][1]]}
         without = lambda item, key: {k: v for k, v in item.items() if k != key}
+        def store(**fields): return {**SOURCE, "nodes": [SOURCE["nodes"][0], {**SOURCE["nodes"][1], **fields}]}
         def with_step(**fields): return {**SOURCE, "walkthroughs": [{"id": "w", "title": "W", "steps": [{"piece": "db", "from": "api", "title": "1 · writes", **fields}]}]}
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced"}
         rows = [
@@ -420,6 +421,10 @@ class PiecesTest(unittest.TestCase):
             (node(no_diagram=""), ("api", "no_diagram")),  # an empty text is no reason, on a map with no story too
             (node(no_diagram=3), ("api", "no_diagram")),
             (node(no_diagram=["x"]), ("api", "no_diagram")),
+            (store(entities="orders"), ("db", "entities")),
+            (store(entities=[{"name": "orders", "fields": []}, {"fields": ["id"]}]), ("db", "entity 2", "name")),  # an entity with no name is named by its place
+            (store(entities=[{"name": "orders", "fields": "id"}]), ("db", "orders", "fields")),
+            (store(entities=[{"name": "orders", "fields": ["id", 3]}]), ("db", "orders", "fields")),
         ]
         for source, named in rows:
             with self.subTest(source=source, named=named):
@@ -502,18 +507,41 @@ class PiecesTest(unittest.TestCase):
         return [(li.get("data-part"), " ".join(" ".join(li.itertext()).split()), "warn" in (li.get("class") or "").split())
                 for li in ElementTree.fromstring(found.group(1)).iter("li")]
 
+    @staticmethod
+    def model_of(page):
+        """What the Data model section of a page draws: [(name, [field], (x, y, width, height))], one for each box, read from the svg; None when the page has no `<h2>Data model</h2>`."""
+        if "<h2>Data model</h2>" not in page: return None
+        svg = re.search(r"<svg[^>]*data-model.*?</svg>", page, re.S).group(0)
+        words = lambda e: " ".join(" ".join(e.itertext()).split())
+        boxes = []
+        for g in ElementTree.fromstring(svg).iter("{http://www.w3.org/2000/svg}g"):
+            if g.get("data-entity") is None: continue
+            name = next(words(e) for e in g.iter() if e.get("data-name") is not None)
+            boxes.append((name, [words(e) for e in g.iter() if e.get("data-field") is not None], tuple(float(g.get(k)) for k in ("data-x", "data-y", "data-w", "data-h"))))
+        return boxes
+
+    @staticmethod
+    def access_of(page):
+        """What «Who writes and reads it» lists: {"writers": [(piece id or None, text)], "readers": [...]}, read from its `<ul data-role=…>` lists; None when the page has no such section.
+        A list that says nobody is there has one item with no piece id."""
+        found = re.search(r"<h2>Who writes and reads it</h2>((?:<p>.*?</p>|<ul .*?</ul>)+)", page, re.S)
+        if not found: return None
+        words = lambda e: " ".join(" ".join(e.itertext()).split())
+        return {ul.get("data-role"): [(li.get("data-piece"), words(li)) for li in ul.iter("li")] for ul in ElementTree.fromstring("<div>" + found.group(1) + "</div>").iter("ul")}
+
     def test_a_piece_page_lists_under_its_summary_a_line_for_each_part_its_type_must_have_marking_a_missing_part_in_amber_and_a_present_one_not_and_asks_for_no_sequence_when_the_map_has_no_story(self):
         present = lambda part, label=None: (part, f"{label or part} · present", False)
         missing = lambda part, label=None: (part, f"{label or part} · missing", True)
         facts, code = [{"k": "Tables", "v": "orders"}], [{"path": "a.py", "pattern": "^x"}]
         def piece(id, type, **fields): return {"id": id, "view": "System", "type": type, "title": id, "summary": f"The {id}.", **fields}
         nodes = [piece("api", "service", facts=facts, code=code), piece("db", "database"), piece("sampler", "service"), piece("ext", "external", facts=facts),
-                 piece("person", "actor"), piece("memo", "note")]
+                 piece("person", "actor"), piece("memo", "note"), piece("ledger", "database", entities=[{"name": "orders", "fields": ["id · uuid"]}])]
         with_story = {**self.story_source([story_step()]), "nodes": [{**n, "no_diagram": NO_DIAGRAM} if n["id"] in ("sampler", "person") else n for n in nodes]}  # the story is api → db: only those two have a sequence
         without_story = {**SOURCE, "nodes": nodes}
         cases = [
             ("a service that has everything, and a sequence", with_story, "api", [present("summary"), present("facts"), present("code"), present("sequence")]),
-            ("a data store: its facts are what it stores; it needs no sequence even when the story names it", with_story, "db", [present("summary"), missing("facts", "what it stores"), missing("code")]),
+            ("a data store: its facts are what it stores; it needs no sequence even when the story names it", with_story, "db", [present("summary"), missing("facts", "what it stores"), missing("model", "data model"), missing("code")]),
+            ("a data store that lists its entities has its data model", with_story, "ledger", [present("summary"), missing("facts", "what it stores"), present("model", "data model"), missing("code")]),
             ("a service the story does not name", with_story, "sampler", [present("summary"), missing("facts"), missing("code"), missing("sequence")]),
             ("an external system: no code, no sequence", with_story, "ext", [present("summary"), present("facts")]),
             ("an actor the story does not name", with_story, "person", [present("summary"), missing("sequence")]),
@@ -595,6 +623,47 @@ class PiecesTest(unittest.TestCase):
         first, again = self.built_pages(evals, "evals-first"), self.built_pages(evals, "evals-again")
         self.assertIsNotNone(self.sequence_of(first["runner"]))  # the sameness below is of a page that has a drawing
         self.assertEqual(first, again)
+
+    def test_a_data_store_page_draws_one_box_for_each_entity_it_lists_in_the_given_order_each_with_its_name_and_fields_without_overlap_and_escaped_and_a_store_that_lists_none_has_no_data_model_section(self):
+        long_field = "email · text · unique, and a note about it that keeps going past any sensible width of a box"
+        entities = [{"name": "orders", "fields": ["id · uuid", "total · numeric"]}, {"name": 'a<b> & "c"', "fields": []},
+                    {"name": "customers", "fields": [long_field]}, {"name": "audit", "fields": ["at · timestamp"]}]  # not in alphabetical order: the order is the one the author gave
+        with_model = {**self.story_source([story_step()]), "nodes": [SOURCE["nodes"][0], {**SOURCE["nodes"][1], "facts": [{"k": "Tables", "v": "orders"}], "entities": entities}]}
+        page = self.built_pages(with_model, "model")["db"]
+        boxes = self.model_of(page)
+        self.assertIsNotNone(boxes, "the page of the store has no <h2>Data model</h2>")
+        self.assertEqual([(name, fields) for name, fields, _ in boxes], [(e["name"], e["fields"]) for e in entities])
+        places = [place for _, _, place in boxes]
+        for i, (x, y, w, h) in enumerate(places):
+            for x2, y2, w2, h2 in places[i + 1:]:
+                self.assertTrue(x + w <= x2 or x2 + w2 <= x or y + h <= y2 or y2 + h2 <= y, f"two boxes overlap: {(x, y, w, h)} {(x2, y2, w2, h2)}")
+        self.assertEqual(sorted(range(len(places)), key=lambda i: (places[i][1], places[i][0])), list(range(len(places))))  # row by row, left to right, in the given order
+        self.assertIn("id='zoom'", page)  # a click on the drawing enlarges it, as it does on the Sequence
+        self.assertEqual(self.built_pages(with_model, "model-again")["db"], page)
+        order = [page.index(text) for text in ("class='lead'", "What this page has", "<h2>Datos</h2>", "<h2>Data model</h2>", "<h2>Who writes and reads it</h2>", "<h2>Sequence</h2>", "<h2>Conexiones</h2>")]
+        self.assertEqual(order, sorted(order))
+
+        plain = self.built_pages(SOURCE, "no-model")["db"]
+        self.assertNotIn("<h2>Data model</h2>", plain)
+        self.assertNotIn("data-model", plain)
+
+    def test_a_data_store_page_lists_who_writes_it_and_who_reads_it_with_the_label_of_each_arrow_leaves_out_other_arrows_and_says_so_when_nobody_writes_or_reads_it(self):
+        nobody = [(None, "Nobody writes it.")], [(None, "Nobody reads it.")]
+        pieces_ = [extra_piece(id, "service") for id in ("worker", "report", "auditor", "dashboard")] + [extra_piece("lonely", "database")]
+        edges = [{"from": "worker", "to": "db", "label": "retries failed saves", "kind": "write"}, {"from": "db", "to": "report", "label": "reads the totals", "kind": "read"},
+                 {"from": "auditor", "to": "db", "label": "inspects", "kind": "call"}, {"from": "dashboard", "to": "db", "label": "looks at it", "kind": "read"}]  # a read arrow points from the store to who reads it
+        mixed = {**SOURCE, "nodes": SOURCE["nodes"] + pieces_, "edges": SOURCE["edges"] + edges}
+        evals = self.built_pages(example("evals-story"), "access-evals")
+        pages = self.built_pages(mixed, "access-mixed")
+        cases = [
+            ("the real results store of the evals example: two writers, no reader", evals["store"], [("runner", "Experiment runner saves the scores"), ("sampler", "Daily sampler creates samples")], nobody[1]),
+            ("a store with writers, a reader, and arrows that do not count", pages["db"], [("api", "api writes"), ("worker", "worker retries failed saves")], [("report", "report reads the totals")]),
+            ("a store nobody writes or reads", pages["lonely"], *nobody),
+        ]
+        for name, page, writers, readers in cases:
+            with self.subTest(name):
+                self.assertEqual(self.access_of(page), {"writers": writers, "readers": readers})
+        self.assertIsNone(self.access_of(pages["api"]))  # only a data store has the section
 
     @unittest.skipIf(resource is None, "needs the resource module to make a write fail midway")
     def test_saving_map_json_and_pieces_json_is_atomic_a_failed_write_leaves_the_old_file_and_no_temp_file(self):

@@ -9,10 +9,10 @@ import datetime, hashlib, html, json, os, re, struct, tempfile, zlib
 import flowmap
 
 # What the page of each type of piece must have: its parts, in the order of the lines of «What this page has», each with the words the page uses for it.
-# The only place that knows what a type needs; `check` and `page` both read it. A part is present when the source gives it: summary, facts, code, or (sequence) a story step that names the piece.
+# The only place that knows what a type needs; `check` and `page` both read it. A part is present when the source gives it: summary, facts, code, model (`entities`), or (sequence) a story step that names the piece.
 TYPES = {
     "service": {"summary": "summary", "facts": "facts", "code": "code", "sequence": "sequence"},
-    "database": {"summary": "summary", "facts": "what it stores", "code": "code"},
+    "database": {"summary": "summary", "facts": "what it stores", "model": "data model", "code": "code"},
     "external": {"summary": "summary", "facts": "facts"},
     "actor": {"summary": "summary", "sequence": "sequence"},
     "note": {"summary": "summary"},
@@ -211,6 +211,18 @@ def _items(owner, name, label, bad, required=False):
     return []
 
 
+def _entity_problems(piece_id, entities):
+    """Why `entities` is not a list of `{name, fields: [text]}`, one line for each entity that is wrong; an entity with no usable name is named by its place."""
+    if not isinstance(entities, list): return [f"{piece_id}: entities must be a list of {{name, fields}}"]
+    bad = []
+    for i, e in enumerate(entities, 1):
+        name = e.get("name") if isinstance(e, dict) else None
+        label = f"{piece_id}: entity {name!r}" if _is_text(name) else f"{piece_id}: entity {i}"
+        if not _is_text(name): bad.append(f"{label}: needs a name (text)")
+        elif not (isinstance(e.get("fields"), list) and all(_is_text(f) for f in e["fields"])): bad.append(f"{label}: fields must be a list of texts")
+    return bad
+
+
 def _arrows(piece_id, steps):
     """The steps of a flow that name `piece_id` with an arrow, as (number in the flow, step): `from` is set, it is not the piece itself, and one end is `piece_id`."""
     return [(i, s) for i, s in enumerate(steps, 1) if s.get("from") and s["from"] != s["piece"] and piece_id in (s["from"], s["piece"])]
@@ -239,6 +251,7 @@ def check(arch, mp):
             if why := _anchor_problem(a): bad.append(f"{n['id']}: {why}")
         for f in _items(n, "facts", n["id"], bad):
             if not (isinstance(f, dict) and "k" in f and "v" in f): bad.append(f"{n['id']}: a fact needs k and v")
+        if "entities" in n: bad += _entity_problems(n["id"], n["entities"])
         if n.get("opens") and (n["opens"] == n.get("view", DEFAULT_VIEW) or n["opens"] not in views): bad.append(f"{n['id']}: opens {n['opens']!r}, which must be another view with pieces")
         if any("|" in t for t in _items(n, "tags", n["id"], bad)): bad.append(f"{n['id']}: a tag cannot hold the character |")
         for part in _items(n, "deduced", n["id"], bad):
@@ -463,10 +476,61 @@ def sequence(n, arch, nodes):
     return "<div class='uml'><div class='box'>" + "".join(out) + "</svg></div></div>"
 
 
+# The Data model of a page: the entities of a data store, drawn as a grid of boxes, in the order the author gave them, row by row. Same rules as the sequence:
+# sizes in px of the viewBox, text wrapped by its length, nothing placed by hand. A box is as wide as the widest line of any box, so the columns line up.
+MODEL_COLS, MODEL_GAP, MODEL_PAD, MODEL_MARGIN, MODEL_MIN_W, MODEL_CHARS = 3, 24, 12, 8, 140, 28
+
+
+def data_model(n):
+    """The drawing of the entities of data store `n` (`entities: [{name, fields: [text]}]`), or "" when it lists none."""
+    entities = n.get("entities") if n.get("type") == "database" else None
+    if not entities: return ""
+    boxes = []
+    for e in entities:
+        name, fields = _wrap(e["name"], MODEL_CHARS), [_wrap(f, MODEL_CHARS) for f in e["fields"]]
+        text_w = max([len(line) * (SEQ_CHAR_W + 1) for line in name] + [len(line) * SEQ_CHAR_W for lines in fields for line in lines])  # the name is bold
+        head = 2 * MODEL_PAD + SEQ_LINE_H * len(name)
+        boxes.append((e["name"], name, fields, text_w + 2 * MODEL_PAD, head, head + (2 * MODEL_PAD + sum(SEQ_LINE_H * len(f) + 4 for f in fields) if fields else 0)))
+    cols = min(MODEL_COLS, len(boxes))
+    col_w = max(MODEL_MIN_W, max(box[3] for box in boxes))
+    width = 2 * MODEL_MARGIN + cols * col_w + (cols - 1) * MODEL_GAP
+    out, y = [], MODEL_MARGIN
+    for start in range(0, len(boxes), cols):
+        row = boxes[start:start + cols]
+        row_h = max(box[5] for box in row)
+        for c, (name, name_lines, fields, _, head, _) in enumerate(row):
+            x = MODEL_MARGIN + c * (col_w + MODEL_GAP)
+            text_x, field_y = x + MODEL_PAD, y + head + MODEL_PAD + 12
+            parts = [f"<g data-entity='{html.escape(name, quote=True)}' data-x='{x}' data-y='{y}' data-w='{col_w}' data-h='{row_h}'>"
+                     f"<rect x='{x}' y='{y}' width='{col_w}' height='{row_h}' rx='8' fill='#181e25' stroke='#333d49'/>"
+                     f"<text data-name='true' x='{text_x}' y='{y + MODEL_PAD + 12}' fill='#eef1f4' font-size='13' font-weight='600'>{_tspans(name_lines, text_x)}</text>"]
+            if fields: parts.append(f"<line x1='{x}' y1='{y + head}' x2='{x + col_w}' y2='{y + head}' stroke='#333d49'/>")
+            for i, lines in enumerate(fields):
+                parts.append(f"<text data-field='{i}' x='{text_x}' y='{field_y}' fill='#c9d3dc' font-size='12.5'>{_tspans(lines, text_x)}</text>")
+                field_y += SEQ_LINE_H * len(lines) + 4
+            out.append("".join(parts) + "</g>")
+        y += row_h + MODEL_GAP
+    height = y - MODEL_GAP + MODEL_MARGIN
+    return (f"<div class='uml'><div class='box'><svg xmlns='http://www.w3.org/2000/svg' data-model='true' viewBox='0 0 {width} {height}' width='{width}' height='{height}' role='img' "
+            f"aria-label='{html.escape('Data model of ' + n['title'], quote=True)}' font-family='system-ui,sans-serif'>" + "".join(out) + "</svg></div></div>")
+
+
+def data_access(n, arch, nodes):
+    """«Who writes and reads it» of data store `n`: the pieces with an arrow of kind `write` into it and the ones it has an arrow of kind `read` to, each with the label
+    of its arrow, in the order of the arrows. An arrow follows the data: a writer is the `from` of a write into the store, a reader the `to` of a read out of it."""
+    if n.get("type") != "database": return ""
+    esc = html.escape
+    def items(kind, own_end, other_end, nobody):
+        found = [e for e in arch["edges"] if e.get("kind", "call") == kind and e[own_end] == n["id"]]
+        return "".join(f"<li data-piece='{esc(e[other_end], quote=True)}'><code>{esc(nodes[e[other_end]]['title'])}</code> {esc(e.get('label', ''))}</li>" for e in found) or f"<li data-none='true'>{nobody}</li>"
+    return ("<h2>Who writes and reads it</h2><p><b>Writes</b></p><ul data-role='writers'>" + items("write", "to", "from", "Nobody writes it.") + "</ul>"
+            "<p><b>Reads</b></p><ul data-role='readers'>" + items("read", "from", "to", "Nobody reads it.") + "</ul>")
+
+
 def checklist(n, arch, drawn):
     """«What this page has»: a line for each part the type of piece must have, present, deduced (`deduced` on the piece) or missing; the last two in amber.
     A map with no story asks no piece for a sequence. `drawn` is the Sequence of the page, or "" when it has none."""
-    have = {"summary": bool(n.get("summary")), "facts": bool(n.get("facts")), "code": bool(n.get("code")), "sequence": bool(drawn)}
+    have = {"summary": bool(n.get("summary")), "facts": bool(n.get("facts")), "code": bool(n.get("code")), "model": bool(n.get("entities")), "sequence": bool(drawn)}
     story = isinstance(arch.get("story"), dict)
     lines = []
     for part, label in TYPES[n["type"]].items():
@@ -480,14 +544,17 @@ def checklist(n, arch, drawn):
 def page(n, arch, code, nodes, gloss, svgs=None):
     esc, edges = html.escape, arch["edges"]
     h = [f"<!doctype html><meta charset='utf-8'><title>{esc(n['title'])}</title><style>{CSS}</style><div class='c'><small>{esc(n['type'])} · {esc(n.get('view',''))}</small><h1>{esc(n['title'])}</h1><p class='lead'>{gloss(n['summary'])}</p>"]
-    drawn = sequence(n, arch, nodes)
+    drawn, model, access = sequence(n, arch, nodes), "", ""
+    if not arch.get("session"): model, access = data_model(n), data_access(n, arch, nodes)
     if not arch.get("session"): h.append(checklist(n, arch, drawn))
     if n.get("facts"):
         h.append("<h2>Datos</h2><table>" + "".join(f"<tr><td>{esc(f['k'])}</td><td>{gloss(f['v'])}</td></tr>" for f in n["facts"]) + "</table>")
+    if model: h.append("<h2>Data model</h2>" + model)
+    if access: h.append(access)
     if drawn: h.append("<h2>Sequence</h2>" + drawn)
     if n.get("uml"):
         h.append("<h2>Diagramas UML</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
-    if n.get("uml") or drawn: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
+    if n.get("uml") or drawn or model: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
     for s in n.get("sections", []):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
