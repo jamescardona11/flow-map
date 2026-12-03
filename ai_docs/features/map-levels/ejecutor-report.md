@@ -397,6 +397,24 @@ Seen by eye (supervisor): the capture of the phased evals story at 1440x900 show
 
 Risks seen, no test: with many phases the chips wrap and scroll away with the replay controls (the aside scrolls); `replayLook` and `replay` both encode the "not a heading" selector; the board's dashed frames around the pieces of a phase are not built.
 
+## Story 18 (`--yolo`: test list pruned by the supervisor)
+
+Commit `24228ae`. Skill and app.
+
+- [x] (1) Every fixed heading, label and mark of a piece page is English (Facts, UML diagrams, Critical points, Decisions, Code, Connections, Questions answered here; Why, Rejected, Cost, Source, The document says otherwise, What contains it, severity; replaced by, confirmed, done, outdated, code not found, code changed), the three evidence words are the ones the viewer shows, and the zoom controls are English. Tests: nine existing tests updated to the English text plus Test B.
+- [x] (2) A map built before the story, rebuilt, keeps what the author wrote exactly (Test B plants an old Spanish page, edits one anchored file, rebuilds, and checks 18 Spanish author strings, the byte-identical `pieces.json` and the titles, descriptions and view name in `map.json`).
+- [x] (3) The app already used the same English evidence words; its marks for a finished item changed from "hecha"/"obsoleta"/"confirmada" to "done"/"outdated"/"confirmed". Severity shows as the data word on both.
+
+Evidence: red seen by the supervisor (182 python tests: 6 failures and 3 errors, all from the Spanish text; the two viewer scenarios FAIL); green run by the supervisor: unittest 182 OK, vitest 146, viewer-check 80 PASS and 0 FAIL, typecheck 48 as before. Added lines: tests 80 (+38 words replaced), code 29 changed.
+
+Deviation, authorised by the supervisor: Test B first expected on the page the note of a missing code anchor ("Lo que falta"), which the page never prints (existing behaviour); that one string was removed from its list.
+
+Decisions (r19-* in the story file): the app's own marks changed to English; the zoom overlay is translated; the task-list text that `tasks.py` writes into a session page ("Tareas (N de M hechas)", "En curso:") is not changed because its title is a replacement key on old maps; the words of the change log (traza, pieza, tarjeta…) shown in the Changes sheet are not changed.
+
+Seen by eye (supervisor): the capture of a rebuilt page shows all headings and labels in English, the author's content in its own words, and the same wording as the app's Critical sheet.
+
+Risks seen, no test: the Changes sheet and the session task list still show Spanish words; the base piece `resumen` and its four section titles, `DEFAULT_VIEW = "Sistema"` and `Esta sesión` stay Spanish (content and view names); a page never prints the note of a missing code anchor.
+
 ## Next step
 
-Next: story 18, the fixed titles of a page in English. Then the rebuild of the real evals map on a copy.
+Next: the done condition of the backlog: rebuild the real evals map on a copy, with a story, pages and depth, so that `--check` passes.
