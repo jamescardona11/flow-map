@@ -1,14 +1,18 @@
 <!-- The story of one flow: what a map of pieces opens on when its source names a story (map.json `story: {flow, claim}`: a system map or a map of a session; `kind` is not read).
-     Appended to the viewer page by map-page.ts. The story has no drawing of its own: it is a mode of the atlas canvas. It plays the walkthrough named by `story.flow` over the canvas
-     the viewer already draws: the pieces and arrows that no step uses are faded, and each step has its number on the arrow it uses (on its piece when it has no arrow drawn).
-     Only classes, attributes and the numbers change: nothing is drawn again or moved, and the atlas under it is the viewer's own.
-     The panel (the claim, the replay controls, the list of steps) is fixed at the right over the canvas. A click on a piece opens its page with the viewer's openNav; the story stays under it
-     and its keys wait until the page is closed.
-     The replay (Back, Next, Show all and the keys) is only a look: it marks the current step and dims the later ones, nothing moves and nothing is kept.
+     Appended to the viewer page by map-page.ts. The story has a drawing of its own on the canvas of the atlas: a layer `#storyDrawing` inside `#canvas`, so the pan, the zoom and Fit of the
+     canvas move it. It has a compact box for each piece a step names, a curved arrow for each step that has an origin, and on each arrow a tag with the number of the step, its title and what
+     travels; the number of a step with no origin sits on its piece. When the pieces are in two or more parts, each part is a lane: a dashed square with the name of the part around its boxes.
+     The place of everything is worked out here from the steps alone (nothing is stored, nothing is random, the order the map was loaded in does not matter): x by part in the order the parts
+     first appear in the steps, y by layer (a piece sits one row below the piece that first calls it), and a tag that would cover a box or another tag slides along its arrow until it is free.
+     The atlas is hidden while the story is open (one CSS rule, `visibility`, so its measures stay); nothing of the atlas is marked or moved by the story.
+     The panel (the claim, the replay controls, the list of steps) is fixed at the right over the canvas. A click on a box opens the page of its piece with the viewer's openNav; the story stays
+     under it and its keys wait until the page is closed.
+     The replay (Back, Next, Show all and the keys) is only a look: it marks the current step (blue, red when it fails: the boxes, the arrow with a dot that travels along it, the tag) and dims
+     the later ones, nothing moves and nothing is kept. The motion is drawn in SVG (SMIL) and is left out under prefers-reduced-motion.
      Steps that carry a `phase` are grouped in the list by a heading before the first step of each phase, and a strip of chips above the list replays up to the first step of a phase;
      a story with no phase shows neither. A heading is not a step: it has no number and the replay does not mark it.
-     The panel folds away (the header button or the key P) and the choice stays while the map is open. Going to a step moves the canvas to it (the arrow, its two pieces and its number in view,
-     as large as fits and at most 100%); Show all fits the whole map. When the map has two or more parts each line of the list names the part of its piece. -->
+     The panel folds away (the header button or the key P) and the choice stays while the map is open. Going to a step moves the canvas to it (the arrow, its two boxes and its tag in view,
+     as large as fits and at most 100%); Show all and Fit take the whole drawing, and Atlas fits the atlas. When the map has two or more parts each line of the list names the part of its piece. -->
 <style>
   #story { --fail:#ff9c9c; --mono:ui-monospace,"SF Mono",Menlo,monospace; position:fixed; top:var(--bar-h); right:0; bottom:0; z-index:16; box-sizing:border-box; width:340px; overflow-y:auto; padding:20px 18px 24px;
     background:var(--bg); border-left:1px solid var(--line2); box-shadow:-18px 0 48px rgba(0,0,0,.45); }
@@ -46,8 +50,7 @@
   #story li span.failure .ev { display:inline-block; margin-left:6px; padding:0 6px; border:1px solid var(--line2); border-radius:999px; color:var(--muted); font-size:11.5px; }
   #story li.fail.later { opacity:.65; }  /* the note of a failing line stays readable when the replay dims it */
 
-  /* the story on the canvas. The fade of what no step uses is the atlas's own (viewer.html, shared with the tour); a step's pieces and arrows come back to full strength, and the
-     ones the replay has not reached are dimmed to .4. The dock and the hint keep out of the panel. */
+  /* the story on the canvas. The dock and the hint keep out of the panel. */
   body.story-open { --dock-right:340px; --fail:#ff9c9c; }
   body.story-open #hint { right:356px; }
   /* folded: the panel is gone (not hidden: the story stays painted on the canvas) and the canvas keeps the room */
@@ -55,20 +58,37 @@
   #storyFold { white-space:nowrap; }
   body.story-open.story-folded { --dock-right:0px; }
   body.story-open.story-folded #hint { right:16px; }
-  body.story-open .node.story-used, body.story-open #svg > path.story-used, body.story-open .lab.story-used { opacity:1; }
-  body.story-open .node.story-used.story-later, body.story-open #svg > path.story-used.story-later, body.story-open .lab.story-used.story-later { opacity:.4; }
-  body.story-open .node[aria-current] .piece { border-color:var(--accent); box-shadow:0 0 0 3px rgba(140,196,238,.25); }
-  body.story-open #svg > path[aria-current] { stroke:var(--accent); stroke-width:2.6; }
-  body.story-open #svg > path.story-fail { stroke:var(--fail); }
-  /* the numbers of the steps: beside the label of the arrow, or on the corner of the card of a piece; they are drawn over the label and take up none of its room */
-  .snums { position:absolute; z-index:3; display:flex; gap:2px; pointer-events:none; }
-  .lab > .snums { right:100%; top:50%; margin-right:-9px; transform:translateY(-50%); }
-  .node > .snums { left:-10px; top:-10px; }
-  .snum { box-sizing:border-box; min-width:22px; height:22px; border-radius:50%; border:1.5px solid var(--edge); background:var(--bg); color:var(--edge); font:700 11.5px/19px system-ui; text-align:center; }
-  .snum[aria-current] { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
-  .snum.fail { border-color:var(--fail); color:var(--fail); }
-  .snum.fail[aria-current] { background:var(--fail); border-color:var(--fail); color:var(--accent-ink); }
-  .snum.story-later { opacity:.4; }
+  /* the atlas is hidden, not faded, while the story is open; `visibility` keeps its measures, and the drawing is hidden the other way round */
+  body.story-open :is(#canvas .node, #svg, #canvas .lab, #canvas .zone, #canvas .part, #canvas .group, #canvas .flowframe) { visibility:hidden; }
+  #storyDrawing { --fail:#ff9c9c; --mono:ui-monospace,"SF Mono",Menlo,monospace; position:absolute; left:0; top:0; visibility:hidden; }
+  body.story-open #storyDrawing { visibility:visible; }
+  #storyDrawing .lane { position:absolute; box-sizing:border-box; pointer-events:none; border:1.5px dashed color-mix(in srgb, var(--part) 55%, transparent); border-radius:18px; background:color-mix(in srgb, var(--part) 7%, transparent); }
+  #storyDrawing .lane-name { position:absolute; right:20px; top:16px; max-width:calc(100% - 40px); margin:0; text-align:right; font:700 13px/1.25 system-ui; letter-spacing:.09em; text-transform:uppercase; color:var(--part); text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); }
+  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:230px; height:80px; display:flex; flex-direction:column; justify-content:center; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; transition:opacity .2s, border-color .2s; }
+  #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:600 14.5px/1.3 var(--mono); overflow-wrap:anywhere; }
+  #storyDrawing .sbox small { margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
+  #storyDrawing .sbox:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #storyDrawing .sbox[aria-current] { border-color:var(--accent); }
+  #storyDrawing .sbox.failing[aria-current] { border-color:var(--fail); }
+  #storyDrawing .sbox.later, #storyDrawing .stag.later { opacity:.4; }
+  #storyDrawing path[data-arrow] { fill:none; stroke:var(--edge); stroke-width:1.8; transition:opacity .2s; }
+  #storyDrawing path[data-arrow].later { opacity:.28; }
+  #storyDrawing path[data-arrow][aria-current] { stroke:var(--accent); stroke-width:2.4; stroke-dasharray:8 6; }
+  #storyDrawing path[data-arrow].fail, #storyDrawing path[data-arrow].fail[aria-current] { stroke:var(--fail); }
+  #storyDrawing .halo { fill:none; stroke:var(--accent); stroke-width:8; stroke-opacity:.3; }
+  #storyDrawing .pulse { fill:var(--accent); }
+  #storyDrawing .halo.fail { stroke:var(--fail); }
+  #storyDrawing .pulse.fail { fill:var(--fail); }
+  #storyDrawing .stag { position:absolute; box-sizing:border-box; display:flex; align-items:flex-start; gap:10px; width:max-content; max-width:330px; padding:6px 14px 6px 6px; border-radius:14px; background:var(--bg); color:var(--fg); font-size:14.5px; line-height:1.35; transition:opacity .2s; }
+  #storyDrawing .stag.alone { padding-right:6px; }
+  #storyDrawing .stag .num { flex:none; box-sizing:border-box; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; border:2px solid var(--edge); background:var(--bg); color:var(--edge); font:700 13.5px system-ui; }
+  #storyDrawing .stag .stext { display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-width:250px; padding-top:3px; }
+  #storyDrawing .stag .travels { max-width:none; padding:0 8px; border:1px solid var(--line2); border-radius:7px; color:var(--muted); font:600 12.5px/1.5 var(--mono); overflow-wrap:anywhere; }
+  #storyDrawing .stag[aria-current] { color:var(--accent); }
+  #storyDrawing .stag[aria-current] .num { border-color:var(--accent); background:#152029; }
+  #storyDrawing .stag.fail, #storyDrawing .stag.fail[aria-current] { color:var(--fail); }
+  #storyDrawing .stag.fail .num, #storyDrawing .stag.fail[aria-current] .num { border-color:var(--fail); color:var(--fail); }
+  #storyDrawing .stag.fail[aria-current] .num { background:#2a1816; }
 </style>
 <section id="story" aria-label="Story" hidden></section>
 <script>
@@ -76,7 +96,7 @@
   const flow = DATA.story && (meta.walkthroughs || []).find(t => t.id === DATA.story.flow && !t.real);
   const steps = flow ? flow.steps.filter(s => byId[s.piece]) : [];
   if (!steps.length || !DATA.story.claim) return;
-  const story = $('story'), canvas = $('canvas');
+  const story = $('story');
 
   // what travels in a step, as the children to add: its mark, or nothing
   const travelsOf = (step, n) => { if (!step.travels) return []; const e = el('span', 'travels', step.travels); e.dataset.travels = n; return [e]; };
@@ -89,63 +109,169 @@
     e.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); e.click(); } };
   };
 
-  // What the story puts on the canvas for the replay at `shown`, as classes, attributes and the numbers; the atlas is left as it was when the story is not shown.
-  // The viewer calls it (`storyRepaint`) each time it draws arrows or pieces again (a drag, a flow shown or hidden), at once, so the atlas is never seen unfaded in between.
+  // The measures of the drawing, in canvas pixels (the design board CanvasLevels): a box, the space between boxes of one row, between lanes and between rows, the padding of a lane, the room a tag
+  // keeps from a box and from another tag, and the room that is added under a row when a tag has no free spot.
+  const BOX_W = 230, BOX_H = 80, SIDE_GAP = 40, LANE_GAP = 74, ROW = 180, LANE_PAD = 48, LANE_TOP = 60, MARGIN = 60, TOP = 70, SHIFT = 16, ROOM = 40, MAX_ROOMS = 16, KEEP_X = 14, KEEP_Y = 10;
   const mark = (e, on, name, value = '') => { if (on) e.setAttribute(name, value); else e.removeAttribute(name); };
-  function paint() {
-    canvas.querySelectorAll('.snums').forEach(e => e.remove());
-    canvas.querySelectorAll('.story-used, .story-later, .story-fail, [aria-current]').forEach(e => { e.classList.remove('story-used', 'story-later', 'story-fail'); e.removeAttribute('aria-current'); });
-    if (story.hidden) return;
-    const k = shown, now = k && steps[k - 1];
-    const named = new Set(steps.slice(0, k ?? steps.length).flatMap(s => [s.piece, s.from])), used = new Set(steps.flatMap(s => [s.piece, s.from]));
-    canvas.querySelectorAll('.node').forEach(n => {
-      const id = n.id.slice(NODE_PREFIX.length);
-      n.classList.toggle('story-used', used.has(id));
-      n.classList.toggle('story-later', used.has(id) && !named.has(id));
-      mark(n, !!now && (id === now.piece || id === now.from), 'aria-current', 'step');
-    });
-    // an arrow is used by every step that goes from its `from` to its `piece`; it is dimmed while the replay has reached none of them
-    const stepsOf = new Map();
-    steps.forEach((s, i) => {
-      const edge = tourEdge(s);
-      if (edge) stepsOf.set(edge, [...(stepsOf.get(edge) || []), i + 1]);
-    });
-    const holderOf = new Map();  // the numbers go in the label of the arrow of their step, or on the card of the piece when that arrow is not drawn or has no label
-    stepsOf.forEach((ns, edge) => {
-      const drawn = edgeEls.get(edge) || [], line = drawn.find(e => e.tagName === 'path' && !e.classList.contains('hit')), lab = drawn.find(e => e.classList.contains('lab'));
-      const later = k !== null && ns.every(n => n > k);
-      [line, lab].forEach(e => { e?.classList.add('story-used'); e?.classList.toggle('story-later', later); });
-      if (line) { line.classList.toggle('story-fail', ns.some(n => steps[n - 1].fails)); mark(line, ns.includes(k), 'aria-current', 'step'); }
-      if (lab) ns.forEach(n => holderOf.set(n, lab));
-    });
-    const numbers = new Map();
-    steps.forEach((s, i) => {
-      const holder = holderOf.get(i + 1) || nodeEl(s.piece);  // none: the piece is not on the canvas (its flow is hidden), the step stays in the list only
-      if (holder) numbers.set(holder, [...(numbers.get(holder) || []), i + 1]);
-    });
-    numbers.forEach((ns, holder) => holder.appendChild(el('span', 'snums', null, ...ns.map(n => {
-      const tag = el('span', steps[n - 1].fails ? 'snum fail' : 'snum', String(n));
-      tag.dataset.storyStep = n;
-      tag.classList.toggle('story-later', k !== null && n > k && !holder.classList.contains('story-later'));  // a holder that is dimmed already dims its numbers
-      mark(tag, n === k, 'aria-current', 'step');
-      return tag;
-    }))));
-  }
-  storyRepaint = paint;
+  const hits = (a, b, kx = 0, ky = 0) => a.x < b.x + b.w + kx && a.x + a.w > b.x - kx && a.y < b.y + b.h + ky && a.y + a.h > b.y - ky;
 
-  // The canvas goes where the replay is: the whole map for Show all, the step otherwise. The step's piece, the piece it comes from, its arrow and its number are put in view beside the
-  // panel (the whole window when it is folded), as large as fits and at most 100%. A step whose piece is not on the canvas (its flow is hidden) moves nothing.
+  // Where each piece goes: a layer for each piece (the first piece in layer 0, each new piece one layer below the piece that first calls it), a lane for each part in the order the parts first
+  // appear, and in a lane and layer the pieces side by side. `room[y]` is the height added under layer y. A lane is the square of its boxes with LANE_PAD around them.
+  function placePieces(room) {
+    const ids = [], layer = {};
+    steps.forEach(s => [s.from, s.piece].forEach(id => {
+      if (!id || id in layer) return;
+      layer[id] = id === s.piece && s.from ? layer[s.from] + 1 : 0;
+      ids.push(id);
+    }));
+    const top = [TOP], parts = [...new Set(ids.map(id => byId[id].flow))], at = {}, lanes = [];
+    for (let y = 1; y <= Math.max(...Object.values(layer)); y++) top.push(top[y - 1] + ROW + (room[y - 1] || 0));
+    let left = MARGIN;
+    parts.forEach(part => {
+      const mine = ids.filter(id => byId[id].flow === part), row = id => mine.filter(o => layer[o] === layer[id]);
+      mine.forEach(id => { at[id] = { x: left + LANE_PAD + row(id).indexOf(id) * (BOX_W + SIDE_GAP), y: top[layer[id]] }; });
+      const columns = Math.max(...mine.map(id => row(id).length)), x = left, y = Math.min(...mine.map(id => at[id].y)) - LANE_TOP;
+      lanes.push({ part, x, y, w: 2 * LANE_PAD + columns * BOX_W + (columns - 1) * SIDE_GAP, h: Math.max(...mine.map(id => at[id].y)) + BOX_H + LANE_PAD - y });
+      left += lanes.at(-1).w + LANE_GAP;
+    });
+    return { at, layer, lanes: parts.length >= 2 ? lanes : [] };
+  }
+
+  // The arrow of a step, as the four points of a curve. Between two pieces in one row it arcs over them; between pieces whose facing sides are close it goes from the bottom of one to the top of
+  // the other (up, from the top to the bottom); far below it leaves by the side and arrives from above; otherwise it goes from side to side. Steps between the same two pieces keep apart by SHIFT.
+  function arrowOf(step, i, at) {
+    const a = at[step.from], b = at[step.piece], between = t => (t.from === step.from && t.piece === step.piece) || (t.from === step.piece && t.piece === step.from);
+    const twins = steps.flatMap((t, j) => (between(t) ? [j] : [])), off = twins.length > 1 ? (twins.indexOf(i) ? SHIFT : -SHIFT) : 0;
+    const ax = a.x + BOX_W / 2 + off, bx = b.x + BOX_W / 2 + off, dx = bx - ax, dy = b.y - a.y, down = dy > 0, r = dx > 0;
+    if (!dy) return [{ x: ax, y: a.y }, { x: ax, y: a.y - 90 }, { x: bx, y: b.y - 90 }, { x: bx, y: b.y }];
+    if (Math.abs(dx) - BOX_W < 100) {
+      const start = { x: ax, y: a.y + (down ? BOX_H : 0) }, end = { x: bx, y: b.y + (down ? 0 : BOX_H) }, k = Math.max(30, Math.abs(end.y - start.y) / 2) * (down ? 1 : -1);
+      return [start, { x: start.x, y: start.y + k }, { x: end.x, y: end.y - k }, end];
+    }
+    const sx = r ? a.x + BOX_W : a.x, sy = a.y + BOX_H / 2 + off;
+    if (Math.abs(dy) > 300 && Math.abs(dx) < 800) {
+      const end = { x: bx, y: b.y + (down ? 0 : BOX_H) }, lead = down ? -120 : 120;
+      return [{ x: sx, y: sy }, { x: sx + (r ? 110 : -110), y: sy }, { x: end.x, y: end.y + lead }, end];
+    }
+    const ex = r ? b.x : b.x + BOX_W, ey = b.y + BOX_H / 2 + off, k = Math.min(150, Math.abs(ex - sx) / 2) * (r ? 1 : -1);
+    return [{ x: sx, y: sy }, { x: sx + k, y: sy }, { x: ex - k, y: ey }, { x: ex, y: ey }];
+  }
+
+  // One layout for the room added under each layer. A tag goes on its own arrow at the spot nearest the middle where it covers no box or other tag (with KEEP_X and KEEP_Y of air); the number
+  // of a step with no origin goes on the corner of its piece. It returns where everything is and, when an arrow has no such spot, the layers that arrow lies between (`stuck`).
+  function place(room, sizes) {
+    const { at, layer, lanes } = placePieces(room), taken = Object.values(at).map(p => ({ x: p.x, y: p.y, w: BOX_W, h: BOX_H }));
+    const rectAt = (c, { w, h }) => ({ x: c.x - w / 2, y: c.y - h / 2, w, h }), tagAt = [], curves = [];
+    let stuck = null;
+    steps.forEach((s, i) => {
+      if (s.from) return;
+      tagAt[i] = { x: at[s.piece].x, y: at[s.piece].y };
+      taken.push(rectAt(tagAt[i], sizes[i]));
+    });
+    steps.forEach((s, i) => {
+      if (!s.from) return;
+      const curve = arrowOf(s, i, at), spots = LABEL_SPOTS.map(t => curveAt(curve, t));
+      const found = spots.find(c => !taken.some(o => hits(rectAt(c, sizes[i]), o, KEEP_X, KEEP_Y)));
+      if (!found) stuck ??= [layer[s.from], layer[s.piece]];
+      curves[i] = curve;
+      tagAt[i] = found || spots[0];
+      taken.push(rectAt(tagAt[i], sizes[i]));
+    });
+    return { at, lanes, curves, tagAt, stuck };
+  }
+
+  // The drawing, built once. The tags are measured first (their size does not depend on where they are put); when an arrow has no free spot for its tag, the gap that arrow crosses that has the
+  // least room added grows by ROOM (the one above its row when its two pieces share a row) and everything is placed again, up to MAX_ROOMS times.
+  const drawing = el('div'), svg = svgEl('svg', { width: 1, height: 1 }), motion = svgEl('g');
+  drawing.id = 'storyDrawing';
+  svg.appendChild(svgEl('defs')).innerHTML = '<marker id="story-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>';
+  const tags = steps.map((s, i) => {
+    const tag = el('div', (s.from ? 'stag' : 'stag alone') + (s.fails ? ' fail' : ''), null, el('span', 'num', String(i + 1)), ...(s.from ? [el('div', 'stext', null, el('span', '', plain(s)), ...travelsOf(s, i + 1))] : []));
+    tag.dataset.step = i + 1;
+    return tag;
+  });
+  drawing.append(...tags);
+  $('canvas').appendChild(drawing);
+  const sizes = tags.map(t => ({ w: t.offsetWidth, h: t.offsetHeight })), room = [];
+  let plan = place(room, sizes);
+  for (let tries = 0; plan.stuck && tries < MAX_ROOMS; tries++) {
+    const [low, high] = [...plan.stuck].sort((a, b) => a - b), gaps = low === high ? (low ? [low - 1] : []) : Array.from({ length: high - low }, (_, k) => low + k);
+    if (!gaps.length) break;
+    const tightest = gaps.reduce((least, g) => ((room[g] || 0) < (room[least] || 0) ? g : least));
+    room[tightest] = (room[tightest] || 0) + ROOM;
+    plan = place(room, sizes);
+  }
+  const boxes = new Map(), arrows = [], reach = [];
+  Object.entries(plan.at).forEach(([id, p]) => {
+    const box = el('div', 'sbox', null, el('b', '', byId[id].title), ...(byId[id].meta?.lines?.[0] ? [el('small', '', byId[id].meta.lines[0])] : []));
+    box.dataset.piece = id;
+    box.title = byId[id].title;
+    box.style.left = p.x + 'px'; box.style.top = p.y + 'px';
+    box.onclick = () => openNav(id, true);
+    pressable(box);
+    boxes.set(id, box);
+    reach.push({ x: p.x, y: p.y, w: BOX_W, h: BOX_H });
+  });
+  steps.forEach((s, i) => {
+    const c = plan.tagAt[i], { w, h } = sizes[i];
+    tags[i].style.left = c.x - w / 2 + 'px'; tags[i].style.top = c.y - h / 2 + 'px';
+    reach.push({ x: c.x - w / 2, y: c.y - h / 2, w, h });
+    const curve = plan.curves[i];
+    if (!curve) return;
+    const line = svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`, 'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) });
+    arrows[i] = line;
+    svg.appendChild(line);
+    reach.push(...Array.from({ length: 11 }, (_, k) => curveAt(curve, k / 10)).map(q => ({ x: q.x, y: q.y, w: 0, h: 0 })));
+  });
+  const lanes = plan.lanes.map(l => {
+    const lane = el('div', 'lane', null, el('h3', 'lane-name', flowOf[l.part].title));
+    lane.dataset.part = l.part;
+    lane.style.setProperty('--part', flowOf[l.part].color);
+    Object.assign(lane.style, { left: l.x + 'px', top: l.y + 'px', width: l.w + 'px', height: l.h + 'px' });
+    reach.push(l);
+    return lane;
+  });
+  svg.appendChild(motion);
+  drawing.prepend(...lanes, svg, ...boxes.values());
+  const area = { x0: Math.min(...reach.map(r => r.x)), y0: Math.min(...reach.map(r => r.y)), x1: Math.max(...reach.map(r => r.x + r.w)), y1: Math.max(...reach.map(r => r.y + r.h)) };
+  storyArea = () => (story.hidden ? null : area);
+
+  // What the replay puts on the drawing at `shown`: the boxes of the step, its arrow and its tag are marked (blue, red when it fails) and what comes after is dimmed; the current arrow flows
+  // dashed with a dot travelling along it, and the boxes of the step have a halo that breathes. The motion is SVG animation, which prefers-reduced-motion leaves out.
+  const animate = (parent, attrs) => parent.appendChild(svgEl('animate', { dur: '1.8s', repeatCount: 'indefinite', ...attrs }));
+  function paint() {
+    const k = shown, now = k && steps[k - 1], named = new Set(steps.slice(0, k ?? steps.length).flatMap(s => [s.piece, s.from]));
+    boxes.forEach((box, id) => {
+      const here = !!now && (id === now.piece || id === now.from);
+      mark(box, here, 'aria-current', 'step');
+      box.classList.toggle('failing', here && !!now.fails);
+      box.classList.toggle('later', k !== null && !named.has(id));
+    });
+    steps.forEach((s, i) => [arrows[i], tags[i]].forEach(e => { if (!e) return; mark(e, i + 1 === k, 'aria-current', 'step'); e.classList.toggle('later', k !== null && i + 1 > k); }));
+    motion.replaceChildren();
+    arrows.forEach(line => line?.querySelector('animate')?.remove());
+    if (!now) return;
+    [now.piece, now.from].filter(Boolean).forEach(id => {
+      const p = plan.at[id], halo = motion.appendChild(svgEl('rect', { x: p.x, y: p.y, width: BOX_W, height: BOX_H, rx: 12, class: now.fails ? 'halo fail' : 'halo' }));
+      if (!reduceMotion) { animate(halo, { attributeName: 'stroke-width', values: '8;22;8' }); animate(halo, { attributeName: 'stroke-opacity', values: '.3;0;.3' }); }
+    });
+    const line = arrows[k - 1];
+    if (!line || reduceMotion) return;
+    animate(line, { attributeName: 'stroke-dashoffset', from: 0, to: -28, dur: '1.1s' });
+    const dot = motion.appendChild(svgEl('circle', { r: 5, class: now.fails ? 'pulse fail' : 'pulse' }));
+    dot.appendChild(svgEl('animateMotion', { dur: '1.8s', repeatCount: 'indefinite', path: line.getAttribute('d') }));
+  }
+
+  // The canvas goes where the replay is: the whole drawing for Show all, the step otherwise. The two boxes of the step, its arrow and its tag are put in view beside the panel (the whole window
+  // when it is folded), as large as fits and at most 100%.
   function follow() {
     if (shown === null) return fit();
-    const step = steps[shown - 1], nodes = [step.piece, step.from].map(id => id && nodeEl(id)).filter(Boolean);
-    const tag = canvas.querySelector(`.snum[data-story-step="${shown}"]`);
-    if (!nodeEl(step.piece) || !tag) return;
-    const arrow = (edgeEls.get(tourEdge(step)) || []).filter(e => e.tagName === 'path');
-    const origin = viewEl.getBoundingClientRect();
-    const boxes = [...nodes, tag, ...arrow].map(e => e.getBoundingClientRect()).map(r => ({ x0: (r.left - origin.left - tx) / zoom, y0: (r.top - origin.top - ty) / zoom, x1: (r.right - origin.left - tx) / zoom, y1: (r.bottom - origin.top - ty) / zoom }));
-    const x0 = Math.min(...boxes.map(b => b.x0)), y0 = Math.min(...boxes.map(b => b.y0)), w = Math.max(...boxes.map(b => b.x1)) - x0, h = Math.max(...boxes.map(b => b.y1)) - y0;
+    const s = steps[shown - 1], curve = plan.curves[shown - 1], size = sizes[shown - 1], c = plan.tagAt[shown - 1];
+    const parts = [...[s.piece, s.from].filter(Boolean).map(id => ({ x: plan.at[id].x, y: plan.at[id].y, w: BOX_W, h: BOX_H })), { x: c.x - size.w / 2, y: c.y - size.h / 2, w: size.w, h: size.h },
+      ...(curve ? Array.from({ length: 11 }, (_, k) => curveAt(curve, k / 10)).map(q => ({ x: q.x, y: q.y, w: 0, h: 0 })) : [])];
+    const x0 = Math.min(...parts.map(r => r.x)), y0 = Math.min(...parts.map(r => r.y)), w = Math.max(...parts.map(r => r.x + r.w)) - x0, h = Math.max(...parts.map(r => r.y + r.h)) - y0;
     // the bar to ask Claude (or the card of a run) floats over the bottom of the canvas: the step is kept clear of it
-    const pad = 40, vw = visibleW(), vh = viewEl.clientHeight, bar = [$('runCard'), $('ask')].find(e => e && e.getClientRects().length);
+    const origin = viewEl.getBoundingClientRect(), pad = 40, vw = visibleW(), vh = viewEl.clientHeight, bar = [$('runCard'), $('ask')].find(e => e && e.getClientRects().length);
     const bottom = Math.max(pad, bar ? origin.bottom - bar.getBoundingClientRect().top + 16 : 0), room = vh - pad - bottom;
     const z = clampZ(Math.min(1, (vw - 2 * pad) / w, room / h));
     animateTo(z, (vw - w * z) / 2 - x0 * z, pad + (room - h * z) / 2 - y0 * z);
@@ -213,15 +339,15 @@
     document.body.classList.toggle('story-open', open);
     button.textContent = open ? 'Atlas' : 'Story';
     paintFocus();  // pointing at a piece fades nothing while the story is shown
-    paint();
   };
-  button.onclick = () => show(story.hidden);
+  // the canvas is one for both: leaving the story puts the atlas in view, coming back puts the replay in view
+  button.onclick = () => { const open = story.hidden; show(open); if (open) follow(); else fit(); };
   storyLeave = () => { if (!story.hidden) show(false); };  // the tour and the cards are modes of the canvas too: one at a time
   document.querySelector('header .tools').prepend(button);
   button.after(fold);
   story.replaceChildren(el('h1', '', DATA.story.claim), el('div', 'replay', null, counter, back, next, showAll), ...(phases.length ? [strip] : []), list);
   replay(null, false);
   show(true);
-  fit(0);  // the whole map beside the panel, with no animation
+  fit(0);  // the whole drawing beside the panel, with no animation
 })();
 </script>

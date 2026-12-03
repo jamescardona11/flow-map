@@ -493,15 +493,15 @@
   .deck .tshot img { display:block; width:100%; height:auto; }
   .deck .tshot span { display:block; font-size:11px; color:var(--muted); padding:3px 6px; text-align:left; }
   body.touring #ask { display:none !important; }
-  body:is(.touring, .story-open) .node { opacity:.16; transition:opacity .2s; }  /* the story (story-reader.html) fades the same way: only what it uses comes back */
+  body.touring .node { opacity:.16; transition:opacity .2s; }
   body.touring .node.tstep { opacity:.7; }
   .node .jstep { position:absolute; left:-8px; top:26px; z-index:2; box-sizing:border-box; min-width:22px; height:22px; padding:0 5px; border-radius:11px; background:#e0a63a; color:#111; font:700 12px/22px system-ui; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none; }
   body.touring .node.ton2 { opacity:.7; }
   body.touring .node.ton { opacity:1; }
   body.touring .node.ton .piece { border-color:#e0a63a; box-shadow:0 0 0 4px rgba(224,166,58,.18); }
-  body:is(.touring, .story-open) #svg > path, body:is(.touring, .story-open) .lab { opacity:.1; }
+  body.touring #svg > path, body.touring .lab { opacity:.1; }
   body.touring #svg > path.ton, body.touring .lab.ton { opacity:1; }
-  body:is(.touring, .story-open) .zone { opacity:.35; }
+  body.touring .zone { opacity:.35; }
   .deck .tanswer { color:var(--fg); }
   .deck .tknown { color:#6fcf97; }
   body.studying #ask { display:none !important; }
@@ -1117,7 +1117,7 @@ function path(d, { dashed = false, pending = false, to = null, look = null, edge
 }
 
 let tour = null, tourAt = 0;  // the walkthrough in progress and its step (see `walkthrough` below)
-let storyRepaint = null, storyLeave = null;  // set by story-reader.html when the map has a story: paint it again over what was drawn again; leave it for another mode
+let storyArea = null, storyLeave = null;  // set by story-reader.html when the map has a story: the rectangle of its drawing while it is open (Fit takes it); leave it for another mode
 const edgeEls = new Map();  // edge (or unexplored branch) -> its drawn elements
 // On a large map the arrows between flows are a tangle and the labels cover the thumbnails (and their clicks): the arrows between
 // flows and all the labels are only drawn for the open screen (the dialog lists them all).
@@ -1171,7 +1171,6 @@ function track(key, draw) {
   edgeEls.set(key, els);
   paintArrow(els);
   if (tour && key === tourEdge(tourStep())) tourPaint();
-  storyRepaint?.();
 }
 function drawEdges() {
   DATA.edges.forEach(e => track(e, () => drawEdge(e)));
@@ -1378,8 +1377,9 @@ function bounds() {
   return { x0: x0 - LEFT, y0: y0 - 20, x1: x1 + 60, y1: y1 + 60 };
 }
 function fit(ms) {
-  if (!shownScreens().length) return;
-  const pad = 40, vw = visibleW(), vh = viewEl.clientHeight, b = bounds(), w = b.x1 - b.x0, h = b.y1 - b.y0;
+  const story = storyArea?.();  // while the story is open Fit takes its drawing, not the atlas
+  if (!story && !shownScreens().length) return;
+  const pad = 40, vw = visibleW(), vh = viewEl.clientHeight, b = story || bounds(), w = b.x1 - b.x0, h = b.y1 - b.y0;
   const z = clampZ(Math.min(1, (vw - 2 * pad) / w, (vh - 2 * pad) / h));
   animateTo(z, (vw - w * z) / 2 - b.x0 * z, (vh - h * z) / 2 - b.y0 * z, ms);
 }
@@ -1805,7 +1805,6 @@ function rebuildMap(first = false) {
   applySearchDim();
   if (cur && !$('nav').hidden) renderRails();
   if (cur) nodeEl(cur)?.classList.add('cur');  // the nodes are new: the open screen is marked again
-  storyRepaint?.();
 }
 $('flowSel').onchange = () => {
   const f = DATA.flows.find(x => x.id === $('flowSel').value);
