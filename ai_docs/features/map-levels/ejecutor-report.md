@@ -379,6 +379,24 @@ Seen by eye (supervisor): the capture of step 2 of a four-step journey shows the
 
 Risks seen, no test: `rebuildMap` in the middle of a tour (a hidden flow revealed) clears the numbers until the next step, as it does today with the lit mark; the tour card keeps its words ("Open piece", "Step N of M") on a map of screens; a journey step that crosses flows does not light its arrow (existing behaviour: arrows between flows are drawn only for the open screen).
 
+## Story 16 (`--yolo`: test list pruned by the supervisor)
+
+Commit `0fb2fe9`. Skill and app.
+
+- [x] (1) The check refuses, naming "walkthrough w step N": a `phase` that is not a non-empty text, a first step with no phase while a later step has one, and a phase name that returns after another began; a step with no phase continues the phase before. Only the story walkthrough is judged. Test: `test_refuses_a_story_phase_…` (6 refused rows, 4 passing rows, and the build copying `phase`).
+- [x] (2) A story with phases shows a heading before the first step of each phase, a strip of one chip per phase between the replay controls and the list, and a chip click replays up to that phase's first step. Scenario: `storyGroupsItsStepsByPhase`.
+- [x] (3) A story with no phases shows neither (asserted inside the same scenario, first on the unchanged example).
+
+Evidence: red seen by the supervisor (181 python tests, exactly the 6 refusal rows failing; the scenario FAIL for the missing headings and strip); green run by the supervisor: unittest 181 OK, vitest 146, viewer-check 80 PASS and 0 FAIL, typecheck 48 as before; the two test files have the same `git hash-object` at red and green. Added lines: tests 89, code 35 (+1 doc row).
+
+Deviation, checked in the diff: the shared helper `replayLook` of `tools/viewer-check.ts` changed one selector (`ol[data-steps] > li` became `… > li:not([data-phase])`) so the headings do not count as steps; nothing else of an existing line changed.
+
+Decisions (r18-* in the story file): no frame around the pieces of a phase in the drawing (a piece can appear in two phases); the phase is a field of each step; a step with no phase continues the previous; a returning name is refused; `phase` is not in the instructions of the updater.
+
+Seen by eye (supervisor): the capture of the phased evals story at 1440x900 shows the replay controls, under them the strip Setup, Run, Scoring, then the list with the muted headings SETUP, RUN, SCORING before steps 1, 3 and 6 and steps numbered 1 to 8; the replay stands at step 3 as the chip Run was clicked.
+
+Risks seen, no test: with many phases the chips wrap and scroll away with the replay controls (the aside scrolls); `replayLook` and `replay` both encode the "not a heading" selector; the board's dashed frames around the pieces of a phase are not built.
+
 ## Next step
 
-Next: story 16, steps of a story grouped by phase.
+Next: story 18, the fixed titles of a page in English. Then the rebuild of the real evals map on a copy.
