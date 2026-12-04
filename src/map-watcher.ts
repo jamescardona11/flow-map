@@ -55,6 +55,8 @@ export function createMapWatcher(debounceMs: number) {
   let timer: NodeJS.Timeout | null = null;
   let watchedFolder = "";
   let lastSnapshot = "";
+  // Counts the `changed` events; a page that closed its stream while hidden sends the last one it saw and is told if it missed any.
+  let version = 0;
   // Checking for changes and the app's own writes take turns: a check that ran in the middle of an own write would report it.
   const inTurn = createQueue();
 
@@ -65,7 +67,8 @@ export function createMapWatcher(debounceMs: number) {
       const current = await snapshot(folder);
       if (folder !== watchedFolder || current === lastSnapshot) return;
       lastSnapshot = current;
-      for (const stream of streams) stream.write("event: changed\ndata: {}\n\n");
+      version += 1;
+      for (const stream of streams) stream.write(`event: changed\nid: ${version}\ndata: {}\n\n`);
     });
   }
 
@@ -106,13 +109,15 @@ export function createMapWatcher(debounceMs: number) {
         }
       });
     },
-    addStream(response: http.ServerResponse) {
+    /** `since` is the last version the page saw before it closed its stream; a different one means the map changed meanwhile. */
+    addStream(response: http.ServerResponse, since: string | null) {
       response.writeHead(200, {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-store",
         Connection: "keep-alive",
       });
-      response.write(": connected\n\n");
+      response.write(`: connected\nevent: version\nid: ${version}\ndata: {}\n\n`);
+      if (since !== null && since !== String(version)) response.write(`event: changed\nid: ${version}\ndata: {}\n\n`);
       streams.add(response);
       response.on("close", () => streams.delete(response));
     },

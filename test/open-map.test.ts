@@ -408,15 +408,22 @@ describe("live reload", () => {
     streams = [];
   });
 
-  /** Connects to the update stream, as the open page does; `changes()` counts the `changed` events received. */
-  function connectToUpdates(): Promise<{ changes: () => number }> {
+  /**
+   * Connects to the update stream, as the open page does; `changes()` counts the `changed` events received and `version()` is
+   * the last event id, which the page sends back as `since` when it connects again.
+   */
+  function connectToUpdates(since?: string): Promise<{ changes: () => number; version: () => string | null }> {
+    const query = since === undefined ? "" : `?since=${since}`;
     return new Promise((resolve, reject) => {
-      const request = http.get({ host: "127.0.0.1", port: server.port, path: "/__flowmap-app/events" }, (response) => {
+      const request = http.get({ host: "127.0.0.1", port: server.port, path: `/__flowmap-app/events${query}` }, (response) => {
         streams.push(response);
         if (response.statusCode !== 200) return reject(new Error(`update stream answered ${response.statusCode}`));
         let received = "";
         response.on("data", (chunk: Buffer) => (received += chunk.toString()));
-        resolve({ changes: () => (received.match(/^event: changed$/gm) ?? []).length });
+        resolve({
+          changes: () => (received.match(/^event: changed$/gm) ?? []).length,
+          version: () => [...received.matchAll(/^id: (\d+)$/gm)].at(-1)?.[1] ?? null,
+        });
       });
       request.on("error", reject);
     });
@@ -438,6 +445,24 @@ describe("live reload", () => {
     const html = (await getPage()).body.toString();
     expect(embeddedData(html).title).toBe("After");
     expect(html).toContain("/__flowmap-app/events");
+  });
+
+  it("tells a page that comes back to its tab what changed while it was away, and nothing when nothing did", async () => {
+    const folder = await buildTitledMapFolder({ title: "Before", png: RED_PNG });
+    await openFolder(folder);
+    const shown = await connectToUpdates();
+    expect(await until(() => shown.version() !== null)).toBe(true);
+    const seen = shown.version() as string;
+    streams.at(-1)?.destroy(); // a hidden tab closes its stream: browsers allow six connections per port
+
+    await retitle(folder, "While away");
+    await pause(8 * DEBOUNCE_MS);
+    const back = await connectToUpdates(seen);
+    expect(await until(() => back.changes() === 1)).toBe(true);
+
+    const upToDate = await connectToUpdates(back.version() as string);
+    await pause(8 * DEBOUNCE_MS);
+    expect(upToDate.changes()).toBe(0);
   });
 
   it("sends one update, not one per write, when map.json, images and layout.json are written in a burst", async () => {

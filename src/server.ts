@@ -968,7 +968,7 @@ export async function createServer(options: {
       }
     }
     if (request.method !== "GET") return reply(response, 404);
-    if (rawPath === "/__flowmap-app/events") return mapWatcher.addStream(response);
+    if (rawPath === "/__flowmap-app/events") return mapWatcher.addStream(response, url.searchParams.get("since"));
     if (rawPath === "/__flowmap-app/capture-path") return answerCapturePath(response, url);
     if (rawPath === "/__flowmap-app/history") return answerVersions(response, url);
     if (rawPath === "/__flowmap-app/changes") return answerChanges(response);

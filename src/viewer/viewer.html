@@ -3296,10 +3296,24 @@ openFromHash();
 // a reload would wipe what the designer is writing: with a draft, the page says the map changed and lets them reload when ready
 const hasDraft = () => ['askText', 'nsTitle', 'nsDescription', 'nsAction', 'capTitle', 'capNote', 'rcNote'].some(id => $(id).value !== '' && $(id).value !== sentValues.get($(id)))
   || askImages.length > 0 || !$('groupForm').hidden || annotating || Boolean(pending) || Boolean(editing) || designEdited;
-new EventSource('/__flowmap-app/events').addEventListener('changed', () => {
-  if (hasDraft()) $('mapChanged').hidden = false;
-  else location.reload();
+// The page keeps its update stream open only while its tab is shown: a browser allows six connections per port, and six hidden
+// tabs of the viewer would leave no room to load a piece page or anything else. Coming back, it says which version it saw last.
+let updates = null, lastVersion = null;
+function listenForUpdates() {
+  if (updates || document.hidden) return;
+  updates = new EventSource('/__flowmap-app/events' + (lastVersion === null ? '' : '?since=' + lastVersion));
+  updates.addEventListener('version', e => { lastVersion = e.lastEventId; });
+  updates.addEventListener('changed', () => {
+    if (hasDraft()) $('mapChanged').hidden = false;
+    else location.reload();
+  });
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return listenForUpdates();
+  updates?.close();
+  updates = null;
 });
+listenForUpdates();
 $('mapChangedReload').onclick = () => location.reload();
 </script>
 </body>

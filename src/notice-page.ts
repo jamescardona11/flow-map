@@ -26,7 +26,20 @@ export function buildNoticePage(problem: string): string {
   <p>It will appear here by itself once the file is fixed, or <a href="/choose">choose another map</a>.</p>
 </main>
 <script>
-new EventSource('/__flowmap-app/events').addEventListener('changed', () => location.reload());
+// Open only while the tab is shown: a browser allows six connections per port. Coming back, it says which version it saw last.
+let updates = null, lastVersion = null;
+function listenForUpdates() {
+  if (updates || document.hidden) return;
+  updates = new EventSource('/__flowmap-app/events' + (lastVersion === null ? '' : '?since=' + lastVersion));
+  updates.addEventListener('version', e => { lastVersion = e.lastEventId; });
+  updates.addEventListener('changed', () => location.reload());
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return listenForUpdates();
+  updates?.close();
+  updates = null;
+});
+listenForUpdates();
 </script>
 </body>
 </html>
