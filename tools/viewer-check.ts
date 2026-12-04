@@ -564,6 +564,36 @@ async function arrowProblems(page: Page, story: (typeof EXAMPLE_STORIES)[number]
     return found;
   });
 }
+// Story 30: a story whose pieces are all in one part and that has many layers. A chain of nine layers (stage0 .. stage8) with a side piece beside stage3, stage4 and stage5: 12 pieces, 11 steps,
+// rows of one or two boxes, as the map of the evals story that came out as a column of nine layers. `source` is the map to open and `story` says what it shows, in the shape of EXAMPLE_STORIES.
+const TALL_CHAIN = ["stage0", "stage1", "stage2", "stage3", "stage4", "stage5", "stage6", "stage7", "stage8"];
+const tallStory = () => {
+  const links: [string, string][] = [["stage1", "stage0"], ["stage2", "stage1"], ["stage3", "stage2"], ["side3", "stage2"], ["stage4", "stage3"], ["side4", "stage3"], ["stage5", "stage4"], ["side5", "stage4"],
+    ["stage6", "stage5"], ["stage7", "stage6"], ["stage8", "stage7"]];  // [piece, from], in the order of the steps
+  const ids = [...TALL_CHAIN, "side3", "side4", "side5"];
+  const steps = links.map(([to, from], i) => ({ piece: to, from, text: `Step ${i + 1} hands the work over` }));
+  const source = {
+    nodes: ids.map((id) => piece(id, "Main")), edges: links.map(([to, from]) => ({ from, to, label: "hands over", kind: "call" })),
+    walkthroughs: [{ id: "flow", title: "Flow", steps: steps.map((s) => ({ piece: s.piece, from: s.from, title: s.text, note: "The work moves on.", no_code: "A step of the test: it has no code." })) }],
+    story: { flow: "flow", claim: "The work crosses nine stages" },
+  };
+  const story: (typeof EXAMPLE_STORIES)[number] = { name: "tall-story", claim: source.story.claim, pieces: Object.fromEntries(ids.map((id) => [id, id])), steps };
+  return { source, story };
+};
+// What the reader sees of the boxes and the tags, as rectangles on the screen (all under the same zoom), and the fit zoom the label shows
+const storyRects = (page: Page) => page.evaluate(() => {
+  const box = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  return {
+    zoom: parseInt(document.getElementById("zlabel")!.textContent!, 10),
+    boxes: Object.fromEntries(Array.from(document.querySelectorAll("#storyDrawing .sbox[data-piece]")).map((e) => [e.getAttribute("data-piece")!, box(e)])),
+    tags: Array.from(document.querySelectorAll("#storyDrawing .stag[data-step]")).map((e) => ({ n: Number(e.getAttribute("data-step")), box: box(e) })),
+  };
+});
+// No two boxes overlap and no tag covers a box or another tag
+function crowdingProblems(look: Awaited<ReturnType<typeof storyRects>>): string[] {
+  const things = [...Object.entries(look.boxes).map(([id, b]) => ({ what: `the piece ${id}`, box: b })), ...look.tags.map((t) => ({ what: `the tag of step ${t.n}`, box: t.box }))];
+  return things.flatMap((a, i) => things.slice(i + 1).filter((b) => overlaps(a.box, b.box)).map((b) => `${a.what} is drawn over ${b.what}`));
+}
 // The button that puts the view back: its look and whether a reader can use it
 const resetLook = (page: Page) => settled(page).then(() => page.evaluate(() => {
   const b = document.getElementById("resetLayout") as HTMLButtonElement | null;
@@ -4656,6 +4686,60 @@ const scenarios: Record<string, () => Promise<string>> = {
       }
       if (new Set(looks.map((look) => look.markup)).size !== 6 || looks.some((look) => !look.markup)) problems.push("the six types of the story are not six different drawings");
     } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Story 30: a story whose pieces are all in one part and that has more layers than fit in the height of the canvas is split into columns that follow one another from left to right, each read top to
+  // bottom (the flow goes on at the top of the next column), so that fitted at 1440 x 900 with the panel open it is read at 60% or more (the nine layers in one column came out at 46%).
+  async storyOfOnePartWithManyLayersFillsTheCanvasInColumns() {
+    const problems: string[] = [], { source } = tallStory();
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    try {
+      await until("it opens on its story", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      const look = await storyRects(w.page), chain = TALL_CHAIN.map((id) => ({ id, box: look.boxes[id]! }));
+      if (look.zoom < 60) problems.push(`the story is fitted at ${look.zoom}%, expected 60% or more`);
+      if (chain.some((c) => !c.box)) throw new Error(`the drawing has the boxes ${JSON.stringify(Object.keys(look.boxes))}, expected the nine stages`);
+      if (new Set(chain.map((c) => Math.round(c.box.x))).size < 2) problems.push("the nine layers are drawn in one column");
+      // read in the order of the flow: down a column, then at the top of the next column, to the right of the one before (a column is wider than a box)
+      chain.slice(1).forEach((c, i) => {
+        const before = chain[i]!.box, dx = c.box.x - before.x, sameColumn = Math.abs(dx) <= 1.5;
+        if (sameColumn && !(c.box.y > before.y)) problems.push(`${c.id} is not below ${chain[i]!.id} in its column`);
+        if (!sameColumn && !(dx > before.w && c.box.y < before.y)) problems.push(`${c.id} does not go on at the top of the next column to the right of ${chain[i]!.id}: it is ${shown(from(c.box, before))} from it`);
+      });
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // In the columns of story 30 no two boxes overlap, no tag covers a box and every arrow still leaves and arrives on the faces that look at the other box; a story that fits in one column (the evals
+  // story, six layers, 70% in one column) is drawn as before, in one column. A story with lanes is drawn as before: storyIsLaidOutInLanesByPart.
+  async storyInColumnsKeepsBoxesTagsAndArrowsClean() {
+    const problems: string[] = [], evals = EXAMPLE_STORIES[0]!, tall = tallStory();
+    const evalsRows: Record<string, number> = { console: 0, gateway: 1, catalog: 2, worker: 2, runner: 3, replay: 4, scorers: 4, store: 4, judge: 5 };
+    const cases = [
+      { what: "the story of nine layers in columns", source: tall.source, story: tall.story, columns: true },
+      { what: "the evals story in one part, six layers", source: await readExample("evals-story"), story: evals, columns: false },
+    ];
+    for (const c of cases) {
+      const root = await storyRoot();
+      const w = await openedMap(root, await buildPiecesMap(root, c.source));
+      const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
+      try {
+        await until("it opens on its story", () => storyIsShown(w.page));
+        await canvasAtRest(w.page);
+        const look = await storyRects(w.page);
+        // without this the clean look of a column would prove nothing: the chain of stages must be in two columns or more (a side piece sits beside its stage, so the chain is what is counted)
+        if (c.columns && new Set(TALL_CHAIN.map((id) => Math.round(look.boxes[id]?.x ?? NaN))).size < 2) say("the nine layers are drawn in one column");
+        crowdingProblems(look).forEach(say);
+        (await tagsAwayFromTheirArrows(w.page, 4)).forEach(say);
+        (await arrowProblems(w.page, c.story, true)).forEach(say);
+        if (!c.columns) {  // one column: each row of the layers is on one line and below the one before
+          const tops = (row: number) => Object.keys(evalsRows).filter((id) => evalsRows[id] === row).map((id) => look.boxes[id]?.y ?? NaN);
+          for (let row = 1; row <= 5; row++) if (!(Math.min(...tops(row)) > Math.max(...tops(row - 1)))) say(`row ${row} is not below row ${row - 1}`);
+        }
+      } finally { await w.close(); }
+    }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },

@@ -19,4 +19,5 @@ UI: none new; the boxes, the arrows and the tags keep the look of `ui/boards/Can
 
 ## Decisions
 - r31-columns-by-canvas: the number of columns follows the shape of the canvas at the time the story is opened (assumption: the reader sees the story at that size; the earlier decision r28-no-relayout-on-resize stays, so a window resized later keeps the layout).
+- r31-fewest-columns: the story uses the fewest columns whose fit zoom reaches 60% at the size of the canvas known when it is opened (the window minus the 340 px of the panel, which is still hidden then, so its width is a constant and not `offsetWidth`); if no number of columns reaches 60%, it uses the number that gives the highest zoom (supervisor, `--yolo`). So the evals story of six layers (about 70% in one column) stays in one column. The columns are consecutive layers, `COLUMN_GAP` 120 px apart; an arrow that goes from the end of a column to the top of the next may cross other boxes (accepted for now, the check asks for faces and no overlap).
 - r31-60-percent: the fit zoom of the evals story must be at least 60% (supervisor, `--yolo`; the user, 3 Dec 2026, on the 46% drawing: "se ve muy apiñado").

@@ -4,6 +4,8 @@
      travels; the number of a step with no origin sits on its piece. When the pieces are in two or more parts, each part is a lane: a dashed square with the name of the part around its boxes.
      The place of everything is worked out here from the steps alone (nothing is stored, nothing is random, the order the map was loaded in does not matter): x by part in the order the parts
      first appear in the steps, y by layer (a piece sits one row below the piece that first calls it), and a tag that would cover a box or another tag slides along its arrow until it is free.
+     When all the pieces are in one part and the layers do not fit the canvas at a readable size, the layers are split into columns that follow one another from left to right (each read top to
+     bottom, the flow going on at the top of the next one): the fewest columns whose fit reaches READABLE_ZOOM at the size of the canvas when the story is opened, or else the number that fits largest.
      The atlas is hidden while the story is open (one CSS rule, `visibility`, so its measures stay); nothing of the atlas is marked or moved by the story.
      The reader can drag a box (past DRAG_PX, at any zoom) and, by the top strip `.lane-grip` of a lane, a whole part: the arrows, their tags and the lanes are drawn again from the new places while it
      moves, and the places stay in memory while the map is open (the button Reset layout of the canvas puts them back and fits the drawing; nothing is saved to disk).
@@ -118,12 +120,14 @@
 
   // The measures of the drawing, in canvas pixels (the design board CanvasLevels): a box, the space between boxes of one row, between lanes and between rows, the padding of a lane, the room a tag
   // keeps from a box and from another tag, and the room that is added under a row when a tag has no free spot.
-  const BOX_W = 230, BOX_H = 80, SIDE_GAP = 40, LANE_GAP = 74, ROW = 180, LANE_PAD = 48, LANE_TOP = 60, MARGIN = 60, TOP = 70, SHIFT = 16, ROOM = 40, MAX_ROOMS = 16, KEEP_X = 14, KEEP_Y = 10;
+  const BOX_W = 230, BOX_H = 80, SIDE_GAP = 40, LANE_GAP = 74, ROW = 180, LANE_PAD = 48, LANE_TOP = 60, MARGIN = 60, TOP = 70, SHIFT = 16, ROOM = 40, MAX_ROOMS = 16, KEEP_X = 14, KEEP_Y = 10, COLUMN_GAP = 120, READABLE_ZOOM = .6, PANEL_W = 340;  // COLUMN_GAP: the room for the arrows that go from the end of a column to the top of the next; PANEL_W is the width of #story in CSS
+  let across = 1;  // the columns the layers of a story of one part are cut into (chosen once, when the story is opened)
   const mark = (e, on, name, value = '') => { if (on) e.setAttribute(name, value); else e.removeAttribute(name); };
   const hits = (a, b, kx = 0, ky = 0) => a.x < b.x + b.w + kx && a.x + a.w > b.x - kx && a.y < b.y + b.h + ky && a.y + a.h > b.y - ky;
 
   // Where each piece goes: a layer for each piece (the first piece in layer 0, each new piece one layer below the piece that first calls it), a lane for each part in the order the parts first
-  // appear, and in a lane and layer the pieces side by side. `room[y]` is the height added under layer y. A lane is the square of its boxes with LANE_PAD around them.
+  // appear, and in a lane and layer the pieces side by side. `room[y]` is the height added under layer y. A lane is the square of its boxes with LANE_PAD around them. With one part the layers
+  // are cut into `across` columns of as many layers each (the first rows of a column at TOP, a column to the right of the one before); with two or more parts there is one column.
   function placePieces(room) {
     const ids = [], layer = {};
     steps.forEach(s => [s.from, s.piece].forEach(id => {
@@ -131,12 +135,15 @@
       layer[id] = id === s.piece && s.from ? layer[s.from] + 1 : 0;
       ids.push(id);
     }));
-    const top = [TOP], parts = [...new Set(ids.map(id => byId[id].flow))], at = {}, lanes = [];
-    for (let y = 1; y <= Math.max(...Object.values(layer)); y++) top.push(top[y - 1] + ROW + (room[y - 1] || 0));
+    const top = [TOP], parts = [...new Set(ids.map(id => byId[id].flow))], at = {}, lanes = [], last = Math.max(...Object.values(layer)), per = Math.ceil((last + 1) / across), column = y => Math.floor(y / per);
+    for (let y = 1; y <= last; y++) top.push(column(y) > column(y - 1) ? TOP : top[y - 1] + ROW + (room[y - 1] || 0));
+    const wide = c => Math.max(...Array.from({ length: last + 1 }, (_, y) => (column(y) === c ? ids.filter(id => layer[id] === y).length : 0)));
+    const shift = [0];
+    for (let c = 1; c <= column(last); c++) shift.push(shift[c - 1] + wide(c - 1) * BOX_W + (wide(c - 1) - 1) * SIDE_GAP + COLUMN_GAP);
     let left = MARGIN;
     parts.forEach(part => {
       const mine = ids.filter(id => byId[id].flow === part), row = id => mine.filter(o => layer[o] === layer[id]);
-      mine.forEach(id => { at[id] = { x: left + LANE_PAD + row(id).indexOf(id) * (BOX_W + SIDE_GAP), y: top[layer[id]] }; });
+      mine.forEach(id => { at[id] = { x: left + LANE_PAD + shift[column(layer[id])] + row(id).indexOf(id) * (BOX_W + SIDE_GAP), y: top[layer[id]] }; });
       const columns = Math.max(...mine.map(id => row(id).length)), x = left, y = Math.min(...mine.map(id => at[id].y)) - LANE_TOP;
       lanes.push({ part, x, y, w: 2 * LANE_PAD + columns * BOX_W + (columns - 1) * SIDE_GAP, h: Math.max(...mine.map(id => at[id].y)) + BOX_H + LANE_PAD - y });
       left += lanes.at(-1).w + LANE_GAP;
@@ -193,7 +200,7 @@
       tagAt[i] = found || spots[0];
       taken.push(rectAt(tagAt[i], sizes[i]));
     });
-    return { at, lanes, curves, tagAt, stuck };
+    return { at, layer, lanes, curves, tagAt, stuck };
   }
 
   // The drawing, built once. The tags are measured first (their size does not depend on where they are put); when an arrow has no free spot for its tag, the gap that arrow crosses that has the
@@ -208,14 +215,43 @@
   });
   drawing.append(...tags);
   $('canvas').appendChild(drawing);
-  const sizes = tags.map(t => ({ w: t.offsetWidth, h: t.offsetHeight })), room = [], moved = {};  // `moved`: the places the reader dragged boxes to, by piece, in canvas pixels
-  let plan = place(room, sizes);
-  for (let tries = 0; plan.stuck && tries < MAX_ROOMS; tries++) {
-    const [low, high] = [...plan.stuck].sort((a, b) => a - b), gaps = low === high ? (low ? [low - 1] : []) : Array.from({ length: high - low }, (_, k) => low + k);
-    if (!gaps.length) break;
-    const tightest = gaps.reduce((least, g) => ((room[g] || 0) < (room[least] || 0) ? g : least));
-    room[tightest] = (room[tightest] || 0) + ROOM;
-    plan = place(room, sizes);
+  const sizes = tags.map(t => ({ w: t.offsetWidth, h: t.offsetHeight })), moved = {};  // `moved`: the places the reader dragged boxes to, by piece, in canvas pixels
+  // The whole drawing: the rectangle of everything it holds (the one Fit takes), from a plan.
+  const extentOf = p => {
+    const reach = [...Object.values(p.at).map(q => ({ x: q.x, y: q.y, w: BOX_W, h: BOX_H })), ...p.lanes];
+    steps.forEach((s, i) => {
+      const c = p.tagAt[i], { w, h } = sizes[i];
+      reach.push({ x: c.x - w / 2, y: c.y - h / 2, w, h });
+      if (p.curves[i]) reach.push(...Array.from({ length: 11 }, (_, k) => curveAt(p.curves[i], k / 10)).map(q => ({ x: q.x, y: q.y, w: 0, h: 0 })));
+    });
+    return { x0: Math.min(...reach.map(r => r.x)), y0: Math.min(...reach.map(r => r.y)), x1: Math.max(...reach.map(r => r.x + r.w)), y1: Math.max(...reach.map(r => r.y + r.h)) };
+  };
+  const settle = () => {
+    const added = [];
+    let found = place(added, sizes);
+    for (let tries = 0; found.stuck && tries < MAX_ROOMS; tries++) {
+      const [low, high] = [...found.stuck].sort((a, b) => a - b), gaps = low === high ? (low ? [low - 1] : []) : Array.from({ length: high - low }, (_, k) => low + k);
+      if (!gaps.length) break;
+      const tightest = gaps.reduce((least, g) => ((added[g] || 0) < (added[least] || 0) ? g : least));
+      added[tightest] = (added[tightest] || 0) + ROOM;
+      found = place(added, sizes);
+    }
+    return { room: added, plan: found };
+  };
+  // The zoom Fit would give a drawing at the size the canvas has now, beside the panel (which is still hidden, so its width is not read from the page).
+  const fitZoom = a => {
+    const pad = 40, free = viewEl.clientWidth - PANEL_W - 24, vw = free > 0 ? free : viewEl.clientWidth;
+    return clampZ(Math.min(1, (vw - 2 * pad) / (a.x1 - a.x0), (viewEl.clientHeight - 2 * pad) / (a.y1 - a.y0)));
+  };
+  let { room, plan } = settle();
+  if (!plan.lanes.length) {  // one part: the fewest columns that fit at READABLE_ZOOM, or else the number that fits largest
+    let best = { z: fitZoom(extentOf(plan)), room, plan, columns: 1 };
+    for (across = 2; best.z < READABLE_ZOOM && across <= Math.max(...Object.values(plan.layer)) + 1; across++) {
+      const tried = settle(), z = fitZoom(extentOf(tried.plan));
+      if (z > best.z) best = { z, ...tried, columns: across };
+    }
+    ({ room, plan } = best);
+    across = best.columns;
   }
   // The elements are made once and `draw` puts them where `plan` says: the room added under the layers stays as the first layout left it, so a box that is dragged never makes another one jump.
   const boxes = new Map(), arrows = [];
@@ -243,26 +279,19 @@
   let area;
   function draw() {
     plan = place(room, sizes);
-    const reach = [];
     boxes.forEach((box, id) => {
       const p = plan.at[id];
       box.style.left = p.x + 'px'; box.style.top = p.y + 'px';
-      reach.push({ x: p.x, y: p.y, w: BOX_W, h: BOX_H });
     });
     steps.forEach((s, i) => {
       const c = plan.tagAt[i], { w, h } = sizes[i];
       tags[i].style.left = c.x - w / 2 + 'px'; tags[i].style.top = c.y - h / 2 + 'px';
-      reach.push({ x: c.x - w / 2, y: c.y - h / 2, w, h });
       const curve = plan.curves[i];
       if (!curve) return;
       arrows[i].setAttribute('d', `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`);
-      reach.push(...Array.from({ length: 11 }, (_, k) => curveAt(curve, k / 10)).map(q => ({ x: q.x, y: q.y, w: 0, h: 0 })));
     });
-    plan.lanes.forEach((l, k) => {
-      Object.assign(lanes[k].style, { left: l.x + 'px', top: l.y + 'px', width: l.w + 'px', height: l.h + 'px' });
-      reach.push(l);
-    });
-    area = { x0: Math.min(...reach.map(r => r.x)), y0: Math.min(...reach.map(r => r.y)), x1: Math.max(...reach.map(r => r.x + r.w)), y1: Math.max(...reach.map(r => r.y + r.h)) };
+    plan.lanes.forEach((l, k) => Object.assign(lanes[k].style, { left: l.x + 'px', top: l.y + 'px', width: l.w + 'px', height: l.h + 'px' }));
+    area = extentOf(plan);
   }
   draw();
   storyArea = () => (story.hidden ? null : area);
