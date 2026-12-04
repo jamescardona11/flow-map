@@ -1342,7 +1342,8 @@ function applyView() {
 const visibleW = () => {  // the reading panel of a piece (pieces-reader) and the panel of the story take the same room
   const reader = document.getElementById('reader'), story = document.getElementById('story');
   const panel = !$('nav').hidden ? $('nav') : reader && !reader.hidden ? reader : story && story.offsetWidth ? story : null;
-  return viewEl.clientWidth - (panel ? panel.offsetWidth + 24 : 0);
+  const free = viewEl.clientWidth - (panel ? panel.offsetWidth + 24 : 0);
+  return free > 0 ? free : viewEl.clientWidth;  // a panel that takes the whole window (a narrow one) leaves nothing to centre on: the map is not squeezed to nothing
 };
 function cancelAnim() { cancelAnimationFrame(animId); }
 function animateTo(nz, ntx, nty, ms = 320) {

@@ -407,6 +407,22 @@ const atlasGeometry = (page: Page) => page.evaluate(() => JSON.stringify({
   arrows: Array.from(document.querySelectorAll("#svg path[data-from][data-to]")).map((e) => e.getAttribute("d")),
   labels: Array.from(document.querySelectorAll<HTMLElement>("#canvas .lab")).map((e) => [e.offsetLeft, e.offsetTop]),
 }));
+// The page of a piece is a panel with a handle on its left edge: an element with the role separator and this label, that a pointer drags and the arrow keys move.
+const READER_HANDLE = '[role="separator"][aria-label="Resize the page of the piece"]';
+const readerWidth = (page: Page) => page.evaluate(() => document.getElementById("reader")!.offsetWidth);
+// the room the board counts as free. `visibleW` is a const of the page, so it is read by an indirect eval (it is not a property of window)
+const freeWidth = (page: Page) => page.evaluate(() => (0, eval)("visibleW()") as number);
+// The reader's pointer: down on the handle, drag to x, up. False when the page has no handle to grab.
+async function dragReaderHandle(page: Page, toX: number): Promise<boolean> {
+  const at = await page.evaluate((selector: string) => { const r = document.querySelector(selector)?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; }, READER_HANDLE);
+  if (!at) return false;
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(toX, at.y, { steps: 8 });
+  await page.mouse.up();
+  return true;
+}
+const openPage = (page: Page, id: string) => page.evaluate((x: string) => (globalThis as unknown as { openNav(id: string, fresh: boolean): void }).openNav(x, true), id);
 const REPLAY_KEYS = { Next: "ArrowRight", Back: "ArrowLeft", "Show all": "Escape" };
 async function replayPress(page: Page, how: "buttons" | "keys", move: keyof typeof REPLAY_KEYS) {
   if (how === "keys") return page.keyboard.press(REPLAY_KEYS[move]);
@@ -2426,6 +2442,125 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (m.free > m.view - m.readerW) throw new Error(`the board counts ${m.free}px free with the reader open, but only ${m.view - m.readerW}px are`);
       return "ok";
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+  },
+  // The page of a piece is a panel the reader resizes with a real pointer on its left edge (above the iframe) or with the arrow keys on the handle: between 360 px and 80% of the window,
+  // the canvas keeps what is left, and the width stays for the next piece and after Close. Below 900 px the panel takes the whole window, with no handle and Close reachable.
+  async readerPanelResizes() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, { nodes: [piece("a", "Main"), piece("b", "Main")], edges: [{ from: "a", to: "b", label: "y", kind: "call" }],
+      glossary: [{ id: "g", term: "term", def: "A word." }] }));
+    const page = w.page, WINDOW = 1440;
+    const setView = (view: string) => page.evaluate((v: string) => (globalThis as unknown as { setView(v: string): void }).setView(v), view);
+    // the panel is `px` wide and the board counts as free what is left of the canvas
+    const widthIs = async (what: string, px: number) => {
+      await until(`${what}: the panel is ${px}px wide`, async () => Math.abs((await readerWidth(page)) - px) <= 1, 1500).catch(() => null);
+      const [now, free, view] = [await readerWidth(page), await freeWidth(page), await page.evaluate(() => document.getElementById("view")!.clientWidth)];
+      if (Math.abs(now - px) > 1) say(`${what}: the panel is ${now}px wide, expected ${px}px`);
+      else if (Math.abs(free - (view - px - 24)) > 1) say(`${what}: the board counts ${free}px free, expected ${view - px - 24}px (the canvas ${view}px, the panel ${px}px and a margin of 24px)`);
+    };
+    try {
+      await until("the pieces are drawn", () => page.evaluate(() => document.querySelectorAll("#canvas .node").length >= 2));
+      await openPage(page, "a");
+      await until("the page of a opens", () => page.evaluate(() => !document.getElementById("reader")!.hidden));
+      if (!(await page.locator(READER_HANDLE).count())) throw new Error(`the page of a piece has no handle (no element with role "separator" labelled "Resize the page of the piece")`);
+      if ((await page.getAttribute(READER_HANDLE, "tabindex")) !== "0") say("the handle is not focusable (tabindex is not 0)");
+
+      await dragReaderHandle(page, 700);
+      await widthIs("dragging the edge to x=700", WINDOW - 700);
+      await setView("glossary");  // a sheet stops at the edge of the panel
+      const edges = await page.evaluate(() => ({ sheet: document.getElementById("sheet")!.getBoundingClientRect().right, reader: document.getElementById("reader")!.getBoundingClientRect().left }));
+      if (edges.sheet > edges.reader + 1) say(`with the panel at 740px the Glossary sheet reaches x=${edges.sheet} and the panel starts at x=${edges.reader}`);
+      await setView("explain");
+      await dragReaderHandle(page, 0);
+      await widthIs("dragging the edge past the left of the window", Math.round(WINDOW * 0.8));
+      await dragReaderHandle(page, WINDOW - 10);
+      await widthIs("dragging the edge past the minimum", 360);
+
+      await page.locator(READER_HANDLE).focus();
+      await page.keyboard.press("ArrowRight");
+      await widthIs("ArrowRight at the minimum", 360);
+      for (const [key, px] of [["ArrowLeft", 384], ["ArrowLeft", 408], ["ArrowLeft", 432], ["ArrowRight", 408], ["ArrowLeft", 432]] as const) {
+        await page.keyboard.press(key);
+        await widthIs(`${key} on the handle`, px);
+      }
+
+      await openPage(page, "b");  // the next piece, and then the same panel closed and opened again
+      await until("the page of b opens", () => page.evaluate(() => document.getElementById("reader")!.dataset.piece === "b"));
+      await widthIs("the next piece", 432);
+      await pressButton(page, "Close");
+      await openPage(page, "a");
+      await until("the page of a opens again", () => page.evaluate(() => !document.getElementById("reader")!.hidden));
+      await widthIs("the page reopened after Close", 432);
+
+      await page.setViewportSize({ width: 800, height: 700 });
+      await until("the panel takes the narrow window", async () => (await readerWidth(page)) === 800, 1500).catch(() => null);
+      const narrow = await page.evaluate((selector: string) => {
+        const close = Array.from(document.querySelectorAll("#reader header button")).find((b) => b.textContent?.trim() === "Close") as HTMLElement | undefined, c = close?.getBoundingClientRect();
+        return { width: document.getElementById("reader")!.offsetWidth, handle: !!document.querySelector(selector)?.getClientRects().length,
+          closeReachable: !!close && !!c && c.left >= 0 && c.right <= innerWidth && c.top >= 0 && c.bottom <= innerHeight && document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)?.closest("button") === close };
+      }, READER_HANDLE);
+      if (narrow.width !== 800) say(`at 800px of window the panel is ${narrow.width}px wide, expected the whole window`);
+      if (narrow.handle) say("at 800px of window the handle is still shown");
+      if (!narrow.closeReachable) say("at 800px of window the Close button is not inside the window or something covers it");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The piece that is selected stays in the part of the canvas the panel leaves free, on the atlas and on the drawing of the story: when its page opens (the canvas moves only if the
+  // panel covers it) and when the panel is widened. Close and Escape give the canvas its whole room again.
+  async readerKeepsTheSelectedPieceInView() {
+    const problems: string[] = [];
+    const cases = [
+      { name: "atlas", story: false, source: { nodes: ["a", "b", "c", "d"].map((id) => piece(id, "Main")), edges: [["a", "b"], ["b", "c"], ["c", "d"]].map(([from, to]) => ({ from, to, label: "y", kind: "call" })) } },
+      { name: "story", story: true, source: await readExample("evals-story") },
+    ];
+    for (const { name, story, source } of cases) {
+      const root = await storyRoot(), w = await openedMap(root, await buildPiecesMap(root, source)), page = w.page;
+      const say = (problem: string) => problems.push(`${name}: ${problem}`);
+      const pieces = () => page.evaluate((onStory: boolean) => Array.from(document.querySelectorAll<HTMLElement>(onStory ? "#storyDrawing .sbox[data-piece]" : "#canvas .node"))
+        .map((e) => ({ id: onStory ? e.dataset.piece! : e.id.replace(/^node-/, ""), left: e.getBoundingClientRect().left })).sort((a, b) => a.left - b.left), story);
+      const boxOf = (id: string) => page.evaluate(({ id, onStory }: { id: string; onStory: boolean }) => {
+        const e = onStory ? document.querySelector(`#storyDrawing .sbox[data-piece="${id}"]`) : document.getElementById("node-" + id), r = e?.getBoundingClientRect();
+        return { left: r?.left ?? 0, right: r?.right ?? 0, panel: document.getElementById("reader")!.getBoundingClientRect().left, view: document.getElementById("view")!.getBoundingClientRect().left };
+      }, { id, onStory: story });
+      // the canvas is at rest when the piece stops moving (the move is animated)
+      const atRest = async (id: string) => { let last = ""; for (let i = 0; i < 20; i++) { const now = JSON.stringify(await boxOf(id)); if (now === last) return; last = now; await new Promise((r) => setTimeout(r, 200)); } };
+      const inFreePart = async (what: string, id: string) => {
+        await atRest(id);
+        const b = await boxOf(id);
+        if (b.left < b.view - 1 || b.right > b.panel + 1) say(`${what}: the piece ${id} is at x=${Math.round(b.left)}..${Math.round(b.right)} and the free part of the canvas is x=${Math.round(b.view)}..${Math.round(b.panel)}`);
+      };
+      const open = async (id: string) => { await openPage(page, id); await until(`the page of ${id} opens`, () => page.evaluate((x: string) => document.getElementById("reader")!.dataset.piece === x, id)); };
+      try {
+        await until("the map is drawn", () => (story ? storyIsShown(page) : page.evaluate(() => document.querySelectorAll("#canvas .node").length >= 4)));
+        const room = await freeWidth(page), order = await pieces(), left = order[0]!.id, right = order.at(-1)!.id;
+        if (left === right) { say("fixture: the pieces are not laid out side by side"); continue; }
+
+        const before = await boxOf(left);
+        await open(left);
+        await atRest(left);
+        const after = await boxOf(left);
+        if (before.right + 24 > after.panel) say(`fixture: the leftmost piece ${left} is already under the panel at its default width`);
+        else if (Math.abs(after.left - before.left) > 1) say(`the canvas moved (${Math.round(before.left)} to ${Math.round(after.left)}) to show the piece ${left}, which the panel did not cover`);
+
+        await open(right);
+        await inFreePart(`opening the page of ${right}`, right);
+        if (await dragReaderHandle(page, 440)) await inFreePart(`widening the panel to 1000px with ${right} selected`, right);
+        else say("the page of a piece has no handle to resize it");
+
+        for (const how of ["the Close button", "Escape"]) {
+          if (how === "Escape") await open(right);
+          if (how === "Escape") await page.keyboard.press("Escape"); else await pressButton(page, "Close");
+          const closed = await page.evaluate(() => ({ shown: document.getElementById("reader")!.getClientRects().length > 0 }));
+          if (closed.shown) say(`${how} did not close the page`);
+          const free = await freeWidth(page);
+          if (Math.abs(free - room) > 1) say(`after ${how} the board counts ${free}px free, expected the ${room}px it had before the page opened`);
+        }
+      } finally { await w.close(); }
+    }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
   },
   // With the reading panel open the sheets use the room the sheet has: wide Critical cards with labelled chips, and the Glossary as a definition list
   async sheetsFitBesideTheReader() {

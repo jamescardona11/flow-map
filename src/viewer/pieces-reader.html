@@ -1,7 +1,8 @@
 <!-- A map of pieces: the reading panel of a piece and the presentation of a walkthrough. Appended to the viewer page by map-page.ts;
      it only uses the viewer's own functions (openNav, tourShow, tourEnd), it does not edit its markup. -->
 <style>
-  #reader { position:fixed; top:var(--bar-h); right:0; bottom:0; z-index:25; width:min(780px, 64vw); display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line2); box-shadow:-18px 0 48px rgba(0,0,0,.45); }
+  :root { --reader-w:min(780px, 64vw); }  /* the width of the panel: the handle changes it, and what the panel covers reads it */
+  #reader { position:fixed; top:var(--bar-h); right:0; bottom:0; z-index:25; width:var(--reader-w); display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line2); box-shadow:-18px 0 48px rgba(0,0,0,.45); }
   #reader header { min-height:0; padding:10px 14px; gap:10px; flex-wrap:nowrap; border-bottom:1px solid var(--line); background:var(--panel); }
   #reader .rtype { font:600 11px system-ui; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); }
   #reader .sessionUpdate { display:flex; gap:8px; align-items:center; }
@@ -10,6 +11,12 @@
   #reader iframe { flex:1; width:100%; border:0; background:var(--bg); }
   /* the page of the piece shows a diagram enlarged: the iframe takes the window, above every layer of the viewer (#fullLayer is 50) */
   #reader.zoomed { z-index:60; }
+  #readerHandle { position:absolute; left:-6px; top:0; bottom:0; width:12px; z-index:2; cursor:ew-resize; touch-action:none; outline:none; }
+  #readerHandle::after { content:""; position:absolute; left:5px; top:50%; width:3px; height:44px; margin-top:-22px; border-radius:2px; background:var(--line2); }
+  #readerHandle:hover::after, #readerHandle:focus-visible::after, #readerHandle.on::after { background:var(--accent); }
+  #reader.zoomed #readerHandle { display:none; }
+  /* a narrow window has no room to share: the panel takes it whole and there is nothing to resize */
+  @media (max-width:900px) { #reader { left:0; width:auto; box-shadow:none; } #readerHandle { display:none; } }
   #reader.zoomed iframe { position:fixed; inset:0; width:100%; height:100%; z-index:21; }  /* above the header of the reader (z-index 20) */
   /* a step of a walkthrough moves: something travels along the lit arrow and the piece that receives it answers */
   #svg .packet { fill:#ffd27a; filter:drop-shadow(0 0 6px #e0a63a); pointer-events:none; }
@@ -25,8 +32,8 @@
   #crumbs b { color:var(--fg); font-weight:600; }
   #crumbs button { border-radius:999px; padding:3px 10px; font-size:12px; }
   /* the panel takes the room it covers: a sheet and the centred bars stop at its edge */
-  body.reading #sheet { right:min(780px, 64vw); }
-  body.reading #crumbs { left:calc((100vw - min(780px, 64vw)) / 2); }
+  body.reading #sheet { right:var(--reader-w); }
+  body.reading #crumbs { left:calc((100vw - var(--reader-w)) / 2); }
   .node .badge.tag { cursor:pointer; }
   .node .badge.tag:hover { color:var(--fg); border-color:var(--accent); }
   .node .chip.in { border-color:var(--accent); color:var(--accent); }
@@ -107,6 +114,42 @@ addEventListener('message', e => {
   const frame = $('reader').querySelector('iframe');
   if (frame && e.source === frame.contentWindow && typeof e.data?.flowMapZoom === 'boolean') setReaderZoomed(e.data.flowMapZoom);
 });
+// The handle on the left edge of the panel: a pointer drags it, the arrow keys move it 24 px a step. The width is a CSS variable on the page,
+// so the next piece opens at the same width while the map stays open. It lives in the panel but is not part of what openReader and closeReader replace.
+const R_MIN = 360, R_STEP = 24, readerHandle = el('div');
+readerHandle.id = 'readerHandle'; readerHandle.tabIndex = 0;
+readerHandle.setAttribute('role', 'separator'); readerHandle.setAttribute('aria-orientation', 'vertical'); readerHandle.setAttribute('aria-label', 'Resize the page of the piece'); readerHandle.setAttribute('aria-valuemin', R_MIN);
+const showReaderW = w => { readerHandle.setAttribute('aria-valuemax', Math.round(innerWidth * .8)); readerHandle.setAttribute('aria-valuenow', w); };
+function setReaderW(px) {
+  const w = Math.min(Math.round(innerWidth * .8), Math.max(R_MIN, px));
+  document.documentElement.style.setProperty('--reader-w', w + 'px');
+  showReaderW(w);
+}
+// the box of the piece selected: its box in the drawing of the story while that is shown, its card on the atlas otherwise
+const pieceOnCanvas = id => {
+  const box = [...document.querySelectorAll('#storyDrawing .sbox')].find(n => n.dataset.piece === id);
+  return box && box.getClientRects().length ? box : nodeEl(id);
+};
+// The map stays where the reader left it. It moves only when the panel covers the piece, and only sideways, the least that shows it.
+function keepPieceInView() {
+  const n = $('reader').hidden ? null : pieceOnCanvas($('reader').dataset.piece);
+  if (!n) return;
+  const box = n.getBoundingClientRect(), over = box.right + 24 - $('reader').getBoundingClientRect().left;
+  if (over > 0) animateTo(zoom, tx - Math.min(over, box.left - 24), ty);
+}
+{
+  let dragging = false;
+  readerHandle.onpointerdown = e => { dragging = true; readerHandle.classList.add('on'); readerHandle.setPointerCapture(e.pointerId); };
+  readerHandle.onpointermove = e => { if (dragging) setReaderW(innerWidth - e.clientX); };
+  readerHandle.onpointerup = () => { dragging = false; readerHandle.classList.remove('on'); keepPieceInView(); };
+  readerHandle.onkeydown = e => {
+    const grow = { ArrowLeft: R_STEP, ArrowRight: -R_STEP }[e.key];
+    if (!grow) return;
+    e.preventDefault(); e.stopPropagation();  // the keys of a walkthrough or an overlay are not for the handle
+    setReaderW($('reader').offsetWidth + grow); keepPieceInView();
+  };
+  addEventListener('resize', () => { const kept = parseFloat(document.documentElement.style.getPropertyValue('--reader-w')); if (kept) setReaderW(kept); });
+}
 function closeReader() { setReaderZoomed(false); $('reader').hidden = true; $('reader').replaceChildren(); document.body.classList.remove('reading'); }
 function openReader(id) {
   if (!$('reader').hidden && $('reader').dataset.piece === id) return;  // the same piece again: its page is not loaded twice
@@ -121,16 +164,14 @@ function openReader(id) {
   // A piece with an inside offers the same entry as its card on the board, so the reader is not a dead end.
   const inside = s.meta.opens ? screens.filter(x => x.flow === s.meta.opens).length : 0;
   const enter = s.meta.opens ? Object.assign(el('button', 'enter', `Open · ${inside} ${inside === 1 ? 'piece' : 'pieces'} inside`), { onclick: () => enterLevel(s) }) : null;
-  $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ...(enter ? [enter] : []), ...entry, close), frame);
+  $('reader').replaceChildren(el('header', '', null, el('span', 'rtype', s.meta.type), el('span', 'rtitle', s.title), ...(enter ? [enter] : []), ...entry, close), frame, readerHandle);
   $('reader').hidden = false; $('reader').dataset.piece = id; document.body.classList.add('reading');
   paintSessionUpdate(); liveControl?.refresh();
   closeNav();
-  // The map stays where the reader left it. It moves only when the panel covers the piece, and only sideways, the least that shows it.
+  showReaderW($('reader').offsetWidth);
+  keepPieceInView();
   const n = nodeEl(id);
-  if (!n) return;
-  const box = n.getBoundingClientRect(), over = box.right + 24 - $('reader').getBoundingClientRect().left;
-  if (over > 0) animateTo(zoom, tx - Math.min(over, box.left - 24), ty);
-  replay(n, 'flash');
+  if (n) replay(n, 'flash');
 }
 const drawerOpenNav = openNav;
 openNav = (id, ...rest) => isPiecePage(id) ? openReader(id) : (closeReader(), drawerOpenNav(id, ...rest));

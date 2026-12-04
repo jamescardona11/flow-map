@@ -23,3 +23,5 @@ UI: none new; the panel keeps its look, it gets a handle on its left edge.
 - r29-width-kept-in-session: the width is kept while the map stays open, not across a reload (assumption: as r26-fold-key).
 - r29-min-max: 360 px to 80% of the window (assumption: below 360 the sequence drawing does not fit, above 80% the canvas is gone).
 - r29-keyboard-handle: the handle takes the arrow keys, 24 px a step (assumption: a drag-only control cannot be used from the keyboard).
+- r29-narrow-whole-window: below 900 px of window the panel takes the whole window, with no handle and Close reachable, as the design board does (`left:0; width:auto`); the width kept for wider windows is not changed by it (supervisor, `--yolo`, 3 Dec 2026). The room the board counts as free (`visibleW`) falls back to the whole canvas when the panel leaves none.
+- r29-story-stays-in-view: the selected piece stays in the free part of the canvas also while the story is drawn: the box in `#storyDrawing` takes the place of the atlas card (supervisor, `--yolo`, 3 Dec 2026).
