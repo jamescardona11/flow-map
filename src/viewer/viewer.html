@@ -229,6 +229,8 @@
   .node img { display:block; background:#000; border-radius:10px; border:2px solid var(--c); object-fit:contain; width:100%; }
   .node:hover img, .node.cur img { filter:brightness(1.15); box-shadow:0 0 0 3px var(--c); }
   /* A piece of a system (meta.kind = "piece"): a compact card. Its type sets --t; the diagram shows on request. */
+  .type-icon { position:static; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; color:var(--muted); }
+  .node .tag.kind .type-icon { width:14px; height:14px; align-self:center; }
   .node .tag.kind span { font-size:10px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
   .node .piece { --t:var(--line2); display:block; position:relative; box-sizing:border-box; border:1.5px solid var(--t); border-radius:12px; background:var(--panel); transition:background .12s, border-color .12s; }
   .node:hover .piece, .node.cur .piece { background:var(--panel2); border-color:var(--accent); }
@@ -1202,6 +1204,23 @@ const scheduleEdges = id => {
 // A chip opens its images inside the card; a piece with nothing to show offers to ask for a graphic.
 const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', rule: 'Rule', screen: 'Real screen' };
 const MEDIA_KINDS = { screen: 'Flow map', diagram: 'Diagram' };
+// The icon of a type of piece, one stroke in a 24 x 24 box, drawn beside the tag of its card and in its box of the story (story-reader.html uses `typeIcon` too). It is decoration: the type is
+// in the tag. A diagram and a real screen have none; a type that is not known gets the icon of a service, like its tag.
+const TYPE_ICONS = {
+  service: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  database: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  external: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9a4.5 4.5 0 0 1 .5 9.5z"/>',
+  actor: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/>',
+  note: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+  rule: '<path d="M12 4v16M7 20h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
+};
+function typeIcon(type) {
+  const kind = PIECE_TYPES[type] ? type : 'service';
+  if (!TYPE_ICONS[kind]) return null;
+  const icon = svgEl('svg', { class: 'type-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false', 'data-icon': kind });
+  icon.innerHTML = TYPE_ICONS[kind];
+  return icon;
+}
 const mediaOpen = new Map();  // piece id -> { kind, i }: the image open in its card
 const mediaOf = s => {
   const own = (s.meta.media || []).filter(x => byId[x.ref] && MEDIA_KINDS[x.kind]);
@@ -1279,7 +1298,7 @@ function drawNodes() {
   shownScreens().forEach(s => {
     const p = pos[s.id];
     const tag = s.meta?.kind === 'piece'
-      ? el('div', 'tag kind', null, el('span', '', PIECE_TYPES[s.meta.type] || PIECE_TYPES.service))
+      ? el('div', 'tag kind', null, ...[typeIcon(s.meta.type)].filter(Boolean), el('span', '', PIECE_TYPES[s.meta.type] || PIECE_TYPES.service))
       : el('div', 'tag', null, el('span', '', s.id), el('b', '', s.title), ...(s.status === 'changed' ? [el('span', 'pill', 'changed')] : []));
     tag.title = s.title;
     const img = thumbImg(thumbOf(s));

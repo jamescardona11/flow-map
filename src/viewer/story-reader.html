@@ -69,9 +69,11 @@
   #storyDrawing .lane-grip { position:absolute; left:0; right:0; top:0; height:44px; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; border-radius:18px 18px 0 0; }
   #storyDrawing .lane-grip:hover { background:color-mix(in srgb, var(--part) 10%, transparent); }
   #storyDrawing .lane-name { position:absolute; right:20px; top:16px; max-width:calc(100% - 40px); margin:0; text-align:right; font:700 13px/1.25 system-ui; letter-spacing:.09em; text-transform:uppercase; color:var(--part); text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); }
-  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:230px; height:80px; display:flex; flex-direction:column; justify-content:center; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; touch-action:none; user-select:none; transition:opacity .2s, border-color .2s; }
+  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:230px; height:80px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; touch-action:none; user-select:none; transition:opacity .2s, border-color .2s; }
+  #storyDrawing .sbox .type-icon { width:26px; height:26px; }
+  #storyDrawing .sbox .sname { flex:1; min-width:0; }
   #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:600 14.5px/1.3 var(--mono); overflow-wrap:anywhere; }
-  #storyDrawing .sbox small { margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
+  #storyDrawing .sbox small { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
   #storyDrawing .sbox:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #storyDrawing .sbox[aria-current] { border-color:var(--accent); }
   #storyDrawing .sbox.failing[aria-current] { border-color:var(--fail); }
@@ -218,7 +220,7 @@
   // The elements are made once and `draw` puts them where `plan` says: the room added under the layers stays as the first layout left it, so a box that is dragged never makes another one jump.
   const boxes = new Map(), arrows = [];
   Object.keys(plan.at).forEach(id => {
-    const box = el('div', 'sbox', null, el('b', '', byId[id].title), ...(byId[id].meta?.lines?.[0] ? [el('small', '', byId[id].meta.lines[0])] : []));
+    const box = el('div', 'sbox', null, ...[typeIcon(byId[id].meta?.type)].filter(Boolean), el('div', 'sname', null, el('b', '', byId[id].title), ...(byId[id].meta?.lines?.[0] ? [el('small', '', byId[id].meta.lines[0])] : [])));
     box.dataset.piece = id;
     box.title = byId[id].title;
     box.onclick = () => openNav(id, true);

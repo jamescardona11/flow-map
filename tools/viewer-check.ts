@@ -572,6 +572,37 @@ const resetLook = (page: Page) => settled(page).then(() => page.evaluate(() => {
   return { shown: b.getClientRects().length > 0, text: (b.textContent ?? "").trim(), inert: b.disabled || b.getAttribute("aria-disabled") === "true", opacity: Number(getComputedStyle(b).opacity), at: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
 }));
 
+// The icon of a type of piece, on a card of the atlas (inside its tag) or on a box of the story (inside the box): what a reader and a screen reader get from it, and whether it covers the text.
+// `texts` are the elements the icon must not cover, found inside the box (the first one with text of its own); `holder` is where the icon must sit.
+type IconRect = { x: number; y: number; w: number; h: number };
+type IconLook = { id: string; icons: number; type: string | null; markup: string; hidden: string | null; focusable: string | null; named: boolean; text: string; icon: IconRect | null; holder: IconRect; texts: (IconRect | null)[] };
+const iconLooks = (page: Page, where: { boxes: string; holder: string | null; texts: string[] }) => page.evaluate((w) => Array.from(document.querySelectorAll<HTMLElement>(w.boxes)).map((box): IconLook => {
+  const holder = w.holder ? box.querySelector(w.holder)! : box, icon = holder.querySelector("svg"), rect = (e: Element | null) => { const r = e?.getBoundingClientRect(); return r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; };
+  return {
+    id: box.getAttribute("data-piece") ?? box.id.replace(/^node-/, ""), icons: holder.querySelectorAll("svg").length, type: icon?.getAttribute("data-icon") ?? null, markup: icon?.innerHTML ?? "",
+    hidden: icon?.getAttribute("aria-hidden") ?? null, focusable: icon?.getAttribute("focusable") ?? null, named: !!icon && (!!icon.querySelector("title") || icon.hasAttribute("aria-label") || icon.hasAttribute("aria-labelledby")),
+    text: (holder.textContent ?? "").replace(/\s+/g, " ").trim(), icon: rect(icon), holder: rect(holder)!,
+    texts: w.texts.map((sel) => rect(Array.from(box.querySelectorAll(sel)).find((e) => (e.textContent ?? "").trim() !== "" && !e.querySelector("svg")) ?? null)),
+  };
+}), where);
+// `fill` is the share of the height of its holder that the icon takes (it must be sized, not left at the 300 x 150 of a bare svg); `leftOfText`: the icon comes before the first text.
+function iconProblems(look: IconLook, type: string, fill: [number, number], leftOfText: boolean): string[] {
+  const bad: string[] = [], at = look.id, { icon, holder } = look;
+  if (look.icons !== 1 || !icon) return [`${at}: has ${look.icons} icons, expected 1`];
+  if (look.type !== type) bad.push(`${at}: the icon is "${look.type}", expected "${type}"`);
+  if (look.hidden !== "true" || look.focusable !== "false") bad.push(`${at}: the icon is not hidden from a screen reader (aria-hidden=${look.hidden}, focusable=${look.focusable})`);
+  if (look.named) bad.push(`${at}: the icon has a name of its own (a title or a label), so a screen reader would say it twice`);
+  const share = icon.h / holder.h;
+  if (icon.w <= 0 || share < fill[0] || share > fill[1]) bad.push(`${at}: the icon is ${icon.w} x ${icon.h} in a holder ${holder.h} high, expected ${fill[0]} to ${fill[1]} of its height`);
+  if (icon.x < holder.x - 1 || icon.y < holder.y - 1 || icon.x + icon.w > holder.x + holder.w + 1 || icon.y + icon.h > holder.y + holder.h + 1) bad.push(`${at}: the icon sticks out of ${JSON.stringify(holder)}: ${JSON.stringify(icon)}`);
+  look.texts.forEach((t, i) => {
+    if (!t) return bad.push(`${at}: text ${i} was not found next to the icon`);
+    if (icon.x < t.x + t.w && t.x < icon.x + icon.w && icon.y < t.y + t.h && t.y < icon.y + icon.h) bad.push(`${at}: the icon covers text ${i}`);
+  });
+  if (leftOfText && look.texts[0] && icon.x >= look.texts[0].x) bad.push(`${at}: the icon is not at the left of the name`);
+  return bad;
+}
+
 const scenarios: Record<string, () => Promise<string>> = {
   // SP1: a map that was never linked can still ask Claude (the app's own worker)
   async unlinkedCanAsk() {
@@ -4562,6 +4593,68 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("the atlas is shown after the reload", async () => !(await storyIsShown(w.page)));
       await canvasAtRest(w.page);
       if (JSON.stringify(await atlasPieces(w.page)) !== JSON.stringify(cards)) say("after a reload the atlas has a card in the place it was dragged to, the reset did not clear what was saved");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Each card of the atlas carries, in its tag, a small icon of the type of its piece: a different one for each of the six types, hidden from a screen reader, with the text of the tag as it was
+  // and the icon not covering the tag or the name. What the icon looks like is not judged; its type is `data-icon`. (A type the skill does not know cannot be built into a map, so the icon
+  // a card falls back to is not tried here.)
+  async atlasCardsCarryAnIconOfTheirType() {
+    const problems: string[] = [];
+    const TYPES = { svc: ["service", "Service"], db: ["database", "Data store"], ext: ["external", "External"], who: ["actor", "Client"], memo: ["note", "Note"], law: ["rule", "Rule"] } as Record<string, [string, string]>;
+    const source = {
+      nodes: Object.entries(TYPES).map(([id, [type]]) => piece(id, "Main", type === "rule" ? { type, table: { question: "Is it free?", cases: [{ when: "the order has no items", result: "free" }] } }
+        : type === "database" ? { type, entities: [{ name: "orders", fields: ["id · uuid"] }] } : { type })),
+      edges: [{ from: "who", to: "svc", label: "x", kind: "call" }, { from: "svc", to: "db", label: "x", kind: "write" }, { from: "svc", to: "ext", label: "x", kind: "call" }, { from: "svc", to: "law", label: "x", kind: "call" }],
+    };
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    try {
+      await until("the atlas is drawn", async () => (await w.page.locator(".node").count()) === 6);
+      await canvasAtRest(w.page);
+      const looks = await iconLooks(w.page, { boxes: "#canvas .node", holder: ".tag.kind", texts: [".tag.kind span", ".name"] });
+      for (const look of looks) {
+        const [type, label] = TYPES[look.id]!;
+        problems.push(...iconProblems(look, type, [0.4, 1.01], false));
+        if (look.text !== label) problems.push(`${look.id}: the tag says "${look.text}", expected "${label}"`);
+      }
+      if (new Set(looks.map((look) => look.markup)).size !== 6 || looks.some((look) => !look.markup)) problems.push("the six icons are not six different drawings");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Each box of the story carries the icon of the type of its piece at the left of its name and line (the same icons as the atlas), hidden from a screen reader; the box says only its name and
+  // its line, keeps its 230 x 80 proportion, and the icon does not cover the name or the line or push them out of the box.
+  async storyBoxesCarryTheIconOfTheirPiece() {
+    const problems: string[] = [];
+    const evals = await readExample("evals-story");
+    const TYPES: Record<string, string> = { console: "actor", gateway: "service", catalog: "note", worker: "service", runner: "service", replay: "external", scorers: "rule", judge: "external", store: "database" };
+    const bare = (n: { id: string; view: string; title: string; lines: string[] }, extra: object) => piece(n.id, n.view, { title: n.title, lines: n.lines, ...extra });  // a note and a rule need only the parts of their own type
+    const nodes = (evals.nodes as { id: string; view: string; title: string; lines: string[] }[]).map((n) => n.id === "catalog" ? bare(n, { type: "note" }) : n.id === "scorers"
+      ? bare(n, { type: "rule", table: { question: "Is it counted?", cases: [{ when: "the metric is declared", result: "counted" }] } }) : n);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, { ...evals, nodes }));
+    try {
+      await until("it opens on its story", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      const looks = await iconLooks(w.page, { boxes: "#storyDrawing .sbox[data-piece]", holder: null, texts: ["b", "small"] });
+      if (looks.length !== Object.keys(TYPES).length) problems.push(`the story draws ${looks.length} boxes, expected ${Object.keys(TYPES).length}`);
+      const shape = await w.page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll<HTMLElement>("#storyDrawing .sbox[data-piece]")).map((e) => {
+        const r = e.getBoundingClientRect(), name = e.querySelector("b")!;
+        return [e.dataset.piece!, { ratio: r.width / r.height, button: e.getAttribute("role") === "button" && !e.hasAttribute("aria-label"), clipped: name.scrollHeight > name.clientHeight + 1 }];
+      })));
+      for (const look of looks) {
+        const node = (nodes as { id: string; title: string; lines: string[] }[]).find((n) => n.id === look.id)!;
+        problems.push(...iconProblems(look, TYPES[look.id]!, [0.1, 0.4], true));
+        if (look.text.replace(/\s+/g, "") !== (node.title + node.lines[0]).replace(/\s+/g, "")) problems.push(`${look.id}: the box says "${look.text}", expected the name and the line only`);
+        const s = shape[look.id]!;
+        if (Math.abs(s.ratio - 230 / 80) > 0.02) problems.push(`${look.id}: the box is ${s.ratio.toFixed(2)} wide for each unit high, expected ${(230 / 80).toFixed(2)}`);
+        if (!s.button) problems.push(`${look.id}: the box is not a button with its own text as its name`);
+        if (s.clipped) problems.push(`${look.id}: its name is cut off`);
+        look.texts.forEach((t, i) => { if (t && (t.x < look.holder.x - 1 || t.x + t.w > look.holder.x + look.holder.w + 1)) problems.push(`${look.id}: text ${i} is out of the box`); });
+      }
+      if (new Set(looks.map((look) => look.markup)).size !== 6 || looks.some((look) => !look.markup)) problems.push("the six types of the story are not six different drawings");
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
