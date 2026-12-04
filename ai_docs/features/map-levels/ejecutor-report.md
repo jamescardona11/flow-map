@@ -530,5 +530,8 @@ Built in this order: 22 (a piece takes the part of the system its view names), 2
 - `viewer.html` (about 3,300 lines) and `tools/viewer-check.ts` (about 4,900) keep growing; `story-reader.html` mixes layout, drawing and replay.
 - `moved` (story) and `custom` (atlas) are two maps of positions with the same shape.
 
+### Story 30 (added after the user saw the story at 46%: "se ve muy apiñado")
+A story with one part and many layers is split into columns: the fewest columns whose fit zoom reaches 60% at the size known when the story opens (`097b8f1`). On the evals map it now opens at 62% in two columns (it was 46% in one). Stories with lanes, or that already fit, are drawn as before. Evidence: `node tools/viewer-check.ts` 98 PASS, `npm test` 146, unittest 185, typecheck 48 known. Risk seen, no test: an arrow from the end of a column to the top of the next can cross boxes (step 10 on the evals map); `decisions.json` of the folder has no entry for r31.
+
 ### Next step
 Open questions for the user: a part legend that dims the other parts (in the design board, in no story yet), whether to push and how to split the PRs, whether to publish the design page as a private artifact, and restarting the viewer on port 9999 (it still runs code from 24 Nov).
