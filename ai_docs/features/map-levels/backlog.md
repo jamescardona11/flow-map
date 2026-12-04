@@ -37,3 +37,4 @@ Done for the whole backlog: the evals map (monobloco, `ai_docs/features/evals-fr
 27. As a reader of a system map, I want the story drawn as a clean diagram on the infinite canvas, with each part of the system as a lane, so that I follow one flow, see which part each piece belongs to, and still pan and zoom like in the atlas. Requires: #24, #25
 28. As a reader of a system map, I want to resize the panel with the page of a piece, so that it does not hide the map while I read it. Requires: #6
 29. The pieces of the story can be dragged and one button puts everything back (Requires: #27)
+30. A story with one part fills the canvas instead of a narrow column (Requires: #27)
