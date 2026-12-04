@@ -495,3 +495,40 @@ Not done (the other findings of the review): BE2 (blank reasons pass the gate), 
 ## Next step
 
 The four findings the user chose are closed. What is left is the user's: `/cc-review` again on `dd0d4ef..HEAD` if they want to confirm the fixes, the decisions ST6 (`story.flow`), SP5 and SP6, the live updater test with a real session, and the push or PR decision (SP4 proposes four stacked PRs and a new branch name). The two layout polishes and the other findings above have no story yet.
+
+## Stories 22 to 29 (canvas round, `--yolo`: test lists pruned by the supervisor, not read by the user)
+
+Built in this order: 22 (a piece takes the part of the system its view names), 23 (squares around the pieces of a part), 24 (the story as a mode of the atlas canvas), 25 (fold the story panel, follow the step, name the part on each line), 27 (the story drawn as its own diagram on the canvas, lanes by part), 28 (the page of a piece is a panel the reader resizes), 29 (drag pieces and parts, one Reset layout button, arrows routed by the faces that look at each other), 26 (icons by type, in the atlas card and in the box of the story). The supervisor ran the red check and the green check of each story himself (fingerprint of the test file before and after, full viewer-check, `npm test`, unittest, typecheck, leftover scan) and committed by explicit paths. Nothing was pushed or merged.
+
+### Evidence at the last commit (`60ced64`)
+- `node tools/viewer-check.ts`: 96 PASS, 0 FAIL (87 before this round).
+- `npm test`: 146 passed. `python3 -m unittest discover -s skill/tests`: 185 OK.
+- `npm run typecheck`: 48 errors, the same known ones, all in `tools/viewer-check.ts`.
+- Looked at in a real browser (Playwright) on the evals map rebuilt in a scratch copy: the story at the fit zoom, at a step (100%), after dragging a box, and the icons. The design board (`ui/boards/CanvasLevels.html`) was checked with the contrast and target-size script in each state: no failures.
+
+### Decisions taken (each is in its story file under Decisions)
+- 25/27: one canvas means one surface, not the atlas cards faded; the story keeps its own drawing and the atlas is hidden with `visibility:hidden` (user, 3 Dec 2026).
+- 27: lanes only when the pieces of the story are in two or more parts; pressing Atlas fits the atlas back; no relayout on resize; animations are SVG (SMIL) because the replay scenarios wait for CSS animations to finish.
+- 27: roomier sizes after the user's "muy compacto y estrecho": boxes 230x80, lanes 400 apart, rows 180 apart, tags up to 330 px.
+- 28: below 900 px the panel takes the whole window and has no handle; in the story the box of the piece stays in view.
+- 29: positions of the story are kept in memory, not saved; Reset layout acts at once with no confirm (also in the atlas, where it removes the saved layout); one case of `storyArrowsFaceTheBoxTheyLinkTo` was impossible and was changed by the supervisor.
+- 26: the story boxes carry the icon too; `diagram` and `screen` get none; an unknown type falls back to the service icon (code decision, no test: the skill rejects other types).
+
+### Risks seen, no test
+- The session map (five arrows between the same two rows) stacks its tags and the arrows cross; fitted to a whole story the drawing is about 50%, so the text is small until a step is chosen.
+- Dragging a lane by its top strip can be blocked where an arrow tag sits on the strip; the strip can be grabbed elsewhere.
+- Where "Reset layout" sits above the hint line is not tested (the hint is hidden under 1480 px).
+- Tests larger than the code in stories 26, 28 and 29 (browser scenarios with several assertions each).
+
+### Not verified
+- The live updater with a real `claude -p` (only simulated), a screen reader, touch and mobile widths below 900 px beyond the panel scenario.
+- The original maps in monobloco (`evals-framework/flow-map`, `flow-map/emr-visor`) were never written; the rebuilt evals map lives in a scratch copy.
+- Nothing is pushed. About 60 local commits ahead; the earlier review suggested four stacked PRs and renaming the branch.
+
+### Refactor suggestions (reported by the executors, not done)
+- A `kindOf(type)` helper for the three copies of the type fallback; `visibleW` as a small `panelOnTheCanvas()`; one shared constant for the 24 px panel margin.
+- `viewer.html` (about 3,300 lines) and `tools/viewer-check.ts` (about 4,900) keep growing; `story-reader.html` mixes layout, drawing and replay.
+- `moved` (story) and `custom` (atlas) are two maps of positions with the same shape.
+
+### Next step
+Open questions for the user: a part legend that dims the other parts (in the design board, in no story yet), whether to push and how to split the PRs, whether to publish the design page as a private artifact, and restarting the viewer on port 9999 (it still runs code from 24 Nov).
