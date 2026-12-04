@@ -523,7 +523,7 @@ Built in this order: 22 (a piece takes the part of the system its view names), 2
 ### Not verified
 - The live updater with a real `claude -p` (only simulated), a screen reader, touch and mobile widths below 900 px beyond the panel scenario.
 - The original maps in monobloco (`evals-framework/flow-map`, `flow-map/emr-visor`) were never written; the rebuilt evals map lives in a scratch copy.
-- Nothing is pushed. About 60 local commits ahead; the earlier review suggested four stacked PRs and renaming the branch.
+- Nothing is pushed. 181 local commits ahead of `origin/main` (no upstream is set for the branch `feat/link-session-from-app`); the earlier review suggested four stacked PRs and renaming the branch.
 
 ### Refactor suggestions (reported by the executors, not done)
 - A `kindOf(type)` helper for the three copies of the type fallback; `visibleW` as a small `panelOnTheCanvas()`; one shared constant for the 24 px panel margin.
