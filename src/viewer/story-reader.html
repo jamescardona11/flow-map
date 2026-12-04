@@ -180,10 +180,15 @@
     return [{ x: sx, y: sy }, { x: sx + k, y: sy }, { x: ex - k, y: ey }, { x: ex, y: ey }];
   }
 
-  // One layout for the room added under each layer. A tag goes on its own arrow at the spot nearest the middle where it covers no box or other tag (with KEEP_X and KEEP_Y of air); the number
-  // of a step with no origin goes on the corner of its piece. It returns where everything is and, when an arrow has no such spot, the layers that arrow lies between (`stuck`).
+  // One layout for the room added under each layer. A tag goes on its own arrow at the spot nearest the middle where it covers no box, no strip of a part (the handle that drags it) and no other tag
+  // (with KEEP_X and KEEP_Y of air); the number of a step with no origin goes on the corner of its piece. An arrow that would go through a box is bent over it, under it or round it, the least
+  // that leaves it clear and gives its tag a spot. It returns where everything is and, when an arrow has no such spot, the layers that arrow lies between (`stuck`).
+  const STRIP_H = 44, BENDS = [[0, -140], [0, 140], [0, -260], [0, 260], [-200, 0], [200, 0], [-330, 0], [330, 0]];  // STRIP_H is the height of .lane-grip in CSS; BENDS: [x, y] moved by the two inner points of a curve
+  const bend = (c, [dx, dy]) => [c[0], { x: c[1].x + dx, y: c[1].y + dy }, { x: c[2].x + dx, y: c[2].y + dy }, c[3]];
   function place(room, sizes) {
     const { at, layer, lanes } = placePieces(room), taken = Object.values(at).map(p => ({ x: p.x, y: p.y, w: BOX_W, h: BOX_H }));
+    const clear = c => !Array.from({ length: 21 }, (_, k) => curveAt(c, 0.06 + k * 0.044)).some(q => Object.values(at).some(p => q.x > p.x + 2 && q.x < p.x + BOX_W - 2 && q.y > p.y + 2 && q.y < p.y + BOX_H - 2));
+    lanes.forEach(l => taken.push({ x: l.x, y: l.y, w: l.w, h: STRIP_H }));
     const rectAt = (c, { w, h }) => ({ x: c.x - w / 2, y: c.y - h / 2, w, h }), tagAt = [], curves = [];
     let stuck = null;
     steps.forEach((s, i) => {
@@ -193,8 +198,12 @@
     });
     steps.forEach((s, i) => {
       if (!s.from) return;
-      const curve = arrowOf(s, i, at), spots = LABEL_SPOTS.map(t => curveAt(curve, t));
-      const found = spots.find(c => !taken.some(o => hits(rectAt(c, sizes[i]), o, KEEP_X, KEEP_Y)));
+      const base = arrowOf(s, i, at), spotsOf = c => LABEL_SPOTS.map(t => curveAt(c, t));
+      const freeOn = c => spotsOf(c).find(q => !taken.some(o => hits(rectAt(q, sizes[i]), o, KEEP_X, KEEP_Y)));
+      // the first curve that is clear and gives its tag a spot; else the curve of the arrow as it was if its tag has one; else the first curve that is clear (the tag then has no spot: `stuck`)
+      const options = [base, ...BENDS.map(b => bend(base, b))].filter(clear), withSpot = options.find(freeOn);
+      const curve = withSpot || (freeOn(base) ? base : options[0] || base), found = freeOn(curve);
+      const spots = spotsOf(curve);
       if (!found) stuck ??= [layer[s.from], layer[s.piece]];
       curves[i] = curve;
       tagAt[i] = found || spots[0];
@@ -241,7 +250,7 @@
   // The zoom Fit would give a drawing at the size the canvas has now, beside the panel (which is still hidden, so its width is not read from the page).
   const fitZoom = a => {
     const pad = 40, free = viewEl.clientWidth - PANEL_W - 24, vw = free > 0 ? free : viewEl.clientWidth;
-    return clampZ(Math.min(1, (vw - 2 * pad) / (a.x1 - a.x0), (viewEl.clientHeight - 2 * pad) / (a.y1 - a.y0)));
+    return clampZ(Math.min(1, (vw - 2 * pad) / (a.x1 - a.x0), (viewEl.clientHeight - pad - roomUnderFit(pad)) / (a.y1 - a.y0)));
   };
   let { room, plan } = settle();
   if (!plan.lanes.length) {  // one part: the fewest columns that fit at READABLE_ZOOM, or else the number that fits largest

@@ -1398,12 +1398,17 @@ function bounds() {
   const y0 = Math.min(...boxes.map(b => b.y), ...visibleFlows().map(f => f.top ?? Infinity)), y1 = Math.max(...boxes.map(b => b.y + b.h));
   return { x0: x0 - LEFT, y0: y0 - 20, x1: x1 + 60, y1: y1 + 60 };
 }
+// the button that puts the layout back sits over the bottom left corner: what Fit shows stays above it, so the room under the drawing is at least `pad`, or as much as the button needs
+function roomUnderFit(pad) {
+  const reset = $('resetLayout');
+  return Math.max(pad, reset.getClientRects().length ? viewEl.getBoundingClientRect().bottom - reset.getBoundingClientRect().top + 12 : 0);
+}
 function fit(ms) {
   const story = storyArea?.();  // while the story is open Fit takes its drawing, not the atlas
   if (!story && !shownScreens().length) return;
-  const pad = 40, vw = visibleW(), vh = viewEl.clientHeight, b = story || bounds(), w = b.x1 - b.x0, h = b.y1 - b.y0;
-  const z = clampZ(Math.min(1, (vw - 2 * pad) / w, (vh - 2 * pad) / h));
-  animateTo(z, (vw - w * z) / 2 - b.x0 * z, (vh - h * z) / 2 - b.y0 * z, ms);
+  const pad = 40, vw = visibleW(), vh = viewEl.clientHeight, b = story || bounds(), w = b.x1 - b.x0, h = b.y1 - b.y0, room = vh - pad - roomUnderFit(pad);
+  const z = clampZ(Math.min(1, (vw - 2 * pad) / w, room / h));
+  animateTo(z, (vw - w * z) / 2 - b.x0 * z, pad + (room - h * z) / 2 - b.y0 * z, ms);
 }
 // follows the dialog: if the chosen screen falls outside the visible area (or is covered by the dialog), the map scrolls to it
 function selectOnMap(id) {

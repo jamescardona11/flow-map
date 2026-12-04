@@ -4743,6 +4743,54 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // Three parts side by side, as the EMR story: an arrow that goes from the first part to the third along a row where the second part has a box, and a wide tag between two boxes that stand
+  // next to each other in a row. The arrow goes round the box in the middle, no tag covers a box or the strip of a part (the handle that drags it), the tags are still on their arrows, and Fit keeps
+  // the drawing above the button that resets the layout, which sits over the bottom left corner of the canvas.
+  async storyAcrossPartsGoesRoundTheBoxesBetweenAndKeepsTagsOffTheStrips() {
+    const problems: string[] = [], long = "Hands the finished record over to the other part so that it is kept there", tail = ["deep1", "deep2", "deep3", "deep4"];  // the first part goes on down, so the drawing is taller than the canvas
+    const source = {
+      nodes: [piece("user", "Left"), piece("left", "Left"), piece("left2", "Left"), piece("mid", "Mid"), piece("right", "Right"), ...tail.map((id) => piece(id, "Left"))],
+      edges: [{ from: "user", to: "left", label: "o", kind: "call" }, { from: "left", to: "left2", label: "a", kind: "call" }, { from: "left", to: "mid", label: "b", kind: "call" }, { from: "left", to: "right", label: "c", kind: "call" },
+        { from: "left2", to: "right", label: "d", kind: "call" }, { from: "left2", to: "mid", label: "e", kind: "call" }, ...tail.map((id, i) => ({ from: i ? tail[i - 1]! : "left2", to: id, label: "f", kind: "call" }))],
+      walkthroughs: [{ id: "flow", title: "Flow", steps: [{ piece: "left", from: "user", title: "The work starts", note: "It begins.", no_code: "A step of the test." }, { piece: "left2", from: "left", title: long, note: "n", no_code: "x" },
+        { piece: "mid", from: "left", title: long, note: "n", no_code: "x" }, { piece: "right", from: "left", title: long, note: "n", no_code: "x" }, { piece: "right", from: "left2", title: long, note: "n", no_code: "x" },
+        { piece: "mid", from: "left2", title: long, note: "n", no_code: "x" },
+        ...tail.map((id, i) => ({ piece: id, from: i ? tail[i - 1]! : "left2", title: "Goes on", note: "n", no_code: "x" }))] }],
+      story: { flow: "flow", claim: "The work crosses three parts" },
+    };
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, source));
+    try {
+      await until("it opens on its story", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      const look = await storyRects(w.page);
+      crowdingProblems(look).forEach((p) => problems.push(p));
+      const found = await w.page.evaluate(() => {
+        const rect = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+        const boxes = Array.from(document.querySelectorAll("#storyDrawing .sbox")).map((e) => ({ id: e.getAttribute("data-piece")!, r: rect(e) }));
+        const grips = Array.from(document.querySelectorAll("#storyDrawing .lane-grip")).map((e) => ({ part: (e.parentNode as HTMLElement).dataset.part!, r: rect(e) }));
+        const out: string[] = [], reset = rect(document.getElementById("resetLayout")!);
+        boxes.forEach((c) => { if (c.r.y + c.r.h > reset.y) out.push(`the piece ${c.id} reaches the height of the button to reset the layout, which sits over the corner of the canvas`); });
+        Array.from(document.querySelectorAll<HTMLElement>("#storyDrawing .stag[data-step]")).forEach((t) => grips.forEach((g) => {
+          const a = rect(t);
+          if (a.x < g.r.x + g.r.w && g.r.x < a.x + a.w && a.y < g.r.y + g.r.h && g.r.y < a.y + a.h) out.push(`the tag of step ${t.dataset.step} covers the strip of the part ${g.part}`);
+        }));
+        Array.from(document.querySelectorAll<SVGPathElement>("#storyDrawing path[data-arrow]")).forEach((path) => {
+          const m = path.getScreenCTM()!, length = path.getTotalLength();
+          for (let k = 6; k <= 94; k += 2) {
+            const q = path.getPointAtLength((length * k) / 100), x = q.x * m.a + q.y * m.c + m.e, y = q.x * m.b + q.y * m.d + m.f;
+            const hit = boxes.find((c) => x > c.r.x + 3 && x < c.r.x + c.r.w - 3 && y > c.r.y + 3 && y < c.r.y + c.r.h - 3);
+            if (hit) { out.push(`the arrow of step ${path.getAttribute("data-arrow")} goes through the piece ${hit.id}`); break; }
+          }
+        });
+        return out;
+      });
+      found.forEach((p) => problems.push(p));
+      (await tagsAwayFromTheirArrows(w.page, 4)).forEach((p) => problems.push(p));
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
 };
 
 const wanted = process.argv.slice(2);
