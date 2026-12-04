@@ -192,6 +192,8 @@
   #view.grabbing, #view.grabbing * { cursor:grabbing !important; }
   #canvas { position:absolute; left:0; top:0; transform-origin:0 0; }
   #canvas img { -webkit-user-drag:none; pointer-events:none; }
+  #resetLayout { position:absolute; left:14px; bottom:56px; z-index:6; background:rgba(18,22,27,.92); border-radius:999px; }
+  #resetLayout:disabled { opacity:.5; cursor:default; }
   #hint { position:absolute; right:16px; bottom:12px; max-width:300px; color:var(--muted); font-size:12px; pointer-events:none; background:rgba(11,13,16,.72); padding:4px 10px; border-radius:12px; }
   #zoomGroup, #compareGroup, #capGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
   #zoomGroup button, #compareGroup button, #capGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
@@ -672,7 +674,7 @@
 <section id="sheet" hidden></section>
 <aside id="tour" class="deck" hidden aria-label="Walkthrough"></aside>
 <aside id="study" class="deck" hidden aria-label="Question cards"></aside>
-<div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d9bd6"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
+<div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><button id="resetLayout" title="Put every piece back where the automatic layout has it" disabled>↺ Reset layout</button><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d9bd6"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
 
 <aside id="nav" hidden role="dialog" aria-label="Screen detail">
   <div id="navHead">
@@ -1117,7 +1119,7 @@ function path(d, { dashed = false, pending = false, to = null, look = null, edge
 }
 
 let tour = null, tourAt = 0;  // the walkthrough in progress and its step (see `walkthrough` below)
-let storyArea = null, storyLeave = null;  // set by story-reader.html when the map has a story: the rectangle of its drawing while it is open (Fit takes it); leave it for another mode
+let storyArea = null, storyLeave = null, storyMoved = null, storyReset = null;  // set by story-reader.html when the map has a story: the rectangle of its drawing while it is open (Fit takes it); leave it for another mode; whether the reader moved a piece of it, and put them back
 const edgeEls = new Map();  // edge (or unexplored branch) -> its drawn elements
 // On a large map the arrows between flows are a tangle and the labels cover the thumbnails (and their clicks): the arrows between
 // flows and all the labels are only drawn for the open screen (the dialog lists them all).
@@ -1407,7 +1409,7 @@ function resetPointers() {
   ptrs.clear(); gesture = null; pinch = null; viewEl.classList.remove('grabbing');
 }
 viewEl.addEventListener('pointerdown', e => {
-  if (e.button > 1 || e.target.closest('#hint, #empty')) return;
+  if (e.button > 1 || e.target.closest('#hint, #empty, #storyDrawing .sbox, #storyDrawing .lane-grip')) return;  // a piece or the strip of a part of the story is dragged by story-reader.html, not the canvas
   cancelAnim();
   // A mouse is a single pointer. If a "release" was lost (outside the window, under a screenshot tool, a context
   // menu), forget it: otherwise the next press would look like a two-finger pinch and swallow every click.
@@ -1826,7 +1828,10 @@ function syncFlows() {
 }
 $('flowsBtn').onclick = ev => { ev.stopPropagation(); $('flowsPop').hidden = !$('flowsPop').hidden; $('results').hidden = true; };
 let saveTimer = 0, resetArmed = false;
+// The visible button belongs to the view that is open: the story (its pieces the reader dragged) or the atlas (its saved layout)
+function syncResetLayout() { $('resetLayout').disabled = !(storyArea?.() ? storyMoved() : Object.keys(custom).length); }
 function updateResetBtn() {
+  syncResetLayout();
   $('resetBtn').hidden = !Object.keys(custom).length;
   $('resetBtn').textContent = resetArmed ? 'Click again to reset' : 'Reset layout';
   $('resetBtn').classList.toggle('active', resetArmed);  // no aria-pressed: its label already says what the next click does
@@ -1845,17 +1850,22 @@ function saveLayout() {
     } catch (e) { localLayout(); }
   }, 350);
 }
-$('resetBtn').onclick = async () => {
+async function resetAtlasLayout() {
+  clearTimeout(saveTimer);  // a save that is waiting would write the positions back after the reset
+  resetArmed = false; custom = {};
+  store.set(LKEY, null);
+  if (canAnnotate) { try { await call('layout', { method: 'DELETE' }); } catch (e) { /* the local one stays */ } }
+  updateResetBtn(); rebuildMap(); fit();
+}
+$('resetBtn').onclick = () => {
   if (!resetArmed) {  // two steps instead of a modal dialog: a confirm() would block the viewer
     resetArmed = true; updateResetBtn();
     setTimeout(() => { if (resetArmed) { resetArmed = false; updateResetBtn(); } }, 3000);
     return;
   }
-  resetArmed = false; custom = {};
-  store.set(LKEY, null);
-  if (canAnnotate) { try { await call('layout', { method: 'DELETE' }); } catch (e) { /* the local one stays */ } }
-  updateResetBtn(); rebuildMap(); fit();
+  resetAtlasLayout();
 };
+$('resetLayout').onclick = () => (storyArea?.() ? storyReset() : resetAtlasLayout());  // one click, no second step
 function revealFlowOf(id) {
   const flow = byId[id]?.flow;
   if (byId[id]?.meta?.attached) return;  // it is shown inside the piece it belongs to

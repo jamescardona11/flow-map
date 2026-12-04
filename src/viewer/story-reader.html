@@ -5,6 +5,8 @@
      The place of everything is worked out here from the steps alone (nothing is stored, nothing is random, the order the map was loaded in does not matter): x by part in the order the parts
      first appear in the steps, y by layer (a piece sits one row below the piece that first calls it), and a tag that would cover a box or another tag slides along its arrow until it is free.
      The atlas is hidden while the story is open (one CSS rule, `visibility`, so its measures stay); nothing of the atlas is marked or moved by the story.
+     The reader can drag a box (past DRAG_PX, at any zoom) and, by the top strip `.lane-grip` of a lane, a whole part: the arrows, their tags and the lanes are drawn again from the new places while it
+     moves, and the places stay in memory while the map is open (the button Reset layout of the canvas puts them back and fits the drawing; nothing is saved to disk).
      The panel (the claim, the replay controls, the list of steps) is fixed at the right over the canvas. A click on a box opens the page of its piece with the viewer's openNav; the story stays
      under it and its keys wait until the page is closed.
      The replay (Back, Next, Show all and the keys) is only a look: it marks the current step (blue, red when it fails: the boxes, the arrow with a dot that travels along it, the tag) and dims
@@ -63,8 +65,11 @@
   #storyDrawing { --fail:#ff9c9c; --mono:ui-monospace,"SF Mono",Menlo,monospace; position:absolute; left:0; top:0; visibility:hidden; }
   body.story-open #storyDrawing { visibility:visible; }
   #storyDrawing .lane { position:absolute; box-sizing:border-box; pointer-events:none; border:1.5px dashed color-mix(in srgb, var(--part) 55%, transparent); border-radius:18px; background:color-mix(in srgb, var(--part) 7%, transparent); }
+  /* the strip where the name is: the handle of the whole part (the rest of the lane lets the canvas pan) */
+  #storyDrawing .lane-grip { position:absolute; left:0; right:0; top:0; height:44px; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; border-radius:18px 18px 0 0; }
+  #storyDrawing .lane-grip:hover { background:color-mix(in srgb, var(--part) 10%, transparent); }
   #storyDrawing .lane-name { position:absolute; right:20px; top:16px; max-width:calc(100% - 40px); margin:0; text-align:right; font:700 13px/1.25 system-ui; letter-spacing:.09em; text-transform:uppercase; color:var(--part); text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); }
-  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:230px; height:80px; display:flex; flex-direction:column; justify-content:center; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; transition:opacity .2s, border-color .2s; }
+  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:230px; height:80px; display:flex; flex-direction:column; justify-content:center; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; touch-action:none; user-select:none; transition:opacity .2s, border-color .2s; }
   #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:600 14.5px/1.3 var(--mono); overflow-wrap:anywhere; }
   #storyDrawing .sbox small { margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
   #storyDrawing .sbox:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
@@ -134,21 +139,30 @@
       lanes.push({ part, x, y, w: 2 * LANE_PAD + columns * BOX_W + (columns - 1) * SIDE_GAP, h: Math.max(...mine.map(id => at[id].y)) + BOX_H + LANE_PAD - y });
       left += lanes.at(-1).w + LANE_GAP;
     });
+    ids.forEach(id => { if (moved[id]) at[id] = { ...moved[id] }; });  // what the reader dragged wins over the layout
+    lanes.forEach(l => {  // a lane is the square of its boxes, wherever they are
+      const mine = ids.filter(id => byId[id].flow === l.part).map(id => at[id]), x = Math.min(...mine.map(p => p.x)) - LANE_PAD, y = Math.min(...mine.map(p => p.y)) - LANE_TOP;
+      Object.assign(l, { x, y, w: Math.max(...mine.map(p => p.x)) + BOX_W + LANE_PAD - x, h: Math.max(...mine.map(p => p.y)) + BOX_H + LANE_PAD - y });
+    });
     return { at, layer, lanes: parts.length >= 2 ? lanes : [] };
   }
 
-  // The arrow of a step, as the four points of a curve. Between two pieces in one row it arcs over them; between pieces whose facing sides are close it goes from the bottom of one to the top of
-  // the other (up, from the top to the bottom); far below it leaves by the side and arrives from above; otherwise it goes from side to side. Steps between the same two pieces keep apart by SHIFT.
+  // The arrow of a step, as the four points of a curve. It leaves and arrives on the faces that look at the other box, wherever the two are: between pieces in close columns it goes from the bottom
+  // of one to the top of the other (up, from the top to the bottom); close but level, it leaves by the side that faces the other and bulges over the row; far below or above it leaves by the side and
+  // arrives from above (below, when it goes up); otherwise it goes from side to side. Steps between the same two pieces keep apart by SHIFT.
   function arrowOf(step, i, at) {
     const a = at[step.from], b = at[step.piece], between = t => (t.from === step.from && t.piece === step.piece) || (t.from === step.piece && t.piece === step.from);
     const twins = steps.flatMap((t, j) => (between(t) ? [j] : [])), off = twins.length > 1 ? (twins.indexOf(i) ? SHIFT : -SHIFT) : 0;
-    const ax = a.x + BOX_W / 2 + off, bx = b.x + BOX_W / 2 + off, dx = bx - ax, dy = b.y - a.y, down = dy > 0, r = dx > 0;
-    if (!dy) return [{ x: ax, y: a.y }, { x: ax, y: a.y - 90 }, { x: bx, y: b.y - 90 }, { x: bx, y: b.y }];
-    if (Math.abs(dx) - BOX_W < 100) {
+    const ax = a.x + BOX_W / 2 + off, bx = b.x + BOX_W / 2 + off, dx = bx - ax, dy = b.y - a.y, down = dy >= 0, r = dx > 0, gap = Math.abs(dx) - BOX_W;
+    const sx = r ? a.x + BOX_W : a.x, sy = a.y + BOX_H / 2 + off;
+    if (gap < 100 && (Math.abs(dy) > BOX_H / 2 || Math.abs(dx) <= BOX_W / 2)) {  // no side of one looks at the other: top and bottom do
       const start = { x: ax, y: a.y + (down ? BOX_H : 0) }, end = { x: bx, y: b.y + (down ? 0 : BOX_H) }, k = Math.max(30, Math.abs(end.y - start.y) / 2) * (down ? 1 : -1);
       return [start, { x: start.x, y: start.y + k }, { x: end.x, y: end.y - k }, end];
     }
-    const sx = r ? a.x + BOX_W : a.x, sy = a.y + BOX_H / 2 + off;
+    if (gap < 100) {
+      const ex = r ? b.x : b.x + BOX_W, ey = b.y + BOX_H / 2 + off, lead = r ? 50 : -50;
+      return [{ x: sx, y: sy }, { x: sx + lead, y: sy - 140 }, { x: ex - lead, y: ey - 140 }, { x: ex, y: ey }];
+    }
     if (Math.abs(dy) > 300 && Math.abs(dx) < 800) {
       const end = { x: bx, y: b.y + (down ? 0 : BOX_H) }, lead = down ? -120 : 120;
       return [{ x: sx, y: sy }, { x: sx + (r ? 110 : -110), y: sy }, { x: end.x, y: end.y + lead }, end];
@@ -192,7 +206,7 @@
   });
   drawing.append(...tags);
   $('canvas').appendChild(drawing);
-  const sizes = tags.map(t => ({ w: t.offsetWidth, h: t.offsetHeight })), room = [];
+  const sizes = tags.map(t => ({ w: t.offsetWidth, h: t.offsetHeight })), room = [], moved = {};  // `moved`: the places the reader dragged boxes to, by piece, in canvas pixels
   let plan = place(room, sizes);
   for (let tries = 0; plan.stuck && tries < MAX_ROOMS; tries++) {
     const [low, high] = [...plan.stuck].sort((a, b) => a - b), gaps = low === high ? (low ? [low - 1] : []) : Array.from({ length: high - low }, (_, k) => low + k);
@@ -201,39 +215,54 @@
     room[tightest] = (room[tightest] || 0) + ROOM;
     plan = place(room, sizes);
   }
-  const boxes = new Map(), arrows = [], reach = [];
-  Object.entries(plan.at).forEach(([id, p]) => {
+  // The elements are made once and `draw` puts them where `plan` says: the room added under the layers stays as the first layout left it, so a box that is dragged never makes another one jump.
+  const boxes = new Map(), arrows = [];
+  Object.keys(plan.at).forEach(id => {
     const box = el('div', 'sbox', null, el('b', '', byId[id].title), ...(byId[id].meta?.lines?.[0] ? [el('small', '', byId[id].meta.lines[0])] : []));
     box.dataset.piece = id;
     box.title = byId[id].title;
-    box.style.left = p.x + 'px'; box.style.top = p.y + 'px';
     box.onclick = () => openNav(id, true);
     pressable(box);
     boxes.set(id, box);
-    reach.push({ x: p.x, y: p.y, w: BOX_W, h: BOX_H });
   });
   steps.forEach((s, i) => {
-    const c = plan.tagAt[i], { w, h } = sizes[i];
-    tags[i].style.left = c.x - w / 2 + 'px'; tags[i].style.top = c.y - h / 2 + 'px';
-    reach.push({ x: c.x - w / 2, y: c.y - h / 2, w, h });
-    const curve = plan.curves[i];
-    if (!curve) return;
-    const line = svgEl('path', { d: `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`, 'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) });
-    arrows[i] = line;
-    svg.appendChild(line);
-    reach.push(...Array.from({ length: 11 }, (_, k) => curveAt(curve, k / 10)).map(q => ({ x: q.x, y: q.y, w: 0, h: 0 })));
+    if (!s.from) return;
+    arrows[i] = svg.appendChild(svgEl('path', { 'marker-end': 'url(#story-arrow)', 'data-arrow': i + 1, ...(s.fails ? { class: 'fail' } : {}) }));
   });
   const lanes = plan.lanes.map(l => {
-    const lane = el('div', 'lane', null, el('h3', 'lane-name', flowOf[l.part].title));
+    const lane = el('div', 'lane', null, el('div', 'lane-grip'), el('h3', 'lane-name', flowOf[l.part].title));
     lane.dataset.part = l.part;
     lane.style.setProperty('--part', flowOf[l.part].color);
-    Object.assign(lane.style, { left: l.x + 'px', top: l.y + 'px', width: l.w + 'px', height: l.h + 'px' });
-    reach.push(l);
+    lane.firstChild.title = 'Drag to move the whole part';
     return lane;
   });
   svg.appendChild(motion);
   drawing.prepend(...lanes, svg, ...boxes.values());
-  const area = { x0: Math.min(...reach.map(r => r.x)), y0: Math.min(...reach.map(r => r.y)), x1: Math.max(...reach.map(r => r.x + r.w)), y1: Math.max(...reach.map(r => r.y + r.h)) };
+  let area;
+  function draw() {
+    plan = place(room, sizes);
+    const reach = [];
+    boxes.forEach((box, id) => {
+      const p = plan.at[id];
+      box.style.left = p.x + 'px'; box.style.top = p.y + 'px';
+      reach.push({ x: p.x, y: p.y, w: BOX_W, h: BOX_H });
+    });
+    steps.forEach((s, i) => {
+      const c = plan.tagAt[i], { w, h } = sizes[i];
+      tags[i].style.left = c.x - w / 2 + 'px'; tags[i].style.top = c.y - h / 2 + 'px';
+      reach.push({ x: c.x - w / 2, y: c.y - h / 2, w, h });
+      const curve = plan.curves[i];
+      if (!curve) return;
+      arrows[i].setAttribute('d', `M${curve[0].x},${curve[0].y} C${curve[1].x},${curve[1].y} ${curve[2].x},${curve[2].y} ${curve[3].x},${curve[3].y}`);
+      reach.push(...Array.from({ length: 11 }, (_, k) => curveAt(curve, k / 10)).map(q => ({ x: q.x, y: q.y, w: 0, h: 0 })));
+    });
+    plan.lanes.forEach((l, k) => {
+      Object.assign(lanes[k].style, { left: l.x + 'px', top: l.y + 'px', width: l.w + 'px', height: l.h + 'px' });
+      reach.push(l);
+    });
+    area = { x0: Math.min(...reach.map(r => r.x)), y0: Math.min(...reach.map(r => r.y)), x1: Math.max(...reach.map(r => r.x + r.w)), y1: Math.max(...reach.map(r => r.y + r.h)) };
+  }
+  draw();
   storyArea = () => (story.hidden ? null : area);
 
   // What the replay puts on the drawing at `shown`: the boxes of the step, its arrow and its tag are marked (blue, red when it fails) and what comes after is dimmed; the current arrow flows
@@ -303,6 +332,35 @@
     control.click();
   });
 
+  // Dragging. A box moves alone and the strip of a lane moves every piece of its part; the pointer is captured only once it has moved past DRAG_PX, so a click on a box stays a click. The new
+  // places are the whole story (`moved`), and everything is drawn again from them while the pointer moves. The end of a drag is not a click.
+  const redraw = () => { draw(); paint(); syncResetLayout(); };
+  let press = null, dragged = false;
+  drawing.addEventListener('pointerdown', e => {
+    const box = e.target.closest('.sbox'), grip = e.target.closest('.lane-grip');
+    if (e.button || (!box && !grip)) return;
+    const ids = box ? [box.dataset.piece] : Object.keys(plan.at).filter(id => byId[id].flow === grip.parentNode.dataset.part);
+    press = { x: e.clientX, y: e.clientY, from: Object.fromEntries(ids.map(id => [id, { ...plan.at[id] }])), moved: false };
+    dragged = false;
+  });
+  drawing.addEventListener('pointermove', e => {
+    if (!press) return;
+    const dx = e.clientX - press.x, dy = e.clientY - press.y;
+    if (!press.moved) {
+      if (Math.hypot(dx, dy) <= DRAG_PX) return;
+      press.moved = dragged = true;
+      drawing.setPointerCapture(e.pointerId);
+    }
+    Object.entries(press.from).forEach(([id, p]) => { moved[id] = { x: Math.round(p.x + dx / zoom), y: Math.round(p.y + dy / zoom) }; });
+    redraw();
+  });
+  const release = () => { press = null; setTimeout(() => { dragged = false; }, 0); };
+  drawing.addEventListener('pointerup', release);
+  drawing.addEventListener('pointercancel', release);
+  drawing.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); } }, true);
+  storyMoved = () => Object.keys(moved).length > 0;
+  storyReset = () => { Object.keys(moved).forEach(id => delete moved[id]); redraw(); fit(); };
+
   const list = el('ol');
   list.dataset.steps = '';
   // The phases in the order they come: a step with a phase begins one unless it names the one running, and a step with none continues the one before it.
@@ -339,6 +397,7 @@
     document.body.classList.toggle('story-open', open);
     button.textContent = open ? 'Atlas' : 'Story';
     paintFocus();  // pointing at a piece fades nothing while the story is shown
+    syncResetLayout();  // the button of the canvas belongs to the view that is open
   };
   // the canvas is one for both: leaving the story puts the atlas in view, coming back puts the replay in view
   button.onclick = () => { const open = story.hidden; show(open); if (open) follow(); else fit(); };

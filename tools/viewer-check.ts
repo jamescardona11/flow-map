@@ -54,7 +54,7 @@ interface Page {
   evaluate<A, T>(fn: (arg: A) => T, arg: A): Promise<T>;
   addInitScript(fn: () => void): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
-  mouse: { click(x: number, y: number): Promise<void>; down(): Promise<void>; move(x: number, y: number, options?: { steps: number }): Promise<void>; up(): Promise<void> };
+  mouse: { click(x: number, y: number): Promise<void>; down(): Promise<void>; move(x: number, y: number, options?: { steps: number }): Promise<void>; up(): Promise<void>; wheel(deltaX: number, deltaY: number): Promise<void> };
   frames(): Frame[];
   route(url: string, handler: (route: Route) => void | Promise<void>): Promise<void>;
   unroute(url: string): Promise<void>;
@@ -495,6 +495,82 @@ const journeyLook = async (page: Page) => {
   return JSON.parse(last) as Record<string, { step: string | null; lit: boolean; opacity: number }>;
 };
 const badgesInPage = (page: Page) => page.evaluate(() => document.querySelectorAll("[data-step]").length);
+
+// Story 29: the boxes of the story and the parts around them are dragged with the pointer, and one button puts everything back. A drag is a real mouse drag; where things end up is read from
+// the rectangles on the screen (a box moves by the distance the pointer moved, at any zoom), and where an arrow starts and ends is read from its own path, whatever its shape.
+// The parts of the evals story in three lanes, as the lanes scenario builds them: the pieces of a lane are the ones that part names.
+const PART_OF = (id: string) => ["console", "gateway", "catalog"].includes(id) ? "Intake" : ["worker", "runner", "replay"].includes(id) ? "Runner" : "Scoring";
+const evalsInThreeParts = async () => { const source = await readExample("evals-story"); return { ...source, nodes: source.nodes.map((n: { id: string }) => ({ ...n, view: PART_OF(n.id) })) }; };
+type Point = { x: number; y: number };
+const rectOf = (page: Page, selector: string) => page.evaluate((s: string): Box => { const r = document.querySelector(s)!.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, selector);
+const storyBox = (page: Page, id: string) => rectOf(page, `#storyDrawing .sbox[data-piece="${id}"]`);
+const middle = (b: Box): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+const transformOf = (page: Page) => page.evaluate(() => document.getElementById("canvas")!.style.transform);
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const movedBy = (before: Box, after: Box, by: Point) => Math.abs(after.x - before.x - by.x) <= 1.5 && Math.abs(after.y - before.y - by.y) <= 1.5;
+// Where a box is from another box: a pan of the canvas moves both, so only a real move of the box changes it
+const from = (b: Box, ref: Box): Box => ({ ...b, x: b.x - ref.x, y: b.y - ref.y });
+const shown = (b: Box) => `${Math.round(b.x)},${Math.round(b.y)}`;
+// The mouse goes down on `from`, moves by `by` in two halves and goes up; `halfway` runs with the button still down
+async function dragFrom(page: Page, from: Point, by: Point, halfway?: (half: Point) => Promise<void>) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2, { steps: 8 });
+  await halfway?.({ x: by.x / 2, y: by.y / 2 });
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 8 });
+  await page.mouse.up();
+  await pause(300);
+}
+// The part of the canvas the panel of the story leaves free
+const storyRoom = (page: Page) => page.evaluate((): Box => { const r = document.getElementById("view")!.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width - 340, h: r.height }; });
+// What a reader does with a trackpad: the wheel pans the canvas until the box is in the middle of the room the panel leaves free (a box zoomed in on may be out of the window)
+async function panTo(page: Page, id: string) {
+  const free = await page.evaluate(() => { const r = document.getElementById("view")!.getBoundingClientRect(); return { x: r.left + (r.width - 340) / 2, y: r.top + r.height / 2 }; });
+  const at = middle(await storyBox(page, id));
+  await page.mouse.move(free.x, free.y);
+  await page.mouse.wheel(at.x - free.x, at.y - free.y);
+  await canvasAtRest(page);
+  if (!holds(await storyRoom(page), await storyBox(page, id))) throw new Error(`the wheel did not bring ${id} into view`);
+}
+// Where an arrow starts and ends on the screen, and the face of a box a point lies on (the edge of its rectangle, 3 px of slack)
+const arrowEnds = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll<SVGPathElement>("#storyDrawing path[data-arrow]")).map((path) => {
+  const ctm = path.getScreenCTM()!, at = (length: number) => { const p = path.getPointAtLength(length).matrixTransform(ctm); return { x: p.x, y: p.y }; };
+  return { n: Number(path.getAttribute("data-arrow")), start: at(0), end: at(path.getTotalLength()), current: path.getAttribute("aria-current") === "step" };
+}));
+type Face = "top" | "bottom" | "left" | "right";
+function faceAt(p: Point, b: Box): Face | null {
+  const slack = 3, inX = p.x >= b.x - slack && p.x <= b.x + b.w + slack, inY = p.y >= b.y - slack && p.y <= b.y + b.h + slack;
+  if (inX && Math.abs(p.y - b.y) <= slack) return "top";
+  if (inX && Math.abs(p.y - (b.y + b.h)) <= slack) return "bottom";
+  if (inY && Math.abs(p.x - b.x) <= slack) return "left";
+  if (inY && Math.abs(p.x - (b.x + b.w)) <= slack) return "right";
+  return null;
+}
+// A face looks at the other box when the middle of the other box lies beyond that face
+function looksAt(face: Face, own: Box, other: Box): boolean {
+  const c = middle(other);
+  return face === "top" ? c.y < own.y : face === "bottom" ? c.y > own.y + own.h : face === "left" ? c.x < own.x : c.x > own.x + own.w;
+}
+// Every arrow of the story starts and ends on the edge of its two boxes; with `faces`, it also leaves and arrives on the faces that look at the other box
+async function arrowProblems(page: Page, story: (typeof EXAMPLE_STORIES)[number], faces: boolean): Promise<string[]> {
+  const boxes: Record<string, Box> = {};
+  for (const id of Object.keys(story.pieces)) boxes[id] = await storyBox(page, id);
+  return (await arrowEnds(page)).flatMap(({ n, start, end }) => {
+    const step = story.steps[n - 1]!, source = boxes[step.from!]!, target = boxes[step.piece]!, out = faceAt(start, source), into = faceAt(end, target), found: string[] = [];
+    if (!out) found.push(`the arrow of step ${n} does not start on an edge of ${step.from}`);
+    if (!into) found.push(`the arrow of step ${n} does not end on an edge of ${step.piece}`);
+    if (faces && out && !looksAt(out, source, target)) found.push(`the arrow of step ${n} leaves ${step.from} by its ${out} face, which does not look at ${step.piece}`);
+    if (faces && into && !looksAt(into, target, source)) found.push(`the arrow of step ${n} arrives at the ${into} face of ${step.piece}, which does not look at ${step.from}`);
+    return found;
+  });
+}
+// The button that puts the view back: its look and whether a reader can use it
+const resetLook = (page: Page) => settled(page).then(() => page.evaluate(() => {
+  const b = document.getElementById("resetLayout") as HTMLButtonElement | null;
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return { shown: b.getClientRects().length > 0, text: (b.textContent ?? "").trim(), inert: b.disabled || b.getAttribute("aria-disabled") === "true", opacity: Number(getComputedStyle(b).opacity), at: { x: r.left + r.width / 2, y: r.top + r.height / 2 } };
+}));
 
 const scenarios: Record<string, () => Promise<string>> = {
   // SP1: a map that was never linked can still ask Claude (the app's own worker)
@@ -4247,6 +4323,246 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (one.length !== expected.length) say(`the list of the map with one part has ${one.length} lines, expected ${expected.length}`);
       one.forEach((text, i) => { if (text.includes("System")) say(`line ${i + 1} of the map with one part names its part: ${JSON.stringify(text)}`); });
     } finally { await w.close(); await rm(oneRoot, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // A box of the story is dragged with the mouse (more than DRAG_PX): it follows the pointer by the distance it moved at any zoom, and its arrows, their tags and the lane of its part follow it
+  // while it moves. The canvas does not pan, the page of the piece does not open at the end, a click still opens a page (also on a box that was only wiggled by 3 px), the replay keeps working on
+  // the moved box, and the place stays after leaving the story and coming back.
+  async storyBoxIsDraggedWithItsArrowsTagsAndLane() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await evalsInThreeParts()));
+    const reader = () => w.page.evaluate(() => { const r = document.getElementById("reader")!; return !r.hidden && r.getClientRects().length > 0 ? r.dataset.piece ?? "" : null; });
+    const closePage = async () => { await w.page.keyboard.press("Escape"); await until("the page of the piece closes", async () => (await reader()) === null, 3000); await canvasAtRest(w.page); };
+    const pieces = async () => (JSON.parse(await drawingGeometry(w.page)) as { pieces: Record<string, [number, number]> }).pieces;
+    const lane = () => rectOf(w.page, '#storyDrawing .lane[data-part="intake"]');
+    const dragGateway = async (where: string, by: Point) => {
+      const before = await storyBox(w.page, "gateway"), still = await transformOf(w.page), anchor = () => storyBox(w.page, "catalog"), was = from(before, await anchor());
+      await dragFrom(w.page, middle(before), by, async (half) => {
+        const now = await storyBox(w.page, "gateway");
+        if (!movedBy(was, from(now, await anchor()), half)) say(`${where}: halfway, gateway is at ${shown(from(now, await anchor()))} from catalog, expected ${shown({ ...was, x: was.x + half.x, y: was.y + half.y })}: the box does not follow the pointer`);
+        (await arrowProblems(w.page, story, false)).forEach((p) => say(`${where}, while it moves: ${p}`));
+        (await tagsAwayFromTheirArrows(w.page, 4)).forEach((p) => say(`${where}, while it moves: ${p}`));
+        if (!holds(await lane(), now)) say(`${where}, while it moves: gateway is outside the lane of its part`);
+      });
+      const after = await storyBox(w.page, "gateway");
+      if (!movedBy(was, from(after, await anchor()), by)) say(`${where}: after the drop gateway is at ${shown(from(after, await anchor()))} from catalog, expected ${shown({ ...was, x: was.x + by.x, y: was.y + by.y })}`);
+      if ((await transformOf(w.page)) !== still) say(`${where}: the canvas moved (it panned) while a box was dragged`);
+      (await arrowProblems(w.page, story, false)).forEach((p) => say(`${where}, after the drop: ${p}`));
+      const opened = await reader();
+      if (opened !== null) { say(`${where}: the page of ${opened} opened at the end of the drag`); await closePage(); }
+    };
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      const original = (await pieces()).gateway!;
+      await dragGateway("at the zoom the story opens with", { x: -70, y: 40 });
+
+      // a plain click still opens a page, after a drag too
+      const catalog = middle(await storyBox(w.page, "catalog"));
+      await w.page.mouse.click(catalog.x, catalog.y);
+      await until("the page of catalog opens", async () => (await reader()) === "catalog", 3000).catch(() => say("after a drag, a click on catalog did not open its page"));
+      if ((await reader()) !== null) await closePage();
+      // a press that moves 3 px is a click: the page opens and the box stays
+      const still = await storyBox(w.page, "gateway");
+      await dragFrom(w.page, middle(still), { x: 3, y: 0 });
+      await until("the page of gateway opens", async () => (await reader()) === "gateway", 3000).catch(() => say("a press on gateway that moved 3 px did not open its page"));
+      if (!movedBy(still, await storyBox(w.page, "gateway"), { x: 0, y: 0 })) say("a press on gateway that moved 3 px moved the box");
+      if ((await reader()) !== null) await closePage();
+
+      await zoomInByHand(w.page);
+      await panTo(w.page, "gateway");
+      await dragGateway("at 200%", { x: -70, y: 40 });
+
+      // the replay keeps working on the moved box: the current arrow of a step that touches it and its mark are on it
+      await w.page.locator("#story ol[data-steps] > li:nth-child(2) b").first().click();
+      await canvasAtRest(w.page);
+      await settled(w.page);
+      const gateway = await storyBox(w.page, "gateway"), arrow = (await arrowEnds(w.page)).find((e) => e.n === 2);
+      if (!arrow?.current) say("at step 2 the arrow of the step is not marked as current");
+      else if (!faceAt(arrow.start, gateway)) say("at step 2 the current arrow does not start on an edge of gateway, which was moved");
+      const marks = await w.page.evaluate(() => ({
+        box: document.querySelector('#storyDrawing .sbox[data-piece="gateway"]')?.getAttribute("aria-current") ?? null,
+        halos: Array.from(document.querySelectorAll("#storyDrawing .halo")).map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }),
+      }));
+      if (marks.box !== "step") say("at step 2 the box of gateway is not marked as current");
+      if (!marks.halos.some((h) => movedBy(gateway, h, { x: 0, y: 0 }))) say(`at step 2 no halo is on the moved gateway (halos at ${JSON.stringify(marks.halos.map(shown))}, gateway at ${shown(gateway)})`);
+
+      // the place stays while the map is open
+      const dragged = await pieces();
+      if (!(dragged.gateway![0] < original[0] && dragged.gateway![1] > original[1])) say(`gateway is at ${JSON.stringify(dragged.gateway)} in the drawing, it started at ${JSON.stringify(original)} and was dragged left and down`);
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      await pressButton(w.page, "Story");
+      await until("the story is back", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      if (JSON.stringify(await pieces()) !== JSON.stringify(dragged)) say("back in the story, the boxes are not where they were left");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The top strip of the square of a part (`.lane .lane-grip`, where its name is) is the handle of the whole part: dragging it moves every piece of the part together and the square follows;
+  // the rest of the square still pans the canvas.
+  async storyLaneIsDraggedByItsTopStrip() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await evalsInThreeParts()));
+    const everyBox = async () => Object.fromEntries(await Promise.all(Object.keys(EXAMPLE_STORIES[0]!.pieces).map(async (id) => [id, await storyBox(w.page, id)] as const)));
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      const lanes = await w.page.evaluate(() => {
+        const box = (e: Element | null) => { if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+        return Object.fromEntries(Array.from(document.querySelectorAll<HTMLElement>("#storyDrawing .lane[data-part]")).map((l) => {
+          const grip = l.querySelector(".lane-grip"), c = grip?.getBoundingClientRect(), hit = c ? document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2) : null;
+          return [l.dataset.part!, { lane: box(l)!, grip: box(grip), name: box(l.querySelector(".lane-name")), reached: !!hit?.closest(".lane-grip") }] as const;
+        }));
+      });
+      const before = await everyBox(), runner = lanes.runner;
+      if (!runner) throw new Error(`the story has the lanes ${JSON.stringify(Object.keys(lanes))}, expected the lane runner`);
+      for (const [part, l] of Object.entries(lanes)) {
+        if (!l.grip) { say(`the lane ${part} has no strip to drag it by (.lane-grip)`); continue; }
+        if (!holds(l.lane, l.grip)) say(`the strip of the lane ${part} is not inside the lane`);
+        if (Math.abs(l.grip.y - l.lane.y) > 1) say(`the strip of the lane ${part} is not at the top of the lane`);
+        if (l.name && !(l.grip.y <= l.name.y + 0.5 && l.name.y + l.name.h <= l.grip.y + l.grip.h + 0.5)) say(`the name of the lane ${part} is not inside its strip`);
+        if (!l.reached) say(`the pointer does not reach the strip of the lane ${part}: something else is on top of it, or it takes no pointer events`);
+        for (const [id, box] of Object.entries(before)) if (overlaps(l.grip, box)) say(`the strip of the lane ${part} is over the piece ${id}`);
+      }
+      if (!runner.grip) throw new Error(problems.join(" | "));
+
+      // the strip moves the whole part: the pieces of the lane, the lane, nothing else, and the canvas does not pan
+      const own = Object.keys(before).filter((id) => PART_OF(id) === "Runner"), by = { x: 30, y: 70 }, still = await transformOf(w.page);
+      await dragFrom(w.page, middle(runner.grip), by);
+      const after = await everyBox(), lane = await rectOf(w.page, '#storyDrawing .lane[data-part="runner"]'), moved = (id: string) => from(after[id]!, after.console!), was = (id: string) => from(before[id]!, before.console!);
+      for (const id of Object.keys(before)) {
+        const expected = own.includes(id) ? by : { x: 0, y: 0 };
+        if (!movedBy(was(id), moved(id), expected)) say(`after dragging the strip of runner, ${id} is at ${shown(moved(id))} from console, expected ${shown({ ...was(id), x: was(id).x + expected.x, y: was(id).y + expected.y })}`);
+      }
+      if (!movedBy(from(runner.lane, before.console!), from(lane, after.console!), by)) say(`after dragging the strip the lane is at ${shown(from(lane, after.console!))} from console, expected the pieces of the part and the square to move together by ${shown({ ...by, w: 0, h: 0 })}: the square does not follow its pieces`);
+      if ((await transformOf(w.page)) !== still) say("dragging the strip panned the canvas");
+
+      // the rest of the square pans the canvas: an empty spot of the lane, under the pieces, moves everything on the screen and nothing in the drawing
+      const drawn = await drawingGeometry(w.page), pan = { x: -40, y: 25 }, spot = { x: lane.x + lane.w / 2, y: lane.y + lane.h - 12 };
+      await dragFrom(w.page, spot, pan);
+      const panned = await everyBox();
+      if (!Object.keys(before).every((id) => movedBy(after[id]!, panned[id]!, pan))) say("dragging an empty spot of the square did not pan the canvas by the distance of the pointer");
+      if ((await drawingGeometry(w.page)) !== drawn) say("dragging an empty spot of the square moved something in the drawing");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Whatever side of the box it is linked to a box is dropped on (above, below, left, right, level, overlapping, near or far), every arrow of the story leaves and arrives on the faces that look
+  // at the other box: an arrow that goes up arrives at the bottom of its target, never at the top by looping over it. The cases are a table; each one starts from a page where nothing was moved.
+  async storyArrowsFaceTheBoxTheyLinkTo() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!;
+    const cases: { what: string; piece: string; around: string; at: (a: Box, me: Box) => Point; exactly?: { step: number; leaves: Face; arrives: Face } }[] = [
+      { what: "catalog straight above gateway", piece: "catalog", around: "gateway", at: (a, me) => ({ x: a.x, y: a.y - 2.2 * me.h }), exactly: { step: 2, leaves: "top", arrives: "bottom" } },
+      { what: "catalog left of worker and a little lower", piece: "catalog", around: "worker", at: (a, me) => ({ x: a.x - 1.6 * me.w, y: a.y + 0.4 * me.h }) },
+      { what: "catalog level with gateway, on its right", piece: "catalog", around: "gateway", at: (a, me) => ({ x: a.x + 1.6 * me.w, y: a.y }) },
+      { what: "catalog slightly above gateway, overlapping it", piece: "catalog", around: "gateway", at: (a, me) => ({ x: a.x + 0.2 * me.w, y: a.y - 0.7 * me.h }) },
+      { what: "catalog far up and to the right of gateway", piece: "catalog", around: "gateway", at: (a, me) => ({ x: a.x + 3 * me.w, y: a.y - 2.5 * me.h }) },
+      { what: "catalog far below gateway", piece: "catalog", around: "gateway", at: (a, me) => ({ x: a.x + 0.3 * me.w, y: a.y + 5 * me.h }) },
+      { what: "runner above worker, the piece it comes from", piece: "runner", around: "worker", at: (a, me) => ({ x: a.x, y: a.y - 2.2 * me.h }), exactly: { step: 4, leaves: "top", arrives: "bottom" } },
+    ];
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await evalsInThreeParts()));
+    try {
+      for (const [i, c] of cases.entries()) {
+        if (i) await w.page.reload();
+        await until("the story is drawn", () => storyIsShown(w.page));
+        await canvasAtRest(w.page);
+        const say = (problem: string) => problems.push(`${c.what}: ${problem}`);
+        const me = await storyBox(w.page, c.piece), aroundBefore = await storyBox(w.page, c.around), target = c.at(aroundBefore, me), by = { x: target.x - me.x, y: target.y - me.y };
+        if (!holds(await storyRoom(w.page), { ...me, ...target })) throw new Error(`${c.what}: the place to drop it, ${shown({ ...me, ...target })}, is outside the canvas`);
+        await dragFrom(w.page, middle(me), by);
+        const now = await storyBox(w.page, c.piece), around = await storyBox(w.page, c.around), wasAround = from(me, aroundBefore), nowAround = from(now, around);
+        if (!movedBy(wasAround, nowAround, by)) { say(`${c.piece} is at ${shown(nowAround)} from ${c.around} after the drop, expected ${shown({ ...wasAround, x: wasAround.x + by.x, y: wasAround.y + by.y })}`); continue; }
+        (await arrowProblems(w.page, story, true)).forEach(say);
+        if (c.exactly) {
+          const arrow = (await arrowEnds(w.page)).find((e) => e.n === c.exactly!.step), step = story.steps[c.exactly.step - 1]!;
+          const leaves = arrow && faceAt(arrow.start, await storyBox(w.page, step.from!)), arrives = arrow && faceAt(arrow.end, await storyBox(w.page, step.piece));
+          if (leaves !== c.exactly.leaves || arrives !== c.exactly.arrives) say(`the arrow of step ${c.exactly.step} leaves by the ${leaves} face and arrives at the ${arrives} face, expected ${c.exactly.leaves} and ${c.exactly.arrives}`);
+        }
+      }
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The button "Reset layout" is on the canvas in the story and in the atlas (`#resetLayout`): dimmed and inert while nothing moved in the view, active once something did; one click puts every piece
+  // of that view back in the place of the automatic layout and fits the whole view; the state belongs to the view; and in the atlas the saved layout goes with it.
+  async resetLayoutPutsTheViewBack() {
+    const problems: string[] = [], say = (problem: string) => problems.push(problem);
+    const root = await storyRoot(), source = await evalsInThreeParts(), folder = await buildPiecesMap(root, source);
+    const w = await openedMap(root, folder);
+    const layoutFile = join(folder, "layout.json"), saved = async () => (await readFile(layoutFile, "utf8").catch(() => "")).includes("judge");
+    const look = async (where: string) => { const l = await resetLook(w.page); if (!l) throw new Error(`${where}: there is no button #resetLayout on the canvas`); return l; };
+    const expectDimmed = async (where: string) => {
+      const l = await look(where);
+      if (!l.shown || !l.text.includes("Reset layout")) say(`${where}: the button is ${l.shown ? "" : "not seen, "}and reads ${JSON.stringify(l.text)}, expected the text "Reset layout" on a visible button`);
+      if (!l.inert || l.opacity >= 0.9) say(`${where}: nothing moved but the button is ${l.inert ? "inert" : "active"} with opacity ${l.opacity}, expected dimmed and inert`);
+      return l;
+    };
+    const expectActive = async (where: string) => { const l = await look(where); if (l.inert || l.opacity < 0.95) say(`${where}: something moved but the button is ${l.inert ? "inert" : "active"} with opacity ${l.opacity}, expected active at full strength`); return l; };
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      const opening = await transformOf(w.page), drawn = await drawingGeometry(w.page);
+
+      // the story: dimmed and inert, then a box is dragged (zoomed in, so the fit has something to undo), then one click puts everything back
+      const inert = await expectDimmed("in the story with nothing moved");
+      await w.page.mouse.click(inert.at.x, inert.at.y);
+      if ((await drawingGeometry(w.page)) !== drawn || (await transformOf(w.page)) !== opening) say("a click on the dimmed button changed the story");
+      await zoomInByHand(w.page);
+      await panTo(w.page, "gateway");
+      await dragFrom(w.page, middle(await storyBox(w.page, "gateway")), { x: -70, y: 40 });
+      if ((await drawingGeometry(w.page)) === drawn) say("the drag did not move anything in the story: the test cannot see the reset");
+      const active = await expectActive("in the story after a drag");
+      await w.page.mouse.click(active.at.x, active.at.y);
+      await canvasAtRest(w.page);
+      if (!/^\W*Reset layout$/.test((await look("in the story after the click")).text)) say("the button asks something else after the click (it must reset at once)");
+      if ((await drawingGeometry(w.page)) !== drawn) say("one click on the button did not put every piece of the story back where the automatic layout has it");
+      if ((await transformOf(w.page)) !== opening) say(`after the reset the canvas is at ${await transformOf(w.page)}, expected the fit of the whole story it opened with: ${opening}`);
+      await expectDimmed("in the story after the reset");
+
+      // the atlas: its own state; a card is dragged and the layout is saved
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      await canvasAtRest(w.page);
+      const atlasOpening = await transformOf(w.page), cards = await atlasPieces(w.page);
+      await expectDimmed("in the atlas with nothing moved");
+      const judge = await rectOf(w.page, "#node-judge");
+      await dragFrom(w.page, { x: judge.x + judge.w / 2, y: judge.y + 10 }, { x: 90, y: 40 });
+      if (JSON.stringify(await atlasPieces(w.page)) === JSON.stringify(cards)) say("the drag did not move a card of the atlas: the test cannot see the reset");
+      await expectActive("in the atlas after a drag");
+      await until("the position of the card is saved with the layout", saved, 5000).catch(() => say("dragging a card of the atlas did not save its position in layout.json"));
+
+      // the state belongs to the view: the story was reset, so its button is dimmed while the atlas has a card moved
+      await pressButton(w.page, "Story");
+      await until("the story is back", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      await expectDimmed("back in the story, whose pieces are in place and the atlas has a card moved");
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown again", async () => !(await storyIsShown(w.page)));
+      await canvasAtRest(w.page);
+      const again = await expectActive("back in the atlas");
+      await w.page.mouse.click(again.at.x, again.at.y);
+      await canvasAtRest(w.page);
+      if (!/^\W*Reset layout$/.test((await look("in the atlas after the click")).text)) say("the button of the atlas asks something else after the click (it must reset at once)");
+      if (JSON.stringify(await atlasPieces(w.page)) !== JSON.stringify(cards)) say("one click on the button did not put every card of the atlas back where the automatic layout has it");
+      if ((await transformOf(w.page)) !== atlasOpening) say(`after the reset the canvas is at ${await transformOf(w.page)}, expected the fit of the whole atlas: ${atlasOpening}`);
+      await expectDimmed("in the atlas after the reset");
+
+      // the reset takes the saved layout with it: after a reload the card is still in place
+      await pause(800);
+      if (await saved()) say("after the reset layout.json still holds the position of the card");
+      await w.page.reload();
+      await until("the story is drawn after the reload", () => storyIsShown(w.page));
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown after the reload", async () => !(await storyIsShown(w.page)));
+      await canvasAtRest(w.page);
+      if (JSON.stringify(await atlasPieces(w.page)) !== JSON.stringify(cards)) say("after a reload the atlas has a card in the place it was dragged to, the reset did not clear what was saved");
+    } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
