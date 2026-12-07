@@ -137,6 +137,7 @@ def _note_pressure(reason):
     if reason == _noted_pressure: return
     _log("drain.log", f"the machine is busy ({reason}): the updates wait, nothing is lost" if reason else "the machine is calm again: the updates go on")
     _noted_pressure = reason
+    _write_json_atomic(os.path.join(data_dir(), "live", "status.json"), {"busy": reason, "since": datetime.datetime.now().isoformat(timespec="seconds")})  # for the Sessions menu of the app, which only reads
 
 
 def control_path(): return os.path.join(data_dir(), "live", "control.json")

@@ -81,6 +81,12 @@
   #live .row.off .name, #live .row.off .sub { opacity:.5; }
   #live .row button.upd { grid-column:3; grid-row:1 / span 2; height:28px; padding:0 10px; font-size:12px; }
   #live .note { color:var(--muted); font-size:12px; line-height:1.4; }
+  #live .heading { margin-top:6px; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  #live .dead { display:grid; grid-template-columns:1fr auto; gap:2px 10px; align-items:center; padding:8px 4px; border-top:1px solid var(--line); }
+  #live .dead b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #live .dead .sub { grid-column:1; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+  #live .dead button { grid-column:2; grid-row:1 / span 2; height:28px; padding:0 10px; font-size:12px; }
+  #live.busy .dot { background:#e0a63a; }
 </style>
 <script>
 // ---------- the reading panel of a piece ----------
@@ -312,8 +318,9 @@ document.body.classList.toggle('live', !!meta.live);
     paintSessionUpdate();
     root.hidden = !state.sessions.length;
     root.classList.toggle('paused', state.paused);
+    root.classList.toggle('busy', !!state.busy);
     root.classList.toggle('spent', spent());
-    summary.replaceChildren(el('i', 'dot'), el('span', '', 'Sessions' + (state.paused ? ' · paused' : spent() ? ' · budget spent' : '')));
+    summary.replaceChildren(el('i', 'dot'), el('span', '', 'Sessions' + (state.paused ? ' · paused' : spent() ? ' · budget spent' : state.busy ? ' · waiting for the machine' : '')));
     if (!root.open) return;  // the menu is built when it is open: nobody sees it before
     const pause = el('button', '', state.paused ? 'Resume' : 'Pause all'); pause.onclick = () => change('/__flowmap-app/live/control', { paused: !state.paused });
     const budget = Object.assign(el('input'), { type: 'number', min: 0, step: 1, value: state.budgetUsd, title: 'Budget of the day, in US dollars (0 means no limit)' });
@@ -326,11 +333,19 @@ document.body.classList.toggle('live', !!meta.live);
       const status = !x.follow ? 'not followed' : x.pending ? 'something new to read' : 'up to date';
       return el('div', 'row' + (x.follow ? '' : ' off'), null, follow, name, upd, el('span', 'sub', `${money(x.spent)} · ${x.runs} ${x.runs === 1 ? 'update' : 'updates'} · ${status} · seen ${ago(x.lastSeen)}`));
     });
+    const waiting = state.sessions.filter(x => x.follow && x.pending).length;
+    const given = state.deadLetters.map(d => {
+      const again = el('button', '', 'Try again'); again.title = 'Read this part of the conversation again, in a final update';
+      again.onclick = () => change('/__flowmap-app/live/retry-dead', { name: d.name });
+      return el('div', 'dead', null, el('b', '', d.title), again, el('span', 'sub', `${d.why || 'given up'} · ${d.attempts} ${d.attempts === 1 ? 'try' : 'tries'} · ${d.at.replace('T', ' ').slice(0, 16)}`));
+    });
     menu.replaceChildren(
       el('div', 'top', null, el('b', '', 'Claude sessions'), pause),
+      ...(state.busy ? [el('div', 'warn', `The machine is busy (${state.busy}): the updates wait and nothing is lost.`)] : []),
+      el('div', 'note', waiting ? `${waiting} ${waiting === 1 ? 'map is' : 'maps are'} waiting for an update.` : 'No map is waiting for an update.'),
       el('div', 'budget', null, el('span', '', `Today ${money(state.spentToday)} of US$`), budget),
       ...(spent() ? [el('div', 'warn', 'The budget of the day is spent: no map is updated until tomorrow or until you raise it.')] : []),
-      error, ...rows,
+      error, ...(given.length ? [el('div', 'heading', 'Parts given up'), ...given] : []), ...rows,
       el('div', 'note', 'A map is updated when its session has been quiet for 90 seconds, after 8 turns, or when the session ends. A session that is not followed, or everything while paused, is not read: what happens meanwhile does not reach the map.'));
   }
   async function load() {

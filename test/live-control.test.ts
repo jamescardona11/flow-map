@@ -81,3 +81,32 @@ it("asks the skill to update one session now, but not one that is not followed o
   await json("POST", "/__flowmap-app/live/control", { follow: { id: "s2", value: false } });
   expect((await json("POST", "/__flowmap-app/live/update", { id: "s2" })).status).toBe(409);
 });
+
+it("tells which parts were given up and whether the machine is holding the updates, without the text of the conversation", async () => {
+  const { dataDir } = await setup();
+  await mkdir(join(dataDir, "live", "dead"), { recursive: true });
+  await writeFile(
+    join(dataDir, "live", "dead", "s1aaaaaa-7.json"),
+    JSON.stringify({ session: "s1", folder: "/x", seq: 7, at: "2026-12-07T10:00:00", why: "claude was refused: Bash", attempts: 1, delta: "PERSON: a secret", from_offset: 0, to_offset: 9 }),
+  );
+  await writeFile(join(dataDir, "live", "dead", "notes.txt"), "not a dead letter");
+  await writeFile(join(dataDir, "live", "status.json"), JSON.stringify({ busy: "load 40 on 10 cores", since: "2026-12-07T10:01:00" }));
+
+  const { body } = await json("GET", "/__flowmap-app/live");
+
+  expect(body.busy).toBe("load 40 on 10 cores");
+  expect(body.deadLetters).toEqual([{ name: "s1aaaaaa-7.json", session: "s1", title: "First", at: "2026-12-07T10:00:00", why: "claude was refused: Bash", attempts: 1 }]);
+  expect(JSON.stringify(body), "the conversation never reaches the page").not.toContain("a secret");
+});
+
+it("asks the skill to put a dead letter back, and refuses a name that is not one", async () => {
+  const { asked, dataDir } = await setup();
+  await mkdir(join(dataDir, "live", "dead"), { recursive: true });
+  await writeFile(join(dataDir, "live", "dead", "s1aaaaaa-7.json"), JSON.stringify({ session: "s1", folder: "/x", seq: 7, at: "t", why: "w", attempts: 1 }));
+
+  expect((await json("POST", "/__flowmap-app/live/retry-dead", { name: "s1aaaaaa-7.json" })).status).toBe(200);
+  expect(await readFile(asked, "utf8")).toBe(`live ${join(dataDir, "maps", "sessions")} --retry-dead s1aaaaaa-7.json\n`);
+  expect((await json("POST", "/__flowmap-app/live/retry-dead", { name: "../index.json" })).status).toBe(404);
+  expect((await json("POST", "/__flowmap-app/live/retry-dead", { name: "nobody.json" })).status).toBe(404);
+  expect(await readFile(asked, "utf8")).toBe(`live ${join(dataDir, "maps", "sessions")} --retry-dead s1aaaaaa-7.json\n`);
+});

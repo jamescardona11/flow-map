@@ -17,7 +17,7 @@ import { captureRealPath } from "./capture-path.ts";
 import { buildCapturePrompt } from "./capture-new.ts";
 import { createCatalog } from "./catalog.ts";
 import { buildChoosePage } from "./choose-page.ts";
-import { applyControl, type ControlPatch, controlProblem, readLiveState, requestUpdate } from "./live-control.ts";
+import { applyControl, type ControlPatch, controlProblem, isDeadLetter, readLiveState, requestUpdate, retryDeadLetter } from "./live-control.ts";
 import { MAX_DESIGN_LENGTH, readDesign, writeDesign } from "./design-contract.ts";
 import { RequestError } from "./errors.ts";
 import { chooseFolderWithDialog } from "./folder-dialog.ts";
@@ -543,7 +543,7 @@ export async function createServer(options: {
 
   /** What the live-maps drainer is doing and what the person chose, for the Sessions menu of the bar. */
   async function answerLive(response: http.ServerResponse) {
-    if (!options.dataDir) return replyJson(response, 200, { paused: false, budgetUsd: 0, spentToday: 0, sessions: [] });
+    if (!options.dataDir) return replyJson(response, 200, { paused: false, budgetUsd: 0, spentToday: 0, busy: null, deadLetters: [], sessions: [] });
     replyJson(response, 200, await readLiveState(options.dataDir));
   }
 
@@ -577,6 +577,22 @@ export async function createServer(options: {
       await requestUpdate(options.dataDir, options.skillScript ?? DEFAULT_SKILL_SCRIPT, session.id);
     } catch (error) {
       return refuse(409, error instanceof Error ? error.message : "The update could not be requested.");
+    }
+    replyJson(response, 200, await readLiveState(options.dataDir));
+  }
+
+  /** Puts a part of a transcript that the drainer gave up back: it is read again by a final update. */
+  async function retryDeadLetterRequest(request: http.IncomingMessage, response: http.ServerResponse) {
+    const refuse = jsonRefuser(response);
+    if (!isFromAppPage(request)) return refuse(403, "request not allowed");
+    if (!options.dataDir) return refuse(409, "This app has nowhere to keep the choice.");
+    const body = await readBodyOrRefuse<{ name: unknown }>(request, refuse);
+    if (!body) return;
+    if (!(await isDeadLetter(options.dataDir, body.name))) return refuse(404, "unknown dead letter");
+    try {
+      await retryDeadLetter(options.dataDir, options.skillScript ?? DEFAULT_SKILL_SCRIPT, body.name as string);
+    } catch (error) {
+      return refuse(409, error instanceof Error ? error.message : "The dead letter could not be put back.");
     }
     replyJson(response, 200, await readLiveState(options.dataDir));
   }
@@ -990,6 +1006,7 @@ export async function createServer(options: {
       if (rawPath === "/__flowmap-app/export-route") return exportRoute(request, response);
       if (rawPath === "/__flowmap-app/live/control") return changeLiveControl(request, response);
       if (rawPath === "/__flowmap-app/live/update") return updateLiveSession(request, response);
+      if (rawPath === "/__flowmap-app/live/retry-dead") return retryDeadLetterRequest(request, response);
       if (rawPath.startsWith(RUNS_PREFIX) && rawPath.endsWith(DECISION_SUFFIX)) return answerDecision(request, response, rawPath);
       if (rawPath.startsWith(RUNS_PREFIX) && rawPath.endsWith(CANCEL_SUFFIX)) return answerCancel(request, response, rawPath);
       if (rawPath === "/__flowmap-app/choose-folder") {

@@ -45,6 +45,8 @@ Four more things keep the drainer from hurting the machine, wasting runs or losi
 - **A part that is given up is a dead letter.** When a refusal, a run budget or `MAX_FAILURES` failures give up a part of a transcript, the file
   `<data>/live/dead/<session id 8>-<seq>.json` keeps what was lost: `session`, `folder`, `why`, `attempts`, the condensed text (`delta`) and `from_offset`/`to_offset` in the
   transcript. `flowmap.py live <base> --retry-dead <file name>` puts it back: the offset of the session goes to `from_offset` and a final update reads that part again.
+  The **Sessions** menu of the app shows both: a line when the machine is holding the updates (from `live/status.json`), how many maps wait, and the list "Parts given up" (title, why,
+  tries and time, never the text of the conversation) with a **Try again** button that calls `POST /__flowmap-app/live/retry-dead` with `{name}`, which runs `--retry-dead`.
 
 Two gates keep the drainer from paying for runs that are not worth it. A notice that is not final, with less than `MIN_DELTA_CHARS` (1000) of new
 conversation, does not start a run, and neither does one for a session that already had `MAX_RUNS_PER_DAY` (60) calls of the runner today (the
@@ -186,6 +188,7 @@ The data folder is `~/.flow-map`, or `FLOW_MAP_HOME` when it is set (`live.py` a
 | `<data>/live/spend.json` | `{day, usd}`, the day's total, and `hit` once the budget stopped the drainer |
 | `<data>/live/runs.jsonl` | one line for each runner call or held notice (see above) |
 | `<data>/live/drain.log`, `hook.log` | drainer messages; errors of the hooks. `drain.lock` is the lock of the drainer |
+| `<data>/live/status.json` | `{busy, since}`: why the drainer is holding the updates (`busy` is the reason, or null when the machine is calm); written when that changes, read by the Sessions menu |
 | `<data>/live/dead/<session id 8>-<seq>.json` | a part of a transcript that was given up, with its text and why (see "Control, cost and size") |
 | `<data>/recents.json` | the maps the app opened before, `[{path, title}]`, most recent first |
 | `<data>/sessions/<key>.json` | the link of a map folder to a Claude Code session (a credential; see `reference.md`) |

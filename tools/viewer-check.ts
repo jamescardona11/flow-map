@@ -4743,6 +4743,45 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // The Sessions menu says why the updates wait (the machine is busy), how many maps wait, and lists the parts of a conversation that were given up, each with a button that puts it back
+  // (the skill is asked with --retry-dead). The text of the conversation is not in the page.
+  async sessionsMenuShowsABusyMachineAndPutsAGivenUpPartBack() {
+    const problems: string[] = [], root = await storyRoot(), dataDir = join(root, "data");
+    const folder = await buildPiecesMap(root, { nodes: [piece("a", "Main")], edges: [] });
+    await mkdir(join(dataDir, "live", "dead"), { recursive: true });
+    await mkdir(join(dataDir, "live", "queue"), { recursive: true });
+    await writeFile(join(dataDir, "live", "index.json"), JSON.stringify({ s1: { folder, title: "Cerebro evals", created: 1, last_seen: 5, spent: 1, runs: 2, done_seq: 0 } }));
+    await writeFile(join(dataDir, "live", "queue", "s1.json"), JSON.stringify({ seq: 3 }));
+    await writeFile(join(dataDir, "live", "status.json"), JSON.stringify({ busy: "load 40 on 10 cores", since: "2026-12-07T10:00:00" }));
+    await writeFile(join(dataDir, "live", "dead", "s1aaaaaa-3.json"), JSON.stringify({ session: "s1", folder, seq: 3, at: "2026-12-07T09:30:00", why: "claude was refused: Bash", attempts: 1, delta: "PERSON: top secret words" }));
+    const asked = join(root, "asked.txt"), skillScript = join(root, "fake-flowmap.py");
+    await writeFile(skillScript, `import sys\nopen(${JSON.stringify(asked)}, "a").write(" ".join(sys.argv[1:]) + "\\n")\n`);
+    const server = await createServer({ port: 0, dataDir, skillScript });
+    const base = `http://127.0.0.1:${server.port}`;
+    await fetch(base + "/__flowmap-app/open", { method: "POST", headers: { "X-Flowmap": "1", "Content-Type": "application/json" }, body: JSON.stringify({ path: folder }) });
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(base + "/");
+      const there = (selector: string) => page.evaluate((x) => !!document.querySelector(x), selector);
+      await until("the Sessions button shows", () => there("#live:not([hidden]) summary"));
+      await page.click("#live summary");
+      await until("the menu lists the given up parts", () => there("#live .menu .heading"));
+      const menu = (await page.textContent("#live .menu")) ?? "";
+      if (!/waiting for the machine/.test((await page.textContent("#live summary")) ?? "")) problems.push("the Sessions button does not say that the updates wait for the machine");
+      if (!/machine is busy \(load 40 on 10 cores\)/.test(menu)) problems.push(`the menu does not say why the updates wait: ${menu.slice(0, 200)}`);
+      if (!/1 map is waiting/.test(menu)) problems.push("the menu does not say that one map waits");
+      if (!/Parts given up/.test(menu) || !/claude was refused: Bash/.test(menu) || !/Cerebro evals/.test(menu)) problems.push("the given up part is not listed with its title and why");
+      if (/top secret/.test(await page.evaluate(() => document.documentElement.outerHTML))) problems.push("the text of the conversation reached the page");
+      await page.click("#live .dead button");
+      for (let waited = 0; waited < 3000 && !(await readFile(asked, "utf8").catch(() => "")).includes("--retry-dead"); waited += 50) await new Promise((done) => setTimeout(done, 50));
+      const said = await readFile(asked, "utf8").catch(() => "");
+      if (!said.includes("--retry-dead s1aaaaaa-3.json")) problems.push(`the skill was not asked to put the part back: ${JSON.stringify(said)}`);
+    } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // Three parts side by side, as the EMR story: an arrow that goes from the first part to the third along a row where the second part has a box, and a wide tag between two boxes that stand
   // next to each other in a row. The arrow goes round the box in the middle, no tag covers a box or the strip of a part (the handle that drags it), the tags are still on their arrows, and Fit keeps
   // the drawing above the button that resets the layout, which sits over the bottom left corner of the canvas.
