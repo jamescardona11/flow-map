@@ -229,7 +229,7 @@
   .node img { display:block; background:#000; border-radius:10px; border:2px solid var(--c); object-fit:contain; width:100%; }
   .node:hover img, .node.cur img { filter:brightness(1.15); box-shadow:0 0 0 3px var(--c); }
   /* A piece of a system (meta.kind = "piece"): a compact card. Its type sets --t; the diagram shows on request. */
-  .type-icon { position:static; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; color:var(--muted); }
+  .type-icon { position:static; flex:none; fill:currentColor; stroke:none; color:var(--muted); }
   .node .tag.kind .type-icon { width:14px; height:14px; align-self:center; }
   .node .tag.kind span { font-size:10px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
   .node .piece { --t:var(--line2); display:block; position:relative; box-sizing:border-box; border:1.5px solid var(--t); border-radius:12px; background:var(--panel); transition:background .12s, border-color .12s; }
@@ -245,7 +245,7 @@
   #canvas.far .node .piece :is(.line, .badges, .chips) { display:none; }
   #canvas.far .node .tag.kind { height:auto; justify-content:center; padding-bottom:4px; }
   #canvas.far .node .tag.kind span { display:none; }
-  #canvas.far .node .tag.kind .type-icon { width:calc(24px * var(--k)); height:calc(24px * var(--k)); color:var(--t, var(--c)); stroke-width:1.4; }
+  #canvas.far .node .tag.kind .type-icon { width:calc(24px * var(--k)); height:calc(24px * var(--k)); color:var(--t, var(--c)); }
   /* the words on the arrows come back only for the piece that is pointed at (or focused), and as large as the names */
   #canvas.far .lab { visibility:hidden; font-size:calc(9px * var(--k)); padding:2px 6px; max-width:calc(110px * var(--k)); }
   #canvas.far[data-focus] .lab:not(.faded) { visibility:visible; }
@@ -1236,20 +1236,21 @@ const scheduleEdges = id => {
 // A chip opens its images inside the card; a piece with nothing to show offers to ask for a graphic.
 const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', rule: 'Rule', screen: 'Real screen' };
 const MEDIA_KINDS = { screen: 'Flow map', diagram: 'Diagram' };
-// The icon of a type of piece, one stroke in a 24 x 24 box, drawn beside the tag of its card and in its box of the story (story-reader.html uses `typeIcon` too). It is decoration: the type is
-// in the tag. A diagram and a real screen have none; a type that is not known gets the icon of a service, like its tag.
+// The icon of a type of piece: Material Symbols (Outlined), Apache License 2.0, https://github.com/google/material-design-icons, in their own 960 x 960 box and filled with the colour of the text. It is
+// drawn beside the tag of its card, on its box of the story (story-reader.html uses `typeIcon` too) and, far away, in place of the card. It is decoration: the type is in the tag. A diagram and a real
+// screen have none; a type that is not known gets the icon of a service, like its tag.
 const TYPE_ICONS = {
-  service: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
-  database: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-  external: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9a4.5 4.5 0 0 1 .5 9.5z"/>',
-  actor: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/>',
-  note: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
-  rule: '<path d="M12 4v16M7 20h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
+  service: '<path d="M40-120v-80h880v80H40Zm120-120q-33 0-56.5-23.5T80-320v-440q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v440q0 33-23.5 56.5T800-240H160Zm0-80h640v-440H160v440Zm0 0v-440 440Z"/>',
+  database: '<path d="M480-120q-151 0-255.5-46.5T120-280v-400q0-66 105.5-113T480-840q149 0 254.5 47T840-680v400q0 67-104.5 113.5T480-120Zm0-479q89 0 179-25.5T760-679q-11-29-100.5-55T480-760q-91 0-178.5 25.5T200-679q14 30 101.5 55T480-599Zm0 199q42 0 81-4t74.5-11.5q35.5-7.5 67-18.5t57.5-25v-120q-26 14-57.5 25t-67 18.5Q600-528 561-524t-81 4q-42 0-82-4t-75.5-11.5Q287-543 256-554t-56-25v120q25 14 56 25t66.5 18.5Q358-408 398-404t82 4Zm0 200q46 0 93.5-7t87.5-18.5q40-11.5 67-26t32-29.5v-98q-26 14-57.5 25t-67 18.5Q600-328 561-324t-81 4q-42 0-82-4t-75.5-11.5Q287-343 256-354t-56-25v99q5 15 31.5 29t66.5 25.5q40 11.5 88 18.5t94 7Z"/>',
+  external: '<path d="M260-160q-91 0-155.5-63T40-377q0-78 47-139t123-78q25-92 100-149t170-57q117 0 198.5 81.5T760-520q69 8 114.5 59.5T920-340q0 75-52.5 127.5T740-160H260Zm0-80h480q42 0 71-29t29-71q0-42-29-71t-71-29h-60v-80q0-83-58.5-141.5T480-720q-83 0-141.5 58.5T280-520h-20q-58 0-99 41t-41 99q0 58 41 99t99 41Zm220-240Z"/>',
+  actor: '<path d="M480-480q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47ZM160-160v-112q0-34 17.5-62.5T224-378q62-31 126-46.5T480-440q66 0 130 15.5T736-378q29 15 46.5 43.5T800-272v112H160Zm80-80h480v-32q0-11-5.5-20T700-306q-54-27-109-40.5T480-360q-56 0-111 13.5T260-306q-9 5-14.5 14t-5.5 20v32Zm240-320q33 0 56.5-23.5T560-640q0-33-23.5-56.5T480-720q-33 0-56.5 23.5T400-640q0 33 23.5 56.5T480-560Zm0-80Zm0 400Z"/>',
+  note: '<path d="M200-200h360v-200h200v-360H200v560Zm0 80q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v400L600-120H200Zm80-280v-80h200v80H280Zm0-160v-80h400v80H280Zm-80 360v-560 560Z"/>',
+  rule: '<path d="M80-120v-80h360v-447q-26-9-45-28t-28-45H240l120 280q0 50-41 85t-99 35q-58 0-99-35t-41-85l120-280h-80v-80h247q12-35 43-57.5t70-22.5q39 0 70 22.5t43 57.5h247v80h-80l120 280q0 50-41 85t-99 35q-58 0-99-35t-41-85l120-280H593q-9 26-28 45t-45 28v447h360v80H80Zm585-320h150l-75-174-75 174Zm-520 0h150l-75-174-75 174Zm335-280q17 0 28.5-11.5T520-760q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760q0 17 11.5 28.5T480-720Z"/>',
 };
 function typeIcon(type) {
   const kind = PIECE_TYPES[type] ? type : 'service';
   if (!TYPE_ICONS[kind]) return null;
-  const icon = svgEl('svg', { class: 'type-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false', 'data-icon': kind });
+  const icon = svgEl('svg', { class: 'type-icon', viewBox: '0 -960 960 960', 'aria-hidden': 'true', focusable: 'false', 'data-icon': kind });
   icon.innerHTML = TYPE_ICONS[kind];
   return icon;
 }

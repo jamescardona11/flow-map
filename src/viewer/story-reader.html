@@ -71,19 +71,14 @@
   #storyDrawing .lane-grip { position:absolute; left:0; right:0; top:0; height:44px; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; border-radius:18px 18px 0 0; }
   #storyDrawing .lane-grip:hover { background:color-mix(in srgb, var(--part) 10%, transparent); }
   #storyDrawing .lane-name { position:absolute; right:20px; top:16px; max-width:calc(100% - 40px); margin:0; text-align:right; font:700 13px/1.25 system-ui; letter-spacing:.09em; text-transform:uppercase; color:var(--part); text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); }
-  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:230px; height:80px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; touch-action:none; user-select:none; transition:opacity .2s, border-color .2s; }
-  #storyDrawing .sbox .type-icon { width:26px; height:26px; }
-  #storyDrawing .sbox .sname { flex:1; min-width:0; }
-  #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:600 14.5px/1.3 var(--mono); overflow-wrap:anywhere; }
-  #storyDrawing .sbox small { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
-  /* far away (see canvas.far in the viewer) a box keeps its icon and its name, larger, and drops the line under it; the whole line comes back when the box is pointed at */
-  #canvas.far #storyDrawing .sbox small { display:none; }
-  #canvas.far #storyDrawing .sbox:hover small { display:block; }
-  #canvas.far #storyDrawing .sbox .type-icon { width:38px; height:38px; stroke-width:1.4; }
-  #canvas.far #storyDrawing .sbox b { font-size:17px; -webkit-line-clamp:3; }
+  /* a piece in the story is its icon (in the colour of its part) and its name under it: no box, no line; the line is in the tooltip and the whole piece opens with a click */
+  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:150px; height:100px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:6px; padding:6px 4px 0; border-radius:12px; cursor:pointer; touch-action:none; user-select:none; transition:opacity .2s, box-shadow .2s; }
+  #storyDrawing .sbox:hover { background:var(--panel2); }
+  #storyDrawing .sbox .type-icon { width:46px; height:46px; color:var(--part, var(--muted)); }
+  #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; text-align:center; font:600 13.5px/1.25 system-ui; overflow-wrap:anywhere; text-shadow:0 0 4px var(--bg), 0 0 4px var(--bg); }
   #storyDrawing .sbox:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  #storyDrawing .sbox[aria-current] { border-color:var(--accent); }
-  #storyDrawing .sbox.failing[aria-current] { border-color:var(--fail); }
+  #storyDrawing .sbox[aria-current] { box-shadow:0 0 0 2px var(--accent); background:var(--panel); }
+  #storyDrawing .sbox.failing[aria-current] { box-shadow:0 0 0 2px var(--fail); }
   #storyDrawing .sbox.later, #storyDrawing .stag.later { opacity:.4; }
   #storyDrawing path[data-arrow] { fill:none; stroke:var(--edge); stroke-width:1.8; transition:opacity .2s; }
   #storyDrawing path[data-arrow].later { opacity:.28; }
@@ -125,7 +120,7 @@
 
   // The measures of the drawing, in canvas pixels (the design board CanvasLevels): a box, the space between boxes of one row, between lanes and between rows, the padding of a lane, the room a tag
   // keeps from a box and from another tag, and the room that is added under a row when a tag has no free spot.
-  const BOX_W = 230, BOX_H = 80, SIDE_GAP = 40, LANE_GAP = 74, ROW = 180, LANE_PAD = 48, LANE_TOP = 60, MARGIN = 60, TOP = 70, SHIFT = 16, ROOM = 40, MAX_ROOMS = 16, KEEP_X = 14, KEEP_Y = 10, COLUMN_GAP = 120, READABLE_ZOOM = .6, PANEL_W = 340;  // COLUMN_GAP: the room for the arrows that go from the end of a column to the top of the next; PANEL_W is the width of #story in CSS
+  const BOX_W = 150, BOX_H = 100, SIDE_GAP = 60, LANE_GAP = 74, ROW = 200, LANE_PAD = 48, LANE_TOP = 60, MARGIN = 60, TOP = 70, SHIFT = 16, ROOM = 40, MAX_ROOMS = 16, KEEP_X = 14, KEEP_Y = 10, COLUMN_GAP = 300, READABLE_ZOOM = .6, PANEL_W = 340;  // COLUMN_GAP: the room for the arrows that go from the end of a column to the top of the next; PANEL_W is the width of #story in CSS
   let across = 1;  // the columns the layers of a story of one part are cut into (chosen once, when the story is opened)
   const mark = (e, on, name, value = '') => { if (on) e.setAttribute(name, value); else e.removeAttribute(name); };
   const hits = (a, b, kx = 0, ky = 0) => a.x < b.x + b.w + kx && a.x + a.w > b.x - kx && a.y < b.y + b.h + ky && a.y + a.h > b.y - ky;
@@ -269,9 +264,10 @@
   // The elements are made once and `draw` puts them where `plan` says: the room added under the layers stays as the first layout left it, so a box that is dragged never makes another one jump.
   const boxes = new Map(), arrows = [];
   Object.keys(plan.at).forEach(id => {
-    const box = el('div', 'sbox', null, ...[typeIcon(byId[id].meta?.type)].filter(Boolean), el('div', 'sname', null, el('b', '', byId[id].title), ...(byId[id].meta?.lines?.[0] ? [el('small', '', byId[id].meta.lines[0])] : [])));
+    const box = el('div', 'sbox', null, ...[typeIcon(byId[id].meta?.type ?? 'service')].filter(Boolean), el('b', '', byId[id].title));
     box.dataset.piece = id;
-    box.title = byId[id].title;
+    box.title = [byId[id].title, byId[id].meta?.lines?.[0]].filter(Boolean).join(' · ');
+    box.style.setProperty('--part', flowOf[byId[id].flow].color);
     box.onclick = () => openNav(id, true);
     pressable(box);
     boxes.set(id, box);

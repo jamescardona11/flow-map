@@ -4697,8 +4697,8 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // Each box of the story carries the icon of the type of its piece at the left of its name and line (the same icons as the atlas), hidden from a screen reader; the box says only its name and
-  // its line, keeps its 230 x 80 proportion, and the icon does not cover the name or the line or push them out of the box.
+  // Each piece of the story is the icon of its type (the same icons as the atlas), hidden from a screen reader, with its name under it and nothing else (its line is the tooltip); the box keeps its
+  // 150 x 100 proportion, and the icon does not cover the name or push it out of the box.
   async storyBoxesCarryTheIconOfTheirPiece() {
     const problems: string[] = [];
     const evals = await readExample("evals-story");
@@ -4711,7 +4711,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     try {
       await until("it opens on its story", () => storyIsShown(w.page));
       await canvasAtRest(w.page);
-      const looks = await iconLooks(w.page, { boxes: "#storyDrawing .sbox[data-piece]", holder: null, texts: ["b", "small"] });
+      const looks = await iconLooks(w.page, { boxes: "#storyDrawing .sbox[data-piece]", holder: null, texts: ["b"] });
       if (looks.length !== Object.keys(TYPES).length) problems.push(`the story draws ${looks.length} boxes, expected ${Object.keys(TYPES).length}`);
       const shape = await w.page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll<HTMLElement>("#storyDrawing .sbox[data-piece]")).map((e) => {
         const r = e.getBoundingClientRect(), name = e.querySelector("b")!;
@@ -4719,10 +4719,11 @@ const scenarios: Record<string, () => Promise<string>> = {
       })));
       for (const look of looks) {
         const node = (nodes as { id: string; title: string; lines: string[] }[]).find((n) => n.id === look.id)!;
-        problems.push(...iconProblems(look, TYPES[look.id]!, [0.1, 0.4], true));
-        if (look.text.replace(/\s+/g, "") !== (node.title + node.lines[0]).replace(/\s+/g, "")) problems.push(`${look.id}: the box says "${look.text}", expected the name and the line only`);
+        problems.push(...iconProblems(look, TYPES[look.id]!, [0.3, 0.6], false));
+        if (look.text.replace(/\s+/g, "") !== node.title.replace(/\s+/g, "")) problems.push(`${look.id}: the box says "${look.text}", expected the name only`);
+        if (look.icon && look.texts[0] && look.icon.y + look.icon.h > look.texts[0].y + 1) problems.push(`${look.id}: the icon is not above the name`);
         const s = shape[look.id]!;
-        if (Math.abs(s.ratio - 230 / 80) > 0.02) problems.push(`${look.id}: the box is ${s.ratio.toFixed(2)} wide for each unit high, expected ${(230 / 80).toFixed(2)}`);
+        if (Math.abs(s.ratio - 150 / 100) > 0.02) problems.push(`${look.id}: the box is ${s.ratio.toFixed(2)} wide for each unit high, expected ${(150 / 100).toFixed(2)}`);
         if (!s.button) problems.push(`${look.id}: the box is not a button with its own text as its name`);
         if (s.clipped) problems.push(`${look.id}: its name is cut off`);
         look.texts.forEach((t, i) => { if (t && (t.x < look.holder.x - 1 || t.x + t.w > look.holder.x + look.holder.w + 1)) problems.push(`${look.id}: text ${i} is out of the box`); });
