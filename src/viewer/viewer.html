@@ -239,21 +239,22 @@
   .node .piece .line { font-size:13px; line-height:1.35; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* Far away (canvas.far, below FAR_Z): a piece is its icon and its name, like the pictures of Domain Storytelling; the line, the badges and the buttons wait until the map is brought close, the piece
      is pointed at (hover), or it is opened (click). --k makes the icon and the name larger as the map shrinks, so they keep a size that can be read. */
-  #canvas.far .node .piece { display:flex; align-items:center; justify-content:center; border-color:transparent; background:none; }
-  #canvas.far .node .piece .card { align-items:center; text-align:center; padding:4px 8px; }
-  #canvas.far .node .piece .name { font-size:calc(13px * var(--k)); line-height:1.2; white-space:normal; overflow-wrap:anywhere; margin:0; }
+  #canvas.far .node .piece { display:flex; align-items:flex-start; justify-content:center; min-height:0 !important; border:0; border-radius:0; background:none; box-shadow:none; }
+  #canvas.far .node .piece .card { align-items:center; text-align:center; padding:0 6px; }
+  #canvas.far .node .piece .name { max-width:100%; font-size:calc(10px * var(--k)); font-weight:500; line-height:1.2; color:var(--muted); margin:0; text-shadow:0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
   #canvas.far .node .piece :is(.line, .badges, .chips) { display:none; }
   #canvas.far .node .tag.kind { height:auto; justify-content:center; padding-bottom:4px; }
   #canvas.far .node .tag.kind span { display:none; }
-  #canvas.far .node .tag.kind .type-icon { width:calc(26px * var(--k)); height:calc(26px * var(--k)); color:var(--t, var(--c)); stroke-width:1.4; }
+  #canvas.far .node .tag.kind .type-icon { width:calc(24px * var(--k)); height:calc(24px * var(--k)); color:var(--t, var(--c)); stroke-width:1.4; }
   /* the words on the arrows come back only for the piece that is pointed at (or focused), and as large as the names */
-  #canvas.far .lab { visibility:hidden; font-size:calc(12px * var(--k)); padding:2px 6px; max-width:calc(120px * var(--k)); }
+  #canvas.far .lab { visibility:hidden; font-size:calc(9px * var(--k)); padding:2px 6px; max-width:calc(110px * var(--k)); }
   #canvas.far[data-focus] .lab:not(.faded) { visibility:visible; }
   #canvas.far .node:hover { z-index:8; }
-  #canvas.far .node:hover .piece { background:var(--panel2); border-color:var(--accent); }
-  #canvas.far .node:hover .piece .line { display:block; font-size:calc(13px * var(--k)); white-space:normal; }
+  #canvas.far .node:hover .piece { background:var(--panel2); box-shadow:0 0 0 1.5px var(--accent); border-radius:12px; padding-bottom:6px; }
+  #canvas.far .node:hover .piece .name { color:var(--fg); }
+  #canvas.far .node:hover .piece .line { display:block; font-size:calc(10px * var(--k)); white-space:normal; }
   #canvas.far .node:hover .piece .badges { display:flex; }
-  #canvas.far .node:hover .piece .badges .badge { font-size:calc(10px * var(--k)); }
+  #canvas.far .node:hover .piece .badges .badge { font-size:calc(8px * var(--k)); }
   /* the tour: the step and the piece it comes from keep all their detail; the rest is only an icon and a name */
   body.touring #canvas .node:not(.ton, .ton2) .piece :is(.line, .badges, .chips) { display:none; }
   body.touring #canvas .node.ton .piece :is(.line, .badges), body.touring #canvas .node.ton2 .piece :is(.line, .badges) { display:revert; }
@@ -991,13 +992,20 @@ function layout() {
     }
     return { local, w: cols * (cw + GAP_X), h: BAND_HEAD + rows * ROW_PITCH + (flow === FLOWMAP ? 90 : 20) };
   });
-  // a large map spreads the flows into lanes, each under the shortest, so it is not a tower; a small one stacks them
-  const lanes = Array.from({ length: screens.length > BIG_MAP ? LANES : 1 }, () => ({ top: 20, w: 0, bands: [] }));
-  bands.forEach(band => {
-    const lane = lanes.reduce((best, l) => l.top < best.top ? l : best);
-    lane.bands.push({ band, y: lane.top });
-    lane.top += band.h; lane.w = Math.max(lane.w, band.w);
-  });
+  // A large map spreads the flows into lanes, each under the shortest, so it is not a tower. A map of pieces with three flows or more does the same with the number of lanes (one to three) that
+  // lets Fit show it largest in the room the canvas has; any other small map stacks its flows.
+  const pack = count => {
+    const lanes = Array.from({ length: count }, () => ({ top: 20, w: 0, bands: [] }));
+    bands.forEach(band => {
+      const lane = lanes.reduce((best, l) => l.top < best.top ? l : best);
+      lane.bands.push({ band, y: lane.top });
+      lane.top += band.h; lane.w = Math.max(lane.w, band.w);
+    });
+    return lanes;
+  };
+  const fitOf = lanes => Math.min((viewEl.clientWidth - 80) / (LEFT + lanes.reduce((sum, l) => sum + l.w + 120, 0)), (viewEl.clientHeight - 100) / Math.max(...lanes.map(l => l.top)));
+  const tries = screens.length > BIG_MAP ? [LANES] : PIECES && bands.length >= 3 ? Array.from({ length: Math.min(LANES, bands.length) }, (_, k) => k + 1) : [1];
+  const lanes = tries.map(pack).reduce((best, l) => fitOf(l) > fitOf(best) + 0.02 ? l : best);
   // each lane starts after the real width of the one before it, so a narrow lane leaves no hole
   let laneX = LEFT;
   lanes.forEach(lane => {

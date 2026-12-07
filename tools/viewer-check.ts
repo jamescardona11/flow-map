@@ -3584,6 +3584,21 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // A map of pieces in three parts or more is not stacked into a tower when the canvas is wide: the parts go side by side in the number of lanes that lets Fit show the map largest.
+  async partsOfAWideMapGoSideBySide() {
+    const root = await storyRoot();
+    const views = ["Intake", "Runner", "Scoring"], nodes = views.flatMap((view) => Array.from({ length: 7 }, (_, k) => ({ id: `${view.toLowerCase()}-${k}`, view, type: "service", title: `${view} ${k}`, lines: ["a line"], summary: "A piece." })));
+    const edges = views.flatMap((view) => Array.from({ length: 6 }, (_, k) => ({ from: `${view.toLowerCase()}-0`, to: `${view.toLowerCase()}-${k + 1}`, label: "calls", kind: "call" })));
+    const w = await openedMap(root, await buildPiecesMap(root, { nodes, edges }));
+    try {
+      await until("the atlas is drawn", async () => (await w.page.locator("#canvas .node").count()) > 0);
+      const lefts = await w.page.evaluate(() => {
+        return Array.from(new Set(Array.from(document.querySelectorAll<HTMLElement>("#canvas .zone")).map((z) => z.offsetLeft)));
+      });
+      if (lefts.length < 2) throw new Error(`the parts of the map are stacked in one column (lefts ${JSON.stringify(lefts)}): a wide canvas should place them side by side`);
+    } finally { await w.close(); }
+    return "ok";
+  },
   // The story is laid out in lanes: a lane for each part its pieces are in (in the order the parts first appear in the steps) when they are in two or more parts, none when they are in one;
   // the rows are the layers of the flow, a piece one row below the piece that first calls it; no two boxes overlap and no tag covers a box or another tag. The cases are the evals story in
   // three parts, the session story (one part, where `tests` is called again from `viewer` and stays in its first row) and the session story on a map that has a second part no step uses.
