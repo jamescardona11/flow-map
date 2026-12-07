@@ -420,7 +420,7 @@ export async function createServer(options: {
     await moveToTrash(options.dataDir, real, title);
     await recents.remove(folder, real);
     if (wasOpen) {
-      mapWatcher.close();
+      mapWatcher.unwatch();
       mapFolder = null;
     }
     replyJson(response, 200, { deleted: true });

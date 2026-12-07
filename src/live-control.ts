@@ -34,7 +34,7 @@ async function readJson<T>(path: string, fallback: T): Promise<T> {
 const liveFile = (dataDir: string, name: string) => join(dataDir, "live", name);
 
 async function readDeadLetters(dataDir: string, titles: Map<string, string>): Promise<DeadLetter[]> {
-  const folder = join(liveFile(dataDir, "dead"));
+  const folder = liveFile(dataDir, "dead");
   let names: string[];
   try {
     names = (await readdir(folder)).filter((name) => DEAD_LETTER_NAME.test(name));
@@ -55,8 +55,7 @@ async function readDeadLetters(dataDir: string, titles: Map<string, string>): Pr
 
 /** True when `name` is a dead letter that is there to be put back. */
 export async function isDeadLetter(dataDir: string, name: unknown): Promise<boolean> {
-  if (typeof name !== "string" || !DEAD_LETTER_NAME.test(name)) return false;
-  return (await readJson<unknown>(join(liveFile(dataDir, "dead"), name), null)) !== null;
+  return typeof name === "string" && DEAD_LETTER_NAME.test(name) && (await lstatOrUndefined(join(liveFile(dataDir, "dead"), name))) !== undefined;
 }
 
 /**
@@ -120,22 +119,18 @@ export function applyControl(dataDir: string, patch: ControlPatch): Promise<void
   });
 }
 
-/** Asks the skill to update the map of one session now. Rejects with the message of the skill when it refuses. */
-export async function requestUpdate(dataDir: string, skillScript: string, id: string): Promise<void> {
+/** Asks the skill for one of its `live` requests. Rejects with the message of the skill when it refuses, or with `fallback` when it says nothing. */
+async function askSkill(dataDir: string, skillScript: string, flag: string, value: string, fallback: string): Promise<void> {
   try {
-    await run("python3", [skillScript, "live", join(dataDir, "maps", "sessions"), "--update", id], { timeout: 20_000 });
+    await run("python3", [skillScript, "live", join(dataDir, "maps", "sessions"), flag, value], { timeout: 20_000 });
   } catch (error) {
     const message = (error as { stderr?: string }).stderr?.trim();
-    throw new Error(message || "The update could not be requested.");
+    throw new Error(message || fallback);
   }
 }
 
-/** Asks the skill to put a dead letter back: that part of the transcript is read again. Rejects with the message of the skill when it refuses. */
-export async function retryDeadLetter(dataDir: string, skillScript: string, name: string): Promise<void> {
-  try {
-    await run("python3", [skillScript, "live", join(dataDir, "maps", "sessions"), "--retry-dead", name], { timeout: 20_000 });
-  } catch (error) {
-    const message = (error as { stderr?: string }).stderr?.trim();
-    throw new Error(message || "The dead letter could not be put back.");
-  }
-}
+/** Asks the skill to update the map of one session now. */
+export const requestUpdate = (dataDir: string, skillScript: string, id: string) => askSkill(dataDir, skillScript, "--update", id, "The update could not be requested.");
+
+/** Asks the skill to put a dead letter back: that part of the transcript is read again. */
+export const retryDeadLetter = (dataDir: string, skillScript: string, name: string) => askSkill(dataDir, skillScript, "--retry-dead", name, "The dead letter could not be put back.");

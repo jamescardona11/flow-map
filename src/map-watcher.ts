@@ -96,6 +96,11 @@ export function createMapWatcher(debounceMs: number) {
       watcher.on("error", stopWatching);
       await new Promise((done) => setTimeout(done, WATCH_START_MS));
     },
+    /** Stops watching the folder, which is gone (a map taken to the trash). The streams of the pages stay open. */
+    unwatch() {
+      stopWatching();
+      watchedFolder = "";
+    },
     /**
      * Runs a write the app makes in the open map folder without telling the pages about it: the page that saved already has
      * what it saved, and a reload would drop a drag in progress. Changes made by anyone else are still reported.

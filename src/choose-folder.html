@@ -141,38 +141,28 @@ function askToDelete(button) {
   const move = element('button', 'danger', 'Move to trash');
   const cancel = element('button', '', 'Cancel');
   move.type = cancel.type = 'button';
-  move.dataset.confirmDelete = button.dataset.delete;
-  cancel.dataset.cancelDelete = '';
+  move.onclick = () => deleteMap(button, move);
+  cancel.onclick = () => { button.hidden = false; confirm.remove(); };
   confirm.append(element('small', '', button.dataset.kind === 'session' ? 'Kept in the trash. It starts again if its session goes on.' : 'Kept in the trash of the app.'), move, cancel);
   button.hidden = true;
   button.after(confirm);
   move.focus();
 }
 
-async function deleteMap(button) {
-  const item = button.closest('li');
-  button.disabled = true;
+async function deleteMap(button, move) {
+  move.disabled = true;
   try {
-    const response = await post('__flowmap-app/delete-map', { path: button.dataset.confirmDelete });
-    if (response.ok) { item.remove(); showError(''); if (!list.children.length) showMaps([], search.value.trim()); return; }
+    const response = await post('__flowmap-app/delete-map', { path: button.dataset.delete });
+    if (response.ok) { button.closest('li').remove(); showError(''); if (!list.children.length) showMaps([], search.value.trim()); return; }
     const { error } = await response.json().catch(() => ({}));
     showError(error ?? 'Could not delete that map.');
   } catch (e) { showError('Could not reach the app.'); }
-  button.disabled = false;
+  move.disabled = false;
 }
 
 document.addEventListener('click', (event) => {
   const ask = event.target.closest('[data-delete]');
   if (ask) return askToDelete(ask);
-  const confirm = event.target.closest('[data-confirm-delete]');
-  if (confirm) return deleteMap(confirm);
-  const cancel = event.target.closest('[data-cancel-delete]');
-  if (cancel) {
-    const row = cancel.closest('li');
-    row.querySelector('[data-delete]').hidden = false;
-    cancel.closest('.confirm').remove();
-    return;
-  }
   const map = event.target.closest('[data-path]');
   if (map) openFolder(map.dataset.path);
 });

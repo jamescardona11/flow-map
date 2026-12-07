@@ -18,9 +18,10 @@ The `/flow-map` skill (its source is `skill/` in this repo) creates and updates 
 
 ## A second contract, without a version
 
-Besides the format of the map folder, the app depends on three things in the skill that carry no version:
+Besides the format of the map folder, the app depends on four things in the skill that carry no version:
 
 - **Its CLI `add`, `update`, `html`, `link` and `check`.** The "New screen" (`src/new-screen.ts`), "Capture" (`src/capture-new.ts`) and "Re-capture" (`src/recapture.ts`) requests ask Claude to run `flowmap.py add` (with `--id`, `--title`, `--flow`, `--image`, `--from`, `--action`, `--description`; it also accepts `--html`), `update` (with `--id` and `--image`), `html` (with `--id` and `--file`: it copies the HTML to `screens-src/<id>.html`, sets the `html` key and rejects files that are not self-contained), `link` (only the transition, for a screen the map already has) and `check`. The skill's install path is written in `src/skill-command.ts` (`FLOW_MAP_COMMAND`), and the permission rules the app suggests come from it too. The app no longer edits the `html` key of `map.json` by hand: the skill sets it.
+- **Its `live` command and the files it keeps in `<data>/live/`.** The app runs `flowmap.py live <data>/maps/sessions --update <session id>` and `--retry-dead <file name>` (`src/live-control.ts`), and reads `index.json`, `queue/`, `spend.json`, `status.json` (`busy`) and `dead/*.json` (`session`, `at`, `why`, `attempts`; the file name is `<session id 8>-<seq>.json`). Their shapes are in `ai_docs/live-session-maps.md`.
 - **The text of the comments export,** copied from the skill into `src/annotations.ts` (the format of `temp/annotations.json` and the text of `export`).
 - **Its `init`, which the app runs from its own copy in `skill/`** (`src/scratch-map.ts`) to create the working map; the prompts the app gives Claude, on the other hand, use the path of the installed skill.
 

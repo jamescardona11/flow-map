@@ -492,7 +492,6 @@ class DrainTest(HookCase):
         self.say({"type": "user", "message": {"content": "Hello"}})
         self.notice(final=True)
         runner = self.edit(lambda src: src.update(title="Changed"))
-        live._noted_pressure = None
         busy = lambda: "load 40 on 10 cores"
         self.assertEqual(live.drain_once(runner, pressure=busy), (0, True), "the update waits: the notice is kept")
         self.assertEqual(live.drain_once(runner, pressure=busy), (0, True))
@@ -500,6 +499,13 @@ class DrainTest(HookCase):
         self.assertEqual((self.home / "live" / "drain.log").read_text().count("busy"), 1, "said once, not at every look")
         self.assertEqual(live.drain_once(runner, pressure=lambda: None), (1, False))
         self.assertEqual(len(runner.prompts), 1)
+
+    def test_the_status_of_a_busy_machine_is_cleared_when_the_drainer_leaves_so_the_app_never_keeps_saying_it(self):
+        status = self.home / "live" / "status.json"
+        status.parent.mkdir(parents=True, exist_ok=True)
+        status.write_text(json.dumps({"busy": "load 40 on 10 cores"}))  # what a drainer that died while the machine was busy left
+        self.assertEqual(live.drain(str(self.base), sleep=lambda seconds: None), 0)
+        self.assertIsNone(json.loads(status.read_text())["busy"])
 
     def test_a_part_that_is_given_up_goes_to_the_dead_letters_with_its_text_and_why_and_can_be_put_back(self):
         sid = SESSION["session_id"]
@@ -513,8 +519,8 @@ class DrainTest(HookCase):
         letter = json.loads((dead / name).read_text())
         self.assertEqual((letter["session"], letter["folder"]), (sid, str(self.map)))
         self.assertIn("refused", letter["why"])
-        self.assertIn("Hello dead letter", letter["delta"])
-        self.assertLess(letter["from_offset"], letter["to_offset"])
+        self.assertNotIn("Hello dead letter", json.dumps(letter), "the conversation stays in the transcript, not in a second file")
+        self.assertGreaterEqual(letter["from_offset"], 0)
 
         spawned = []
         live.retry_dead(str(self.base), name, spawn=spawned.append)
@@ -528,7 +534,7 @@ class DrainTest(HookCase):
         self.notice(final=True)
         clock = [time.time()]
         def asleep(prompt, folder):  # the Mac slept in the middle of the run: the clock went on, the timeout of the run did not, and the run failed when it woke
-            clock[0] += live.RUN_TIMEOUT * 3
+            clock[0] += 120  # well under the timeout of the run: the clock and the monotonic time of the run still part
             return False
         with mock.patch.object(live.time, "time", lambda: clock[0]):
             for _ in range(live.MAX_FAILURES + 1):
@@ -549,7 +555,6 @@ class DrainTest(HookCase):
         [name] = os.listdir(self.home / "live" / "dead")
         letter = json.loads((self.home / "live" / "dead" / name).read_text())
         self.assertEqual(letter["attempts"], live.MAX_FAILURES)
-        self.assertIn("Hello again", letter["delta"])
 
     def test_the_second_attempt_of_an_update_does_not_start_when_the_first_one_spent_the_budget_of_the_day(self):
         self.say({"type": "user", "message": {"content": "Hello"}})

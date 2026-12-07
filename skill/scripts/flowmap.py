@@ -689,14 +689,9 @@ def main(argv=None):
     if args.command == "live":
         if args.start: return live.hook_start(args.root)
         if args.notify or args.final: return live.hook_notify(args.root, final=args.final)
-        if args.update:
-            try: live.request_update(str(Path(args.root).absolute()), args.update)
-            except ValueError as error:
-                print(f"error: {error}", file=sys.stderr)
-                return 1
-            return 0
-        if args.retry_dead:
-            try: live.retry_dead(str(Path(args.root).absolute()), args.retry_dead)
+        request = (live.request_update, args.update) if args.update else (live.retry_dead, args.retry_dead) if args.retry_dead else None
+        if request:  # the app asks for one of these: a failure is said on stderr and the exit code
+            try: request[0](str(Path(args.root).absolute()), request[1])
             except ValueError as error:
                 print(f"error: {error}", file=sys.stderr)
                 return 1

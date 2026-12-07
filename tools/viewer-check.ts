@@ -4775,7 +4775,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (!/Parts given up/.test(menu) || !/claude was refused: Bash/.test(menu) || !/Cerebro evals/.test(menu)) problems.push("the given up part is not listed with its title and why");
       if (/top secret/.test(await page.evaluate(() => document.documentElement.outerHTML))) problems.push("the text of the conversation reached the page");
       await page.click("#live .dead button");
-      for (let waited = 0; waited < 3000 && !(await readFile(asked, "utf8").catch(() => "")).includes("--retry-dead"); waited += 50) await new Promise((done) => setTimeout(done, 50));
+      await until("the skill is asked to put the part back", async () => (await readFile(asked, "utf8").catch(() => "")).includes("--retry-dead"), 3000);
       const said = await readFile(asked, "utf8").catch(() => "");
       if (!said.includes("--retry-dead s1aaaaaa-3.json")) problems.push(`the skill was not asked to put the part back: ${JSON.stringify(said)}`);
     } finally { await browser.close(); await server.close(); await rm(root, { recursive: true, force: true }); }

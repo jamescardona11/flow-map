@@ -85,7 +85,8 @@ describe("deleting a map from the list", () => {
     const page = (await send("GET", "/choose")).body.toString();
 
     expect(page.match(/data-delete="/g)).toHaveLength(2);
-    expect(page).toMatch(/id="working"(?:(?!<\/ul>).)*<\/ul>/s);
-    expect(page.match(/id="working"(?:(?!<\/ul>).)*<\/ul>/s)![0]).not.toContain("data-delete");
+    const working = page.match(/id="working"(?:(?!<\/ul>).)*<\/ul>/s)?.[0];
+    expect(working, "the working map is listed").toBeDefined();
+    expect(working).not.toContain("data-delete");
   });
 });

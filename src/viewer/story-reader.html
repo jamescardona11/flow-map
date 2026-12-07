@@ -187,7 +187,7 @@
   const bend = (c, [dx, dy]) => [c[0], { x: c[1].x + dx, y: c[1].y + dy }, { x: c[2].x + dx, y: c[2].y + dy }, c[3]];
   function place(room, sizes) {
     const { at, layer, lanes } = placePieces(room), taken = Object.values(at).map(p => ({ x: p.x, y: p.y, w: BOX_W, h: BOX_H }));
-    const clear = c => !Array.from({ length: 21 }, (_, k) => curveAt(c, 0.06 + k * 0.044)).some(q => Object.values(at).some(p => q.x > p.x + 2 && q.x < p.x + BOX_W - 2 && q.y > p.y + 2 && q.y < p.y + BOX_H - 2));
+    const placed = Object.values(at), clear = c => !Array.from({ length: 21 }, (_, k) => curveAt(c, 0.06 + k * 0.044)).some(q => placed.some(p => q.x > p.x + 2 && q.x < p.x + BOX_W - 2 && q.y > p.y + 2 && q.y < p.y + BOX_H - 2));
     lanes.forEach(l => taken.push({ x: l.x, y: l.y, w: l.w, h: STRIP_H }));
     const rectAt = (c, { w, h }) => ({ x: c.x - w / 2, y: c.y - h / 2, w, h }), tagAt = [], curves = [];
     let stuck = null;
@@ -201,12 +201,11 @@
       const base = arrowOf(s, i, at), spotsOf = c => LABEL_SPOTS.map(t => curveAt(c, t));
       const freeOn = c => spotsOf(c).find(q => !taken.some(o => hits(rectAt(q, sizes[i]), o, KEEP_X, KEEP_Y)));
       // the first curve that is clear and gives its tag a spot; else the curve of the arrow as it was if its tag has one; else the first curve that is clear (the tag then has no spot: `stuck`)
-      const options = [base, ...BENDS.map(b => bend(base, b))].filter(clear), withSpot = options.find(freeOn);
-      const curve = withSpot || (freeOn(base) ? base : options[0] || base), found = freeOn(curve);
-      const spots = spotsOf(curve);
+      const options = [base, ...BENDS.map(b => bend(base, b))];  // tried one at a time: in most steps the arrow as it was is the first and the last one looked at
+      const curve = options.find(c => clear(c) && freeOn(c)) || (freeOn(base) ? base : options.find(clear) || base), found = freeOn(curve);
       if (!found) stuck ??= [layer[s.from], layer[s.piece]];
       curves[i] = curve;
-      tagAt[i] = found || spots[0];
+      tagAt[i] = found || curveAt(curve, LABEL_SPOTS[0]);
       taken.push(rectAt(tagAt[i], sizes[i]));
     });
     return { at, layer, lanes, curves, tagAt, stuck };
