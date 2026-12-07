@@ -619,6 +619,30 @@ def _section_problems(source, given, aside):
     return problems
 
 
+TRIM_MARGIN = 60  # an item this many characters over the limit or less is cut by the program; a longer one the run must write again, because cutting it would lose its meaning
+
+
+def _trimmed(text):
+    """The start of `text` cut at a word to fit checkpoint.TEXT_MAX, with an ellipsis; `text` as it is when it fits or is far over."""
+    if not checkpoint.TEXT_MAX < len(text) <= checkpoint.TEXT_MAX + TRIM_MARGIN: return text
+    cut = text[:checkpoint.TEXT_MAX - 1]
+    space = cut.rfind(" ")
+    if space > checkpoint.TEXT_MAX // 2: cut = cut[:space]
+    return cut.rstrip(" ,;:.") + "…"
+
+
+def _trim_sections(source, given):
+    """The items a little over the limit in the sections of the node `session` that the run wrote (those that differ from `given`), cut by the program:
+    in 16 refused updates the item was 201 to 209 characters, and each retry was a whole Claude for a few words."""
+    was = _session_sections(given)
+    node = next((n for n in source.get("nodes", []) if isinstance(n, dict) and n.get("id") == "session"), {})
+    for section in node.get("sections") or []:
+        if not isinstance(section, dict) or str(section.get("title", "")).startswith(tasks.TITLE): continue
+        items = section.get("items") or []
+        if [i for i in items if isinstance(i, str)] == was.get(section.get("title")): continue
+        section["items"] = [_trimmed(i) if isinstance(i, str) else i for i in items]
+
+
 def _prompt(folder, problems="", final=False, checkpoint=(), task_list=(), aside=()):
     def ref(name):
         with open(os.path.join(REFERENCES, name), encoding="utf-8") as f: return f.read()
@@ -767,6 +791,7 @@ def _update(sid, entry, q, runner):
                 moved = _removed(baseline, source)
                 for kind, items in _finished(source, today).items(): moved.setdefault(kind, []).extend(items)
                 for kind, items in compact(sanitize(source)).items(): moved.setdefault(kind, []).extend(items)
+                _trim_sections(source, json.loads(given))
                 with open(path, "w", encoding="utf-8") as f: json.dump(source, f, ensure_ascii=False, indent=1)
                 found = _section_problems(source, json.loads(given), aside) or _size_problems(source) or _build_problems(folder)
                 if not found:

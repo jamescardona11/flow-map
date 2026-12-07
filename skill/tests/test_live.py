@@ -336,12 +336,26 @@ class DrainTest(HookCase):
         self.assertIn("section «Abierto» of the node `session` has 6 items, the limit is 5", wordy.prompts[1])
         self.assertEqual(self.sections(), before)
 
+    def test_an_item_a_little_over_the_limit_is_cut_by_the_program_at_a_word_and_costs_no_second_run(self):
+        self.say({"type": "user", "message": {"content": "Let us use Postgres"}})
+        self.notice(final=True)
+        sentence = " ".join(["decidido"] * 25) + " y" * 10  # 25 * 9 + 20 = 245 characters, with spaces to cut at
+        self.assertGreater(len(sentence), live.checkpoint.TEXT_MAX)
+        runner = self.edit(lambda src: next(n for n in src["nodes"] if n["id"] == "session").update(sections=[{"title": "Abierto", "items": ["short", sentence]}]))
+        self.assertEqual(live.drain_once(runner, now=time.time() + 3600), (1, False))
+        self.assertEqual(len(runner.prompts), 1, "no second run to cut a few words")
+        short, cut = self.sections()["Abierto"]
+        self.assertEqual(short, "short", "an item inside the limit is not touched")
+        self.assertLessEqual(len(cut), live.checkpoint.TEXT_MAX)
+        self.assertTrue(cut.endswith("…") and sentence.startswith(cut[:-1].rstrip()), "it is the start of the same sentence, cut at a word")
+        self.assertFalse(cut[:-1].endswith("deci"), "not in the middle of a word")
+
     def test_a_run_that_writes_a_section_over_the_limits_is_told_once_and_then_the_map_goes_back_as_it_was(self):
         self.say({"type": "user", "message": {"content": "Let us use Postgres"}})
         self.notice(final=True)
         before = (self.map / "pieces.json").read_text()
         for turn, (name, items, problem) in enumerate((("six items", [f"item {i}" for i in range(6)], "has 6 items, the limit is 5"),
-                                                       ("a long item", ["x" * 201], "has an item of 201 characters, the limit is 200"))):
+                                                       ("a long item", ["x" * 300], "has an item of 300 characters, the limit is 200"))):
             with self.subTest(name):
                 runner = self.edit(lambda src: next(n for n in src["nodes"] if n["id"] == "session").update(sections=[{"title": "Abierto", "items": items}]))
                 live.drain_once(runner, now=time.time() + 3600 * (turn + 1))  # past the wait that follows a failed update
