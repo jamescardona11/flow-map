@@ -667,7 +667,8 @@ def _parser():
             (["--notify"], dict(action="store_true", help="the Stop hook: leaves a notice that the session has something new for its map")),
             (["--final"], dict(action="store_true", help="the SessionEnd and PreCompact hooks: like --notify, and the map is updated at once")),
             (["--drain"], dict(action="store_true", help="the process the hooks start: updates the maps of the sessions that are due, one at a time")),
-            (["--update"], dict(metavar="SESSION_ID", help="update the map of this session now (the app calls it)")))
+            (["--update"], dict(metavar="SESSION_ID", help="update the map of this session now (the app calls it)")),
+            (["--retry-dead"], dict(metavar="NAME", help="put back a dead letter of `live/dead/`: a part of a transcript that was given up is read again")))
     for retired in RETIRED_COMMANDS:  # still registered to explain where the viewer went, not to run
         retired_parser = command(retired)
         if retired == "bundle":  # the old options are accepted so the notice still prints
@@ -690,6 +691,12 @@ def main(argv=None):
         if args.notify or args.final: return live.hook_notify(args.root, final=args.final)
         if args.update:
             try: live.request_update(str(Path(args.root).absolute()), args.update)
+            except ValueError as error:
+                print(f"error: {error}", file=sys.stderr)
+                return 1
+            return 0
+        if args.retry_dead:
+            try: live.retry_dead(str(Path(args.root).absolute()), args.retry_dead)
             except ValueError as error:
                 print(f"error: {error}", file=sys.stderr)
                 return 1

@@ -103,6 +103,8 @@ MAX_RUNS_PER_DAY = 60  # per session; after this many calls of the runner in a d
 CHUNK_BYTES = 4_000_000  # a transcript is read in pieces: one of them can weigh hundreds of megabytes
 TAIL_BYTES = 150_000  # a session that was running before its map existed starts from this much of the end of its transcript
 RUN_TIMEOUT = 600
+MAX_LOAD_PER_CORE = float(os.environ.get("FLOW_MAP_LIVE_MAX_LOAD", 2))  # a run is a whole Claude: above this load for each core (5-minute average) the updates wait, so they do not slow the person's own work
+BUSY_POLL_SECONDS = 60  # how often a drainer that holds its updates looks at the machine again
 RUN_BUDGET_USD = 1.0  # one headless run stops at this cost
 DEFAULT_BUDGET_USD = 0  # per day, all sessions together; 0 is no limit: a subscription has no dollar limit, but the person may set one in the app
 CLAUDE_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")  # they win over the login of the person, and bill their own account
@@ -117,6 +119,24 @@ MAX_STEPS_PER_WALKTHROUGH = checkpoint.MAX_STEPS_PER_WALKTHROUGH  # the oldest s
 MAX_NODES = 40
 REFERENCES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "references")
 UNSAFE_FOR_RULES = set("*?[]()\\")  # a folder with these would need escaping in a permission rule: the run is not made
+
+
+_noted_pressure = None  # the reason last written to drain.log, so a busy machine is said once and not at every look
+
+
+def machine_pressure():
+    """Why the machine is too busy for a run of Claude, or None. Only the load: macOS keeps swap used long after the pressure is gone, so it would hold the updates for ever."""
+    try: load = os.getloadavg()[1]
+    except OSError: return None
+    cores = os.cpu_count() or 1
+    return f"load {load:.0f} on {cores} cores" if load / cores > MAX_LOAD_PER_CORE else None
+
+
+def _note_pressure(reason):
+    global _noted_pressure
+    if reason == _noted_pressure: return
+    _log("drain.log", f"the machine is busy ({reason}): the updates wait, nothing is lost" if reason else "the machine is calm again: the updates go on")
+    _noted_pressure = reason
 
 
 def control_path(): return os.path.join(data_dir(), "live", "control.json")
@@ -768,10 +788,44 @@ def _update(sid, entry, q, runner):
         raise
     finally:
         with contextlib.suppress(OSError): os.remove(delta_path)
-    if why: return done  # a refusal or a run budget would come again: that part of the transcript is given up now
+    if why:  # a refusal or a run budget would come again: that part of the transcript is given up now
+        _dead_letter(sid, entry, q, why, 1, delta, start, offset)
+        return done
     failures = entry.get("failures", 0) + 1
-    if failures >= MAX_FAILURES: return done  # that part of the transcript is given up
+    if failures >= MAX_FAILURES:  # that part of the transcript is given up
+        _dead_letter(sid, entry, q, f"the update failed {failures} times: {problems or 'the run gave no result'}", failures, delta, start, offset)
+        return done
     return {"failures": failures, "retry_at": time.time() + max(IDLE_SECONDS, 30)}
+
+
+def dead_path(): return os.path.join(data_dir(), "live", "dead")
+
+
+def _dead_letter(sid, entry, q, why, attempts, delta="", from_offset=0, to_offset=0):
+    """A part of a transcript that is given up is kept, not dropped: its text, where it was and why, so it can be put back with `retry_dead`."""
+    os.makedirs(dead_path(), exist_ok=True)
+    _write_json_atomic(os.path.join(dead_path(), f"{sid[:8]}-{q['seq']}.json"), {
+        "session": sid, "folder": entry["folder"], "seq": q["seq"], "at": datetime.datetime.now().isoformat(timespec="seconds"), "why": why[:500],
+        "attempts": attempts, "delta": delta, "from_offset": from_offset, "to_offset": to_offset})
+
+
+def retry_dead(base, name, spawn=_spawn_drainer):
+    """Puts a dead letter back: the session reads its transcript again from where that part began, in a final update."""
+    path = os.path.join(dead_path(), os.path.basename(name))
+    letter = _read(path, None)
+    if not letter: raise ValueError(f"no dead letter {name}")
+    sid = letter["session"]
+    with _locked():
+        registry = _read(registry_path(), {})
+        if sid not in registry: raise ValueError(f"no session {sid} is known")
+        registry[sid].update(offset=letter["from_offset"], failures=0, retry_at=0)
+        _write_json_atomic(registry_path(), registry)
+        q = _read(queue_path(sid), {})
+        seq = q.get("seq", 0) + 1
+        q.update(seq=seq, last=time.time(), final=True, final_seq=seq)
+        _write_json_atomic(queue_path(sid), q)
+    os.remove(path)
+    if not _drainer_running(): spawn(base)
 
 
 def _final_pending(entry, q):
@@ -792,10 +846,10 @@ def _save_entry(sid, change):
             _write_json_atomic(registry_path(), registry)
 
 
-def drain_once(runner=run_claude, now=None):
+def drain_once(runner=run_claude, now=None, pressure=None):
     """Updates every session that is due. Returns (updated how many, whether some session is still waiting for its time).
     A session that is not followed, or any session while everything is paused, is not read: what happens meanwhile is left out."""
-    now, updated, waiting, control = now or time.time(), 0, False, read_control()
+    now, updated, waiting, control, busy, probed = now or time.time(), 0, False, read_control(), None, False
     for sid, entry in list(_read(registry_path(), {}).items()):
         q = _read(queue_path(sid), {})
         if q.get("seq", 0) <= entry.get("done_seq", 0): continue
@@ -810,14 +864,22 @@ def drain_once(runner=run_claude, now=None):
         if not _due(entry, q, now):
             waiting = True  # its time will come: by being quiet, by a retry, or by the end of the session
             continue
+        if not probed: busy, probed = (pressure or machine_pressure)(), True
+        if busy:  # nothing is lost: the notice stays and the text stays in the transcript
+            _note_pressure(busy)
+            waiting = True
+            continue
         try: change = _update(sid, entry, q, runner)
         except Exception as error:  # one broken session must not stop the others
             _log("drain.log", f"{sid[:8]}: {type(error).__name__}: {error}")
             change = {"failures": entry.get("failures", 0) + 1, "retry_at": now + max(IDLE_SECONDS, 30)}
-            if change["failures"] >= MAX_FAILURES: change = {"done_seq": q["seq"], "failures": 0, "retry_at": 0}
+            if change["failures"] >= MAX_FAILURES:
+                _dead_letter(sid, entry, q, f"{type(error).__name__}: {error}", change["failures"], "", entry.get("offset", 0), entry.get("offset", 0))
+                change = {"done_seq": q["seq"], "failures": 0, "retry_at": 0}
         _save_entry(sid, change)
         updated += 1
         waiting = waiting or change.get("done_seq", entry.get("done_seq", 0)) < q["seq"]  # a retry or a long stretch still to read
+    if probed and not busy: _note_pressure(None)
     return updated, waiting
 
 
@@ -844,7 +906,7 @@ def drain(base=None, runner=run_claude, sleep=time.sleep):
                 _log("drain.log", f"{type(error).__name__}: {error}")
                 return 0
             if not (updated or waiting): return 0  # a notice that came during a run is seen by the scan that follows it
-            if waiting: sleep(POLL_SECONDS)
+            if waiting: sleep(BUSY_POLL_SECONDS if _noted_pressure else POLL_SECONDS)
 
 
 def hook_start(base):

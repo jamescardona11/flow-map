@@ -67,6 +67,13 @@ class LiveTest(HookCase):
         self.assertEqual(self.run_hook({"cwd": "/x"}), (0, ""))
         self.assertIn("JSONDecodeError", (self.home / "live" / "hook.log").read_text())
 
+    def test_the_load_of_the_machine_is_busy_above_a_number_of_runs_for_each_core(self):
+        for load, cores, busy in ((40, 10, True), (15, 10, False), (5, 2, True), (0.5, 8, False)):
+            with self.subTest(load=load, cores=cores), mock.patch("os.getloadavg", return_value=(load, load, load)), mock.patch("os.cpu_count", return_value=cores):
+                reason = live.machine_pressure()
+                self.assertEqual(bool(reason), busy)
+                if busy: self.assertIn(str(cores), reason)
+
 
 
 class PromptTest(unittest.TestCase):
@@ -95,6 +102,9 @@ class DrainTest(HookCase):
         self.session = {**SESSION, "transcript_path": str(self.transcript)}
         self.run_hook(self.session)
         [self.map] = [p for p in self.base.glob("*") if (p / "map.json").exists()]
+        calm = mock.patch.object(live, "machine_pressure", return_value=None)  # what the machine is doing while the tests run must not decide them
+        calm.start()
+        self.addCleanup(calm.stop)
 
     def say(self, *lines):
         with open(self.transcript, "a", encoding="utf-8") as f:
@@ -463,6 +473,53 @@ class DrainTest(HookCase):
                 entry = self.registry()
                 self.assertEqual((entry["done_seq"], entry.get("failures", 0), entry.get("retry_at", 0)), (seq, 0, 0))
                 self.assertIn(why, (self.home / "live" / "drain.log").read_text())
+
+    def test_a_busy_machine_holds_the_updates_without_counting_a_failure_and_a_calm_one_runs_them(self):
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice(final=True)
+        runner = self.edit(lambda src: src.update(title="Changed"))
+        live._noted_pressure = None
+        busy = lambda: "load 40 on 10 cores"
+        self.assertEqual(live.drain_once(runner, pressure=busy), (0, True), "the update waits: the notice is kept")
+        self.assertEqual(live.drain_once(runner, pressure=busy), (0, True))
+        self.assertEqual((runner.prompts, self.registry().get("failures", 0)), ([], 0))
+        self.assertEqual((self.home / "live" / "drain.log").read_text().count("busy"), 1, "said once, not at every look")
+        self.assertEqual(live.drain_once(runner, pressure=lambda: None), (1, False))
+        self.assertEqual(len(runner.prompts), 1)
+
+    def test_a_part_that_is_given_up_goes_to_the_dead_letters_with_its_text_and_why_and_can_be_put_back(self):
+        sid = SESSION["session_id"]
+        self.say({"type": "user", "message": {"content": "Hello dead letter"}})
+        self.notice(final=True)
+        refusal = mock.Mock(returncode=0, stderr="", stdout=json.dumps({"result": "I could not", "total_cost_usd": 0.2, "permission_denials": [{"tool_name": "Bash", "tool_input": {}}]}))
+        with mock.patch("subprocess.run", return_value=refusal):
+            live.drain_once(live.run_claude)
+        dead = self.home / "live" / "dead"
+        [name] = os.listdir(dead)
+        letter = json.loads((dead / name).read_text())
+        self.assertEqual((letter["session"], letter["folder"]), (sid, str(self.map)))
+        self.assertIn("refused", letter["why"])
+        self.assertIn("Hello dead letter", letter["delta"])
+        self.assertLess(letter["from_offset"], letter["to_offset"])
+
+        spawned = []
+        live.retry_dead(str(self.base), name, spawn=spawned.append)
+        entry = self.registry()
+        self.assertEqual((entry["offset"], os.listdir(dead), len(spawned)), (letter["from_offset"], [], 1), "the text is read again by a final update")
+        queue = json.loads((self.home / "live" / "queue" / f"{sid}.json").read_text())
+        self.assertGreater(queue["final_seq"], entry["done_seq"])
+
+    def test_a_part_that_failed_three_times_is_a_dead_letter_and_one_that_failed_less_is_not(self):
+        self.say({"type": "user", "message": {"content": "Hello again"}})
+        self.notice(final=True)
+        now = time.time()
+        live.drain_once(lambda prompt, folder: False, now=now)
+        self.assertFalse((self.home / "live" / "dead").exists(), "one failure is only retried")
+        for later in (1, 2): live.drain_once(lambda prompt, folder: False, now=now + 1000 * later)
+        [name] = os.listdir(self.home / "live" / "dead")
+        letter = json.loads((self.home / "live" / "dead" / name).read_text())
+        self.assertEqual(letter["attempts"], live.MAX_FAILURES)
+        self.assertIn("Hello again", letter["delta"])
 
     def test_the_second_attempt_of_an_update_does_not_start_when_the_first_one_spent_the_budget_of_the_day(self):
         self.say({"type": "user", "message": {"content": "Hello"}})

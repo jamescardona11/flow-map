@@ -29,6 +29,17 @@ drainer stops for the day and writes one line in `drain.log`. One run is also li
 When a local Claude login exists and no external route is enabled (`ANTHROPIC_BASE_URL`, Bedrock, Vertex, Foundry, Mantle or Anthropic AWS), the run does not get `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`: it uses the login, not a key left in the shell.
 The run passes `--no-session-persistence`, so it leaves no transcript in `~/.claude/projects` and does not fill the `claude --resume` list (the cost is read from the JSON output); with `FLOW_MAP_DEBUG` set to any non-empty value the flag is left out, so a run can be inspected afterwards.
 
+Two more things keep the drainer from hurting the machine or losing work:
+
+- **A busy machine holds the updates.** Before the first run of a round the drainer reads the 5-minute load average; above `MAX_LOAD_PER_CORE` (2, or
+  `FLOW_MAP_LIVE_MAX_LOAD`) for each core, no run starts and the drainer looks again every `BUSY_POLL_SECONDS` (60). It is not a failure: the notice and the
+  text stay, and it says so once in `drain.log` when the machine gets busy and once when it is calm again. Only the load is read: macOS keeps swap used after
+  the pressure is gone, so swap would hold the updates for ever. Why: in one day a Gradle build, a `git gc` and the removal of worktrees put the load at 231 while the drainer kept starting
+  runs of about 400 MB each.
+- **A part that is given up is a dead letter.** When a refusal, a run budget or `MAX_FAILURES` failures give up a part of a transcript, the file
+  `<data>/live/dead/<session id 8>-<seq>.json` keeps what was lost: `session`, `folder`, `why`, `attempts`, the condensed text (`delta`) and `from_offset`/`to_offset` in the
+  transcript. `flowmap.py live <base> --retry-dead <file name>` puts it back: the offset of the session goes to `from_offset` and a final update reads that part again.
+
 Two gates keep the drainer from paying for runs that are not worth it. A notice that is not final, with less than `MIN_DELTA_CHARS` (1000) of new
 conversation, does not start a run, and neither does one for a session that already had `MAX_RUNS_PER_DAY` (60) calls of the runner today (the
 count is `runs_today` in the registry entry and starts again each day; a second attempt after a refused edit counts too). The notice is marked seen but the offset stays, so the next update that runs
@@ -169,6 +180,7 @@ The data folder is `~/.flow-map`, or `FLOW_MAP_HOME` when it is set (`live.py` a
 | `<data>/live/spend.json` | `{day, usd}`, the day's total, and `hit` once the budget stopped the drainer |
 | `<data>/live/runs.jsonl` | one line for each runner call or held notice (see above) |
 | `<data>/live/drain.log`, `hook.log` | drainer messages; errors of the hooks. `drain.lock` is the lock of the drainer |
+| `<data>/live/dead/<session id 8>-<seq>.json` | a part of a transcript that was given up, with its text and why (see "Control, cost and size") |
 | `<data>/recents.json` | the maps the app opened before, `[{path, title}]`, most recent first |
 | `<data>/sessions/<key>.json` | the link of a map folder to a Claude Code session (a credential; see `reference.md`) |
 | `<data>/maps/sessions/<date>-<folder>-<id 8>/` | the default folder of each session map (the hook installer's `--folder` can change it) |
