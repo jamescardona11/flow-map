@@ -3556,6 +3556,34 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // Far away a piece is its icon and its name (like a Domain Storytelling picture); its line and badges wait until the map is brought close or the piece is pointed at. In the tour the piece of the
+  // step keeps its detail and the others are an icon and a name.
+  async farAwayAPieceIsAnIconAndAName() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const look = () => w.page.evaluate(() => {
+      const shown = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(`#canvas .node ${selector}`)).filter((e) => getComputedStyle(e).display !== "none").length;
+      return { far: document.getElementById("canvas")!.classList.contains("far"), lines: shown(".piece .line"), kinds: shown(".tag.kind span"), icons: shown(".tag.kind .type-icon") };
+    });
+    const zoomTo = (z: number) => w.page.evaluate((value: number) => { (0, eval)(`zoom = ${value}; applyView()`); }, z);
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      await zoomTo(1);
+      const near = await look();
+      if (near.far || !near.lines || !near.kinds) say(`close up the pieces should keep their line and their tag (far ${near.far}, lines ${near.lines}, tags ${near.kinds})`);
+      await zoomTo(0.3);
+      const far = await look();
+      if (!far.far || far.lines || far.kinds || !far.icons) say(`far away a piece should show an icon and a name only (far ${far.far}, lines ${far.lines}, tags ${far.kinds}, icons ${far.icons})`);
+      await w.page.hover("#canvas .node >> nth=0");
+      const pointed = await w.page.evaluate(() => { const n = document.querySelector<HTMLElement>("#canvas .node:hover .piece .line"); return !!n && getComputedStyle(n).display !== "none"; });
+      if (!pointed) say("far away, pointing at a piece should bring its line back");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // The story is laid out in lanes: a lane for each part its pieces are in (in the order the parts first appear in the steps) when they are in two or more parts, none when they are in one;
   // the rows are the layers of the flow, a piece one row below the piece that first calls it; no two boxes overlap and no tag covers a box or another tag. The cases are the evals story in
   // three parts, the session story (one part, where `tests` is called again from `viewer` and stays in its first row) and the session story on a map that has a second part no step uses.

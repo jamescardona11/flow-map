@@ -76,6 +76,11 @@
   #storyDrawing .sbox .sname { flex:1; min-width:0; }
   #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:600 14.5px/1.3 var(--mono); overflow-wrap:anywhere; }
   #storyDrawing .sbox small { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
+  /* far away (see canvas.far in the viewer) a box keeps its icon and its name, larger, and drops the line under it; the whole line comes back when the box is pointed at */
+  #canvas.far #storyDrawing .sbox small { display:none; }
+  #canvas.far #storyDrawing .sbox:hover small { display:block; }
+  #canvas.far #storyDrawing .sbox .type-icon { width:38px; height:38px; stroke-width:1.4; }
+  #canvas.far #storyDrawing .sbox b { font-size:17px; -webkit-line-clamp:3; }
   #storyDrawing .sbox:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #storyDrawing .sbox[aria-current] { border-color:var(--accent); }
   #storyDrawing .sbox.failing[aria-current] { border-color:var(--fail); }
