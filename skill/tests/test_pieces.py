@@ -364,6 +364,14 @@ class PiecesTest(unittest.TestCase):
                 self.write(source)
                 self.assertEqual(pieces.problems(str(self.root)), [])
 
+    def test_a_piece_may_name_an_icon_from_the_list_which_reaches_the_map_and_a_piece_that_names_none_has_no_icon_in_it(self):
+        self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "icon": "shield"}, SOURCE["nodes"][1]]})
+        self.assertEqual(pieces.problems(str(self.root)), [])
+        pieces.build(str(self.root), accept=False)
+        screens = {s["id"]: s for s in json.loads((self.root / "map.json").read_text())["screens"]}
+        self.assertEqual(screens["api"]["meta"]["icon"], "shield")
+        self.assertNotIn("icon", screens["db"]["meta"])
+
     def test_a_decision_and_a_risk_keep_their_tags_and_a_tag_with_a_bar_is_refused_naming_the_item(self):
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced", "tags": ["shop", "PHI"]}
         risk = {**SOURCE["risks"][0], "tags": ["shop"]}
@@ -485,6 +493,8 @@ class PiecesTest(unittest.TestCase):
         def rule(table): return node(type="rule", table=table)
         def with_cases(case): return {**table, "cases": [table["cases"][0], case]}  # the second case is the one that is wrong
         rows = [
+            (node(icon="rocket"), ("api", "icon")),
+            (node(icon=7), ("api", "icon")),
             (node(code=[{"path": "a.py"}]), ("api", "code anchor")),
             (node(code=[{"path": "a.py", "pattern": "("}]), ("api", "code anchor")),
             (node(code=["a.py"]), ("api", "code anchor")),

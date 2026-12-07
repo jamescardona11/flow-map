@@ -7,7 +7,7 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
   "title": "Assistant: architecture",
   "repo": "/absolute/path/to/the/code",
   "nodes": [{
-    "id": "t6-gate", "view": "One turn", "type": "service",
+    "id": "t6-gate", "view": "One turn", "type": "service", "icon": "shield",
     "title": "ToolGate", "lines": ["checks every call", "11 tools, no scope"],
     "summary": "One or two sentences: what it is and what it does.",
     "facts": [{"k": "Tools", "v": "11, with a cap per turn"}],
@@ -34,6 +34,7 @@ The source of a map of pieces. `flowmap.py pieces <folder>` builds `map.json` fr
 | Field | Values |
 |---|---|
 | `nodes[].type` | `service`, `database`, `external`, `actor`, `note`, `rule` |
+| `nodes[].icon` | optional: what the piece is beyond its type, drawn instead of the icon of the type. One of `api`, `hub`, `route`, `schedule`, `sync`, `bolt`, `play_circle`, `code`, `smart_toy`, `psychology`, `shield`, `key`, `fact_check`, `monitoring`, `search`, `visibility`, `web`, `mail`, `list`, `folder`, `description`, `settings`, `person`, `computer`, `database`, `cloud`, `sticky_note_2`, `balance` (the check refuses any other) |
 | `nodes[].lines` | at most 2, shown on the card |
 | `nodes[].view` | the flow of the map the piece is drawn in |
 | `edges[].kind` | `call`, `write`, `read`, `event`, `ref` |

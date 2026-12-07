@@ -3556,6 +3556,30 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // A piece may name its own icon (`icon` in pieces.json, from the list of the skill): the atlas and the story draw it instead of the icon of the type; a piece that names none keeps the one of its
+  // type, and a name the app does not know is left out.
+  async aPieceMayChooseItsOwnIcon() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!;
+    const evals = await readExample(story.name);
+    const chosen: Record<string, string> = { gateway: "shield", worker: "schedule", judge: "smart_toy" };
+    const nodes = (evals.nodes as { id: string }[]).map((n) => (chosen[n.id] ? { ...n, icon: chosen[n.id] } : n));
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, { ...evals, nodes }));
+    try {
+      await until("it opens on its story", () => storyIsShown(w.page));
+      await canvasAtRest(w.page);
+      const inStory = await w.page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll<HTMLElement>("#storyDrawing .sbox[data-piece]")).map((e) => [e.dataset.piece!, [e.querySelector("svg")?.getAttribute("data-icon"), e.querySelector("svg")?.innerHTML.length]])));
+      for (const [id, icon] of Object.entries(chosen)) if (inStory[id]?.[0] !== icon) problems.push(`${id}: the story draws "${inStory[id]?.[0]}", expected "${icon}"`);
+      if (inStory.console?.[0] !== "actor") problems.push(`console names no icon: the story draws "${inStory.console?.[0]}", expected the one of its type (actor)`);
+      if (new Set(["gateway", "worker", "judge"].map((id) => inStory[id]?.[1])).size !== 3) problems.push("the three chosen icons are not three different drawings");
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      const inAtlas = await w.page.evaluate(() => document.querySelector("#node-gateway .tag.kind svg")?.getAttribute("data-icon"));
+      if (inAtlas !== "shield") problems.push(`in the atlas the card of gateway draws "${inAtlas}", expected "shield"`);
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // Far away a piece is its icon and its name (like a Domain Storytelling picture); its line and badges wait until the map is brought close or the piece is pointed at. In the tour the piece of the
   // step keeps its detail and the others are an icon and a name.
   async farAwayAPieceIsAnIconAndAName() {

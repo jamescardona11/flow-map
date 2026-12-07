@@ -19,6 +19,10 @@ TYPES = {
     "rule": {"summary": "summary", "facts": "facts", "code": "code", "table": "decision table"},
 }
 PARTS = {part for parts in TYPES.values() for part in parts}
+# The icons a piece may choose with `icon` (what it is, beyond its type: a gate, a scheduler, an agent). The names are those of Material Symbols; the app draws them and falls back to the icon of the type of a
+# piece that names none. The list is part of the contract between the skill and the app (ADR 0001): a name that is not here is refused, so a map never asks for a drawing the app does not have.
+ICONS = ("api", "hub", "route", "schedule", "sync", "bolt", "play_circle", "code", "smart_toy", "psychology", "shield", "key", "fact_check", "monitoring", "search", "visibility", "web", "mail", "list", "folder", "description", "settings",
+         "person", "computer", "database", "cloud", "sticky_note_2", "balance")
 EDGE_KINDS = {"call", "write", "read", "event", "ref"}
 MEDIA_KINDS = {"screen", "diagram"}
 SEVERITY = ["high", "medium", "low"]
@@ -295,6 +299,7 @@ def check(arch, mp):
     for n in node_list:
         if not flowmap.ID_PATTERN.match(n["id"]): bad.append(f"{n['id']}: an id is lowercase letters, digits and hyphens")
         if not _one_of(n.get("type"), TYPES): bad.append(f"{n['id']}: type must be one of {sorted(TYPES)}")
+        if "icon" in n and not _one_of(n["icon"], ICONS): bad.append(f"{n['id']}: icon must be one of {list(ICONS)}")
         _check_life(n["id"], n, STATUSES, bad)
         if "no_diagram" in n and not _is_text(n["no_diagram"]): bad.append(f"{n['id']}: no_diagram must be a short text")
         if not _is_text(n.get("title")): bad.append(f"{n['id']}: needs a title (text)")
@@ -844,7 +849,7 @@ def build(folder, accept):
         rs = sorted((r["severity"] for r in arch.get("risks", []) if n["id"] in r["nodes"] and r.get("status") not in LIFE_MARK), key=SEVERITY.index)  # a risk that is done or outdated no longer marks its piece
         s["title"], s["description"] = n["title"], n["summary"]
         s["meta"] = {"kind": "piece", "type": n["type"], "lines": n.get("lines", []), "media": n.get("media", []), "tags": n.get("tags", []),
-                     **({"highlight": True} if n.get("highlight") else {}), **({"opens": flow_of[n["opens"]]} if n.get("opens") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}), **({"status": n["status"]} if n.get("status") in LIFE_MARK else {}),
+                     **({"highlight": True} if n.get("highlight") else {}), **({"icon": n["icon"]} if n.get("icon") else {}), **({"opens": flow_of[n["opens"]]} if n.get("opens") else {}), **({"stale": True} if any(a["stale"] for a in anchors) else {}), **({"status": n["status"]} if n.get("status") in LIFE_MARK else {}),
                      **({"risk": rs[0], "risks": len(rs)} if rs else {}), **({"depth": d} if (d := depth(n, arch, nodes)) is not None else {})}
     # a piece taken out of the source leaves the map, with its arrows; captures and diagrams are not pieces of the source and stay
     gone = {s["id"] for s in mp["screens"] if s["id"] not in ids and s.get("meta", {}).get("kind") == "piece" and s["meta"].get("type") in TYPES}

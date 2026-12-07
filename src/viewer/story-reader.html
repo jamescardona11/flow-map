@@ -264,7 +264,7 @@
   // The elements are made once and `draw` puts them where `plan` says: the room added under the layers stays as the first layout left it, so a box that is dragged never makes another one jump.
   const boxes = new Map(), arrows = [];
   Object.keys(plan.at).forEach(id => {
-    const box = el('div', 'sbox', null, ...[typeIcon(byId[id].meta?.type ?? 'service')].filter(Boolean), el('b', '', byId[id].title));
+    const box = el('div', 'sbox', null, ...[typeIcon(byId[id].meta?.type ?? 'service', byId[id].meta?.icon)].filter(Boolean), el('b', '', byId[id].title));
     box.dataset.piece = id;
     box.title = [byId[id].title, byId[id].meta?.lines?.[0]].filter(Boolean).join(' · ');
     box.style.setProperty('--part', flowOf[byId[id].flow].color);
