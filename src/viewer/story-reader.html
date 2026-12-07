@@ -88,11 +88,15 @@
   #storyDrawing .pulse { fill:var(--accent); }
   #storyDrawing .halo.fail { stroke:var(--fail); }
   #storyDrawing .pulse.fail { fill:var(--fail); }
-  #storyDrawing .stag { position:absolute; box-sizing:border-box; display:flex; align-items:flex-start; gap:10px; width:max-content; max-width:330px; padding:6px 14px 6px 6px; border-radius:14px; background:var(--bg); color:var(--fg); font-size:14.5px; line-height:1.35; transition:opacity .2s; }
+  #storyDrawing .stag { position:absolute; box-sizing:border-box; display:flex; align-items:flex-start; gap:10px; width:max-content; max-width:330px; padding:5px 12px 5px 5px; border-radius:14px; background:var(--bg); color:var(--fg); font-size:13.5px; line-height:1.35; transition:opacity .2s; }
   #storyDrawing .stag.alone { padding-right:6px; }
   #storyDrawing .stag .num { flex:none; box-sizing:border-box; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; border:2px solid var(--edge); background:var(--bg); color:var(--edge); font:700 13.5px system-ui; }
-  #storyDrawing .stag .stext { display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-width:250px; padding-top:3px; }
-  #storyDrawing .stag .travels { max-width:none; padding:0 8px; border:1px solid var(--line2); border-radius:7px; color:var(--muted); font:600 12.5px/1.5 var(--mono); overflow-wrap:anywhere; }
+  #storyDrawing .stag .stext { display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-width:210px; padding-top:3px; }
+  #storyDrawing .stag .stext > span:first-child { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  /* what travels is not part of the tag's size: it opens under the tag of the step that is replayed, or of the one that is pointed at, so the drawing reads as a number and a few words on each arrow */
+  #storyDrawing .stag .travels { display:none; position:absolute; left:42px; top:calc(100% - 4px); z-index:3; width:max-content; max-width:260px; padding:1px 8px; border:1px solid var(--line2); border-radius:7px; background:var(--bg); box-shadow:0 6px 16px rgba(0,0,0,.45); color:var(--muted); font:600 12.5px/1.5 var(--mono); overflow-wrap:anywhere; }
+  #storyDrawing .stag[aria-current] .travels, #storyDrawing .stag:hover .travels { display:block; }
+  #storyDrawing .stag:hover { z-index:4; }
   #storyDrawing .stag[aria-current] { color:var(--accent); }
   #storyDrawing .stag[aria-current] .num { border-color:var(--accent); background:#152029; }
   #storyDrawing .stag.fail, #storyDrawing .stag.fail[aria-current] { color:var(--fail); }

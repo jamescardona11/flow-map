@@ -513,7 +513,12 @@
   .deck .tcount select { font:inherit; text-transform:none; letter-spacing:0; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:1px 4px; }
   .deck .tbar { flex:1; height:3px; background:var(--line2); border-radius:2px; overflow:hidden; }
   .deck .tbar i { display:block; height:100%; background:#e0a63a; transition:width .2s; }
-  .deck h2 { margin:0; font-size:16px; }
+  .deck .tdots { flex:1; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .deck .tdots button { width:9px; height:9px; min-width:0; padding:0; border-radius:50%; border:1.5px solid #e0a63a; background:none; cursor:pointer; }
+  .deck .tdots button.done { background:#e0a63a; }
+  .deck .tdots button.now { width:13px; height:13px; background:#e0a63a; box-shadow:0 0 0 3px rgba(224,166,58,.25); }
+  .deck .tdots button:hover:not(.now) { background:rgba(224,166,58,.5); }
+  .deck h2 { margin:0; font-size:18px; }
   .deck p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.45; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
   .deck .tevent { align-self:flex-start; font:12px ui-monospace,Menlo,monospace; color:#cfe3f5; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .deck .tbtns { display:flex; gap:8px; margin-top:4px; align-items:center; }
@@ -525,10 +530,12 @@
   body.touring .node { opacity:.16; transition:opacity .2s; }
   body.touring .node.tstep { opacity:.7; }
   .node .jstep { position:absolute; left:-8px; top:26px; z-index:2; box-sizing:border-box; min-width:22px; height:22px; padding:0 5px; border-radius:11px; background:#e0a63a; color:#111; font:700 12px/22px system-ui; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none; }
+  body.touring .node.tdone { opacity:.5; }
   body.touring .node.ton2 { opacity:.7; }
   body.touring .node.ton { opacity:1; }
   body.touring .node.ton .piece { border-color:#e0a63a; box-shadow:0 0 0 4px rgba(224,166,58,.18); }
   body.touring #svg > path, body.touring .lab { opacity:.1; }
+  body.touring #svg > path.tdone { opacity:.45; }
   body.touring #svg > path.ton, body.touring .lab.ton { opacity:1; }
   body.touring .zone { opacity:.35; }
   .deck .tanswer { color:var(--fg); }
@@ -1590,10 +1597,15 @@ function journeyPaint() {
   });
 }
 function tourPaint() {
-  document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+  document.querySelectorAll('.ton,.ton2,.tdone').forEach(n => n.classList.remove('ton', 'ton2', 'tdone'));
   journeyPaint();
   const st = tourStep();
   if (!st) return;
+  // the trail: the pieces and the arrows of the steps already told stay lit, softly, so the person sees the way that was walked
+  tour.steps.slice(0, tourAt).forEach(done => {
+    [done.piece, done.from].filter(Boolean).forEach(id => nodeEl(id)?.classList.add('tdone'));
+    edgeEls.get(tourEdge(done))?.forEach(n => n.classList.add('tdone'));
+  });
   nodeEl(st.piece)?.classList.add('ton');
   if (st.from) nodeEl(st.from)?.classList.add('ton2');
   if (st.screen) nodeEl(st.screen)?.classList.add('ton2');
@@ -1612,7 +1624,10 @@ function tourShow(i) {
   const pick = el('select');
   TOURS.forEach(t => pick.appendChild(Object.assign(el('option', '', t.title), { value: t.id, selected: t === tour })));
   pick.onchange = () => tourStart(TOURS.find(t => t.id === pick.value));
-  const bar = el('span', 'tbar', null, el('i')); bar.firstChild.style.width = (100 * (tourAt + 1) / tour.steps.length) + '%';
+  // one dot for each step (a bar when there are many): the ones told are filled, the one shown is larger, and a click goes to it
+  const dots = tour.steps.length <= 24
+    ? el('span', 'tdots', null, ...tour.steps.map((_, k) => { const d = el('button', k < tourAt ? 'done' : k === tourAt ? 'now' : '', ''); d.title = `Step ${k + 1}`; d.setAttribute('aria-label', `Go to step ${k + 1}`); d.onclick = () => tourShow(k); return d; }))
+    : (() => { const bar = el('span', 'tbar', null, el('i')); bar.firstChild.style.width = (100 * (tourAt + 1) / tour.steps.length) + '%'; return bar; })();
   const prev = el('button', '', '← Back'), next = el('button', '', tourAt === tour.steps.length - 1 ? 'Finish' : 'Next →'), open = el('button', '', 'Open piece'), close = el('button', '', 'Close');
   prev.disabled = tourAt === 0;
   prev.onclick = () => tourShow(tourAt - 1);
@@ -1620,7 +1635,7 @@ function tourShow(i) {
   open.onclick = () => openNav(st.piece, true);
   close.onclick = tourEnd;
   const body = el('div', 'tbody', null,
-    el('div', 'tcount', null, el('span', '', `Step ${tourAt + 1} of ${tour.steps.length}`), bar, ...(TOURS.length > 1 ? [pick] : [])),
+    el('div', 'tcount', null, el('span', '', `Step ${tourAt + 1} of ${tour.steps.length}`), dots, ...(TOURS.length > 1 ? [pick] : [])),
     el('h2', '', st.title || byId[st.piece]?.title),
     el('p', '', st.note || ''),
     ...(st.event ? [el('span', 'tevent', st.event)] : []),
@@ -1655,7 +1670,7 @@ function tourStart(t = TOURS[0]) {
 function tourEnd() {
   const e = tourEdge(tourStep());
   tour = null; document.body.classList.remove('touring'); $('tour').hidden = true;
-  document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+  document.querySelectorAll('.ton,.ton2,.tdone').forEach(n => n.classList.remove('ton', 'ton2', 'tdone'));
   journeyClear();
   if (e) track(e, () => drawEdge(e));
   if (view === 'tour') { view = 'explain'; markView(); }

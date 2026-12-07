@@ -3556,6 +3556,34 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // The tour shows one dot for each step (the ones told filled, the one shown larger) and a click on a dot goes to that step; the pieces and the arrows of the steps already told stay lit as a trail
+  // (`.tdone`) and the piece of the step is the only one at full strength.
+  async theTourShowsItsStepsAsDotsAndKeepsTheTrailOfTheTold() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!;
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const look = () => w.page.evaluate(() => ({
+      count: document.getElementById("tour")!.querySelector("h2")?.textContent ?? "", where: document.querySelector("#tour .tcount span")?.textContent ?? "",
+      dots: document.querySelectorAll("#tour .tdots button").length, done: document.querySelectorAll("#tour .tdots button.done").length, now: document.querySelectorAll("#tour .tdots button.now").length,
+      trail: document.querySelectorAll("#canvas .node.tdone").length, lit: document.querySelectorAll("#canvas .node.ton").length,
+    }));
+    try {
+      await until("the page is ready", async () => (await w.page.locator("#canvas .node").count()) > 0);
+      await w.page.evaluate(() => (0, eval)("tourStart(TOURS.find(t => !t.real) || TOURS[0])"));
+      await until("the tour is open", async () => !(await w.page.evaluate(() => document.getElementById("tour")!.hidden)));
+      const first = await look();
+      if (first.dots !== story.steps.length || first.now !== 1 || first.done !== 0 || first.trail !== 0) problems.push(`step 1: ${JSON.stringify(first)}, expected ${story.steps.length} dots, one shown, none told and no trail`);
+      await w.page.keyboard.press("ArrowRight"); await w.page.keyboard.press("ArrowRight");
+      await until("step 3", async () => (await look()).where.startsWith("Step 3"));
+      const third = await look();
+      if (third.done !== 2 || third.now !== 1 || third.trail < 2 || third.lit !== 1) problems.push(`step 3: ${JSON.stringify(third)}, expected two told, one shown, a trail of at least two pieces and one piece at full strength`);
+      await w.page.evaluate(() => document.querySelectorAll<HTMLElement>("#tour .tdots button")[0]!.click());
+      await until("back at step 1", async () => (await look()).where.startsWith("Step 1 "));
+      if ((await look()).trail !== 0) problems.push("going back to step 1 by its dot left a trail");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // A piece may name its own icon (`icon` in pieces.json, from the list of the skill): the atlas and the story draw it instead of the icon of the type; a piece that names none keeps the one of its
   // type, and a name the app does not know is left out.
   async aPieceMayChooseItsOwnIcon() {
