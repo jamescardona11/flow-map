@@ -523,6 +523,22 @@ class DrainTest(HookCase):
         queue = json.loads((self.home / "live" / "queue" / f"{sid}.json").read_text())
         self.assertGreater(queue["final_seq"], entry["done_seq"])
 
+    def test_a_run_whose_clock_jumped_past_its_timeout_was_a_sleep_of_the_machine_and_is_not_counted_as_a_failure(self):
+        self.say({"type": "user", "message": {"content": "Hello"}})
+        self.notice(final=True)
+        clock = [time.time()]
+        def asleep(prompt, folder):  # the Mac slept in the middle of the run: the clock went on, the timeout of the run did not, and the run failed when it woke
+            clock[0] += live.RUN_TIMEOUT * 3
+            return False
+        with mock.patch.object(live.time, "time", lambda: clock[0]):
+            for _ in range(live.MAX_FAILURES + 1):
+                live.drain_once(asleep, now=clock[0] + 100_000)
+        entry = self.registry()
+        self.assertEqual(entry.get("failures", 0), 0, "a sleep is not a failure of the update")
+        self.assertGreater(entry.get("retry_at", 0), 0, "it is tried again later")
+        self.assertFalse((self.home / "live" / "dead").exists(), "and it never becomes a dead letter")
+        self.assertIn("slept", (self.home / "live" / "drain.log").read_text())
+
     def test_a_part_that_failed_three_times_is_a_dead_letter_and_one_that_failed_less_is_not(self):
         self.say({"type": "user", "message": {"content": "Hello again"}})
         self.notice(final=True)

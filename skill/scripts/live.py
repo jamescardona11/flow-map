@@ -768,7 +768,7 @@ def _update(sid, entry, q, runner):
     given = _text(path)  # what the run finds: `before`, or `before` with the sections over their limits emptied
     old_items = "".join(f"\n\n## Old items of «{title}»\n" + "\n".join(f"- {item}" for item in items) for title, items in aside)
     today = datetime.date.today()  # one date for the whole update
-    pins, problems, why = _items(source), "", ""
+    pins, problems, why, slept = _items(source), "", "", False
     block = _checkpoint(json.loads(before), entry.get("review") or [], today, final)
     try:
         with open(delta_path, "w", encoding="utf-8") as f: f.write((delta or NOTHING_NEW) + old_items)
@@ -804,6 +804,7 @@ def _update(sid, entry, q, runner):
                     return {**done, "review": review, "generated": generated, "title": _compose(entry.get("name", ""), generated) or entry.get("title")}
                 problems = "\n".join(found)
             finally:  # also when the runner raises: the cost of that run is what the record is for
+                slept = not accepted and time.time() - started > RUN_TIMEOUT * 1.5  # the timeout of the run does not count the time the Mac sleeps, the clock does
                 _count_run(sid)
                 _record_run(sid, final=final, delta=len(delta), cost=cost, ok=accepted, changed=changed, seconds=round(time.time() - started, 1), attempt=attempt + 1, **extra)
         with open(path, "w", encoding="utf-8") as f: f.write(before)  # a failed update leaves the map as it was
@@ -816,6 +817,9 @@ def _update(sid, entry, q, runner):
     if why:  # a refusal or a run budget would come again: that part of the transcript is given up now
         _dead_letter(sid, entry, q, why, 1, delta, start, offset)
         return done
+    if slept:  # 4 of the 7 runs that lasted over 5 minutes in a week ended as the Mac woke up and found no network: that is not the update failing
+        _log("drain.log", f"{sid[:8]}: the machine slept during the run: it is tried again, and it does not count as a failure")
+        return {"retry_at": time.time() + max(IDLE_SECONDS, 30)}
     failures = entry.get("failures", 0) + 1
     if failures >= MAX_FAILURES:  # that part of the transcript is given up
         _dead_letter(sid, entry, q, f"the update failed {failures} times: {problems or 'the run gave no result'}", failures, delta, start, offset)

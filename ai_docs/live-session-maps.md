@@ -29,7 +29,7 @@ drainer stops for the day and writes one line in `drain.log`. One run is also li
 When a local Claude login exists and no external route is enabled (`ANTHROPIC_BASE_URL`, Bedrock, Vertex, Foundry, Mantle or Anthropic AWS), the run does not get `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`: it uses the login, not a key left in the shell.
 The run passes `--no-session-persistence`, so it leaves no transcript in `~/.claude/projects` and does not fill the `claude --resume` list (the cost is read from the JSON output); with `FLOW_MAP_DEBUG` set to any non-empty value the flag is left out, so a run can be inspected afterwards.
 
-Three more things keep the drainer from hurting the machine, wasting runs or losing work:
+Four more things keep the drainer from hurting the machine, wasting runs or losing work:
 
 - **A busy machine holds the updates.** Before the first run of a round the drainer reads the 5-minute load average; above `MAX_LOAD_PER_CORE` (2, or
   `FLOW_MAP_LIVE_MAX_LOAD`) for each core, no run starts and the drainer looks again every `BUSY_POLL_SECONDS` (60). It is not a failure: the notice and the
@@ -39,6 +39,9 @@ Three more things keep the drainer from hurting the machine, wasting runs or los
 - **An item a little over the limit is cut, not retried.** After a run, an item of a section of the node `session` that is 1 to `TRIM_MARGIN` (60) characters over
   the 200 of the limit is cut by code at a word and ends with `…`; the run is not asked again. Why: 16 refused updates had an item of 201 to 209 characters, and each retry was
   a whole Claude for a few words (the retries cost US$58). An item further over still fails and the run is told, because cutting it would lose what it says.
+- **A sleep of the machine is not a failure.** The timeout of a run does not count the time the Mac sleeps and the clock does. A run that failed and lasted over
+  1.5 times `RUN_TIMEOUT` is taken as interrupted by a sleep: `drain.log` says so, the update is tried again later and no failure is counted, so it can never become a
+  dead letter for that. Why: 4 of the 7 runs that lasted over 5 minutes in a week ended at the very second the Mac woke (`pmset -g log`) and found no network.
 - **A part that is given up is a dead letter.** When a refusal, a run budget or `MAX_FAILURES` failures give up a part of a transcript, the file
   `<data>/live/dead/<session id 8>-<seq>.json` keeps what was lost: `session`, `folder`, `why`, `attempts`, the condensed text (`delta`) and `from_offset`/`to_offset` in the
   transcript. `flowmap.py live <base> --retry-dead <file name>` puts it back: the offset of the session goes to `from_offset` and a final update reads that part again.
