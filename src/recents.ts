@@ -33,6 +33,10 @@ export async function createRecents(dataDir?: string) {
 
   return {
     list: (): Recent[] => list,
+    async remove(...paths: string[]): Promise<void> {
+      list = list.filter((entry) => !paths.includes(entry.path));
+      await save();
+    },
     async add(recent: Recent): Promise<void> {
       list = [recent, ...list.filter((entry) => entry.path !== recent.path)];
       await save();

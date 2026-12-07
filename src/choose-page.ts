@@ -23,7 +23,8 @@ function renderCard({ path, title }: Recent, label: string, extra = ""): string 
 
 function renderRow(hit: SearchHit): string {
   const match = hit.snippet ? `<small class="match"><b>${escapeHtml(hit.field ?? "")}</b> ${escapeHtml(hit.snippet)}</small>` : "";
-  return `<li>${renderCard(hit, KIND_LABELS[hit.kind], match)}</li>`;
+  const remove = `<button type="button" class="delete" data-delete="${escapeHtml(hit.path)}" data-kind="${hit.kind}" aria-label="Delete the map ${escapeHtml(hit.title)}" title="Move this map to the trash">Delete</button>`;
+  return `<li>${renderCard(hit, KIND_LABELS[hit.kind], match)}${remove}</li>`;
 }
 
 /** The working map card, when there is one, and the list of every map. The page script redraws the list as the person types. */

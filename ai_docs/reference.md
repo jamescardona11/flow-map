@@ -65,6 +65,8 @@ History of a screen: the skill must save **every** previous capture of a screen 
 
 Recent maps are stored in `recents.json` inside `$FLOW_MAP_HOME` (by default `~/.flow-map`).
 
+Deleting a map: each map of the start page's list has a **Delete** button that asks once inside its row. `POST /__flowmap-app/delete-map` with `{path}` (from the app's page, with `X-Flowmap`) takes the map out of the list: its folder is **moved, not deleted**, to `<data folder>/trash/<UTC time>-<folder name>/`, with `<that name>.json` beside it (`from`, `title`, `deletedAt`), and it leaves the recents. To put a map back, move the folder to the `from` of its record. Only a map that the page lists can go (`404` for any other folder), never the working map (`409`), and a relative path is `400`. When it is the open map, the app goes back to its working map. A session map comes back as a new, empty map if its session goes on, because the live hooks start the map of a session that has none.
+
 The address names the open map, so a browser reload keeps it. `GET /` with a map open answers `302` to `/?map=<url-encoded folder>`. `GET /?map=<folder>` shows that map: it is the open map, the working map, or a map the catalog lists (then it becomes the open map, the same as `POST /__flowmap-app/open`, and goes to the recents). Any other folder leaves the open map alone and shows the start page. The server still holds one open map, so two tabs on different maps share its files: the last tab that loaded decides which map the capture files come from.
 
 `src/viewer/viewer.html` is a copy of the `/flow-map` skill's viewer, taken on 2026-11-05. From then on it evolves on its own: changes to the skill's viewer do not arrive by themselves ([ADR 0001](adr/0001-app-and-skill-are-separate.md)).

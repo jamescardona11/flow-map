@@ -2,7 +2,7 @@ import { mkdir, readFile, realpath, rm } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
   addAnnotation,
   clearScreen,
@@ -32,6 +32,7 @@ import { MAX_KEPT, readRequests, recordRequest, type SentRequest } from "./reque
 import { buildMapPage } from "./map-page.ts";
 import { createMapWatcher } from "./map-watcher.ts";
 import { createRecents, type Recent } from "./recents.ts";
+import { moveToTrash } from "./trash.ts";
 import { ensureScratchMap, scratchFolderOf } from "./scratch-map.ts";
 import { findRoute } from "./route.ts";
 import { FfmpegMissingError, MAX_ROUTE_SCREENS, renderRouteVideo, type RouteStep, videoSize, zoneOf } from "./route-video.ts";
@@ -396,6 +397,33 @@ export async function createServer(options: {
       throw error;
     }
     return true;
+  }
+
+  /**
+   * Takes a map of the start page's list out of it, to the trash of the app (`<dataDir>/trash`): nothing is deleted. Only a map that the page lists can go, never the
+   * working map. When it is the open map the app goes back to its working map.
+   */
+  async function deleteMap(request: http.IncomingMessage, response: http.ServerResponse) {
+    const refuse = jsonRefuser(response);
+    if (!isFromAppPage(request)) return refuse(403, "request not allowed");
+    if (!options.dataDir) return refuse(409, "This app has nowhere to keep a deleted map.");
+    const body = await readBodyOrRefuse<{ path: unknown }>(request, refuse);
+    if (!body) return;
+    if (typeof body.path !== "string" || !isAbsolute(body.path)) return refuse(400, "The folder path must be absolute.");
+    const folder = resolve(body.path);
+    if (await isScratchFolder(folder)) return refuse(409, "The working map cannot be deleted.");
+    if (!(await isKnownMap(folder))) return refuse(404, "That map is not in the list.");
+    const real = await realpath(folder);
+    const checked = await readMap(real);
+    const title = "map" in checked ? checked.map.title : basename(real);
+    const wasOpen = mapFolder !== null && (await realpath(mapFolder).catch(() => null)) === real;
+    await moveToTrash(options.dataDir, real, title);
+    await recents.remove(folder, real);
+    if (wasOpen) {
+      mapWatcher.close();
+      mapFolder = null;
+    }
+    replyJson(response, 200, { deleted: true });
   }
 
   /** Every map newest first, or the maps that match `?q=`: what the start page lists. */
@@ -953,6 +981,7 @@ export async function createServer(options: {
     if (request.method === "POST" && rawPath.startsWith("/__flowmap-app/")) {
       if (request.headers["x-flowmap"] !== "1") return reply(response, 403);
       if (rawPath === "/__flowmap-app/open") return openMap(request, response);
+      if (rawPath === "/__flowmap-app/delete-map") return deleteMap(request, response);
       if (rawPath === "/__flowmap-app/link-session") return linkChosenSession(request, response);
       if (rawPath === "/__flowmap-app/request") return sendRequest(request, response);
       if (rawPath === "/__flowmap-app/new-screen") return sendNewScreen(request, response);

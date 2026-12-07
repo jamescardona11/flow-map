@@ -24,7 +24,14 @@
   h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 24px 0 8px; }
   ul { list-style: none; padding: 0; margin: 24px 0 0; }
   li + li { margin-top: 8px; }
-  .recent { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; height: auto; padding: 10px 14px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  li { position: relative; }
+  .delete { position: absolute; top: 10px; right: 10px; height: 26px; padding: 0 10px; font-size: 12px; color: var(--muted); background: transparent; border-color: var(--line); }
+  .delete:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); background: transparent; }
+  .confirm { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 6px; padding: 4px 6px 4px 10px; background: var(--panel2); border: 1px solid var(--danger); border-radius: 10px; font-size: 12px; }
+  .confirm small { color: var(--muted); margin-right: auto; }
+  .confirm button { height: 26px; font-size: 12px; padding: 0 10px; }
+  .confirm .danger { color: var(--danger); border-color: var(--danger); }
+  .recent { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; height: auto; padding: 10px 84px 10px 14px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
   .recent:hover:not(:disabled) { background: var(--panel); }
   .recent em { font-style: normal; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); }
   .recent strong { font-weight: 600; color: var(--fg); }
@@ -88,8 +95,14 @@ function renderRow(map) {
     match.append(element('b', '', map.field), ' ', map.snippet);
     button.append(match);
   }
+  const remove = element('button', 'delete', 'Delete');
+  remove.type = 'button';
+  remove.dataset.delete = map.path;
+  remove.dataset.kind = map.kind;
+  remove.title = 'Move this map to the trash';
+  remove.setAttribute('aria-label', 'Delete the map ' + map.title);
   const item = document.createElement('li');
-  item.append(button);
+  item.append(button, remove);
   return item;
 }
 
@@ -122,7 +135,44 @@ document.getElementById('choose-folder').addEventListener('submit', async (event
   if (first) openFolder(first.dataset.path);
 });
 
+// Deleting asks once, inside the row: nothing is deleted, the map goes to the trash of the app, and a session map starts again if its session goes on.
+function askToDelete(button) {
+  const confirm = element('span', 'confirm');
+  const move = element('button', 'danger', 'Move to trash');
+  const cancel = element('button', '', 'Cancel');
+  move.type = cancel.type = 'button';
+  move.dataset.confirmDelete = button.dataset.delete;
+  cancel.dataset.cancelDelete = '';
+  confirm.append(element('small', '', button.dataset.kind === 'session' ? 'Kept in the trash. It starts again if its session goes on.' : 'Kept in the trash of the app.'), move, cancel);
+  button.hidden = true;
+  button.after(confirm);
+  move.focus();
+}
+
+async function deleteMap(button) {
+  const item = button.closest('li');
+  button.disabled = true;
+  try {
+    const response = await post('__flowmap-app/delete-map', { path: button.dataset.confirmDelete });
+    if (response.ok) { item.remove(); showError(''); if (!list.children.length) showMaps([], search.value.trim()); return; }
+    const { error } = await response.json().catch(() => ({}));
+    showError(error ?? 'Could not delete that map.');
+  } catch (e) { showError('Could not reach the app.'); }
+  button.disabled = false;
+}
+
 document.addEventListener('click', (event) => {
+  const ask = event.target.closest('[data-delete]');
+  if (ask) return askToDelete(ask);
+  const confirm = event.target.closest('[data-confirm-delete]');
+  if (confirm) return deleteMap(confirm);
+  const cancel = event.target.closest('[data-cancel-delete]');
+  if (cancel) {
+    const row = cancel.closest('li');
+    row.querySelector('[data-delete]').hidden = false;
+    cancel.closest('.confirm').remove();
+    return;
+  }
   const map = event.target.closest('[data-path]');
   if (map) openFolder(map.dataset.path);
 });
