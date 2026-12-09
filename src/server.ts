@@ -46,9 +46,9 @@ import { createWorker, DEFAULT_WORKER_TIMEOUT_MS } from "./worker.ts";
 import { withZoomBridge } from "./zoom-bridge.ts";
 
 const DEFAULT_SKILL_SCRIPT = join(import.meta.dirname, "..", "skill", "scripts", "flowmap.py");
-const SERVED_FOLDERS = ["screens", "screens-src", "thumbs", "history", "baselines"];
-/** Where the HTML mocks of screens live; an .html anywhere else in the map folder is not served. */
-const HTML_FOLDERS = ["screens", "screens-src"];
+const SERVED_FOLDERS = ["screens", "screens-src", "thumbs", "history", "baselines", "condensed-story"];
+/** Where the HTML mocks of screens and the condensed stories live; an .html anywhere else in the map folder is not served. */
+const HTML_FOLDERS = ["screens", "screens-src", "condensed-story"];
 /**
  * Sent with every file of the map folder. The CSP `sandbox` makes an HTML mock or an .svg an opaque origin even when it
  * is opened directly (not in the viewer's iframe), and the other directives leave it no network, so it cannot reach this app's endpoints.

@@ -4830,6 +4830,63 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  async condensedStory() {
+    const problems: string[] = [];
+    const say = (problem: string) => problems.push(problem);
+    const sketch = (word: string) => `<figure data-domain-story><svg viewBox="0 0 10 10"><text>${word}</text></svg><script>document.body.dataset.ran = "${word}";</script></figure>`;
+    const withoutRoot = await storyRoot(), without = await openedMap(withoutRoot, await buildPiecesMap(withoutRoot, await readExample("evals-story")));
+    try {
+      await until("the story is drawn", () => storyIsShown(without.page));
+      if (await buttonsNamed(without.page, "Condensed story")) say("a map without condensed-story/ shows the Condensed story button");
+    } finally { await without.close(); }
+
+    const example = await readExample("evals-story");
+    const root = await storyRoot(), folder = await buildPiecesMap(root, { ...example, cards: [{ id: "first", q: "Where does a run start?", a: "In the gateway.", piece: example.nodes[0].id }] });
+    await writeFile(join(root, "one.html"), sketch("first-sketch"));
+    await writeFile(join(root, "two.html"), sketch("second-sketch"));
+    await skillCli(["condensed", folder, "--file", join(root, "one.html"), "--name", "a-launch", "--title", "Launch an experiment"]);
+    await skillCli(["condensed", folder, "--file", join(root, "two.html"), "--name", "b-score", "--title", "Score the items"]);
+    const w = await openedMap(root, folder), page = w.page;
+    const panelShown = () => page.evaluate(() => { const p = document.getElementById("condensed"); return !!p && p.getClientRects().length > 0; });
+    const frameSays = () => page.evaluate(() => { try { return (document.querySelector("#condensed iframe") as HTMLIFrameElement).contentDocument === null; } catch { return true; } });
+    try {
+      await until("the story is drawn", () => storyIsShown(page));
+      if ((await buttonsNamed(page, "Condensed story")) !== 1) say("the Condensed story button is not shown once");
+      await pressButton(page, "Condensed story");
+      await until("the panel opens", panelShown).catch(() => say("the button does not open the panel"));
+      if (await storyIsShown(page)) say("the story stays open under the condensed story");
+      const look = await page.evaluate(() => {
+        const frame = document.querySelector("#condensed iframe") as HTMLIFrameElement, header = document.querySelector("header")!.getBoundingClientRect(), r = frame.getBoundingClientRect();
+        return { sandbox: frame.getAttribute("sandbox"), src: frame.getAttribute("src"), chips: Array.from(document.querySelectorAll("#condensed .chips button")).map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+          belowHeader: r.top >= header.bottom - 0.5, wide: r.width > innerWidth * 0.9, tall: r.height > (innerHeight - header.bottom) * 0.8 };
+      });
+      if (look.sandbox !== "allow-scripts") say(`the frame sandbox is ${look.sandbox}`);
+      if (look.src !== "/condensed-story/a-launch.html") say(`the first page shown is ${look.src}`);
+      if (JSON.stringify(look.chips) !== JSON.stringify([["Launch an experiment", "true"], ["Score the items", "false"]])) say(`the chips are ${JSON.stringify(look.chips)}`);
+      if (!look.belowHeader || !look.wide || !look.tall) say(`the frame does not fill the canvas: ${JSON.stringify(look)}`);
+      if (!(await frameSays())) say("the frame is not an opaque origin");
+      const ran = async (word: string) => {
+        const frame = page.frames().find((f) => f.url().endsWith(".html") && f.url().includes("/condensed-story/"));
+        return !!frame && (await frame.evaluate(() => document.body.dataset.ran)) === word;
+      };
+      await until("the script of the first sketch runs in the frame", () => ran("first-sketch")).catch(() => say("the script of the first sketch does not run in the frame"));
+      await page.evaluate(() => (document.querySelectorAll("#condensed .chips button")[1] as HTMLElement).click());
+      await until("the second chip shows the second sketch", () => ran("second-sketch")).catch(() => say("the second chip does not show the second sketch"));
+
+      await page.keyboard.press("Escape");
+      await until("Esc closes the panel", async () => !(await panelShown())).catch(() => say("Esc does not close the panel"));
+      for (const [mode, leave] of [["Story", () => pressButton(page, "Story")], ["Tour", () => page.keyboard.press("t")], ["Cards", () => page.keyboard.press("s")]] as const) {
+        await pressButton(page, "Condensed story");
+        await until("the panel opens", panelShown);
+        await leave();
+        await until(`${mode} closes the panel`, async () => !(await panelShown())).catch(() => say(`${mode} does not close the panel`));
+        await page.keyboard.press("Escape");
+      }
+      if (!(await storyIsShown(page)) && !(await page.evaluate(() => !!document.getElementById("storyBtn")))) say("the Story button is gone");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
 };
 
 const wanted = process.argv.slice(2);

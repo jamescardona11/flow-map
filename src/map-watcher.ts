@@ -9,7 +9,7 @@ const WATCH_START_MS = 100;
 
 /** What the skill writes into a map folder; `temp/` and anything else is not part of what the page shows. */
 const WATCHED_FILES = ["map.json", "layout.json", "groups.json"];
-const WATCHED_FOLDERS = ["screens", "thumbs", "history", "baselines"];
+const WATCHED_FOLDERS = ["screens", "thumbs", "history", "baselines", "condensed-story"];
 const WATCHED_ENTRIES = [...WATCHED_FILES, ...WATCHED_FOLDERS];
 
 /** The watched files, the watched folders and everything inside them, relative to `folder`; a name that does not exist may be listed. */

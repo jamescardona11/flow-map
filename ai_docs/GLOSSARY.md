@@ -24,6 +24,10 @@ _Avoid_: Prompt, command
 The open Claude Code session chosen to handle the requests of a map. Each map has at most one.
 _Avoid_: Connection, chat
 
+**Condensed story**:
+The story of a map told as a Domain Storytelling sketch: actors, work objects and numbered sentences, with a player that shows one step at a time. It shows the same scenario as the story on the canvas, in a smaller form. The app shows it in its own tab.
+_Avoid_: Summary, diagram
+
 **Own Claude**:
 A Claude Code the app launches by itself to handle requests when no linked session is open (called the worker in the code).
 _Avoid_: Bot, background agent

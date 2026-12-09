@@ -38,3 +38,4 @@ Done for the whole backlog: the evals map (monobloco, `ai_docs/features/evals-fr
 28. As a reader of a system map, I want to resize the panel with the page of a piece, so that it does not hide the map while I read it. Requires: #6
 29. The pieces of the story can be dragged and one button puts everything back (Requires: #27)
 30. A story with one part fills the canvas instead of a narrow column (Requires: #27)
+31. The story of a map can also be read as a condensed story, a Domain Storytelling sketch in a tab of its own (Requires: #24)

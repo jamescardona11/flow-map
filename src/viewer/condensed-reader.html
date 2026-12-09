@@ -1,0 +1,63 @@
+<!-- The condensed stories of a map (`DATA.condensed`, from `condensed-story/`): see ai_docs/features/map-levels/31-condensed-story.md. -->
+<style>
+  #condensed { position:fixed; inset:var(--bar-h) 0 0 0; z-index:17; display:flex; flex-direction:column; gap:10px; box-sizing:border-box; padding:12px 16px 16px; background:var(--bg); }
+  #condensed[hidden] { display:none; }
+  #condensed .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  #condensed .chips button { height:26px; padding:0 10px; border-radius:999px; font-size:12.5px; }
+  #condensed .chips button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+  #condensed iframe { flex:1; width:100%; min-height:0; border:1px solid var(--line2); border-radius:10px; background:transparent; }
+  #condensedBtn[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+</style>
+<section id="condensed" aria-label="Condensed story" hidden></section>
+<script>
+(function () {
+  const stories = DATA.condensed || [];
+  if (!stories.length) return;
+  const panel = $('condensed');
+  const frame = el('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  const chips = el('div', 'chips');
+  const show = story => {
+    frame.title = story.title;
+    frame.src = '/' + story.file.split('/').map(encodeURIComponent).join('/');
+    chips.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.file === story.file)));
+  };
+  stories.forEach(story => {
+    const chip = el('button', '', story.title);
+    chip.dataset.file = story.file;
+    chip.onclick = () => show(story);
+    chips.appendChild(chip);
+  });
+  panel.replaceChildren(...(stories.length > 1 ? [chips] : []), frame);
+
+  const button = el('button', '', 'Condensed story');
+  button.id = 'condensedBtn';
+  button.title = 'The story as a domain story sketch, one step at a time';
+  button.setAttribute('aria-pressed', 'false');
+  const open = () => {
+    storyLeave?.();
+    if (tour) tourEnd();
+    studyEnd();
+    closeNav();
+    if (!frame.src) show(stories[0]);
+    panel.hidden = false;
+    button.setAttribute('aria-pressed', 'true');
+  };
+  const close = () => {
+    panel.hidden = true;
+    button.setAttribute('aria-pressed', 'false');
+  };
+  condensedLeave = () => { if (!panel.hidden) close(); };
+  button.onclick = () => (panel.hidden ? open() : close());
+  const anchor = $('storyFold') || $('storyBtn');
+  if (anchor) anchor.after(button);
+  else document.querySelector('header .tools').prepend(button);
+
+  document.addEventListener('keydown', e => {
+    if (panel.hidden || e.target.matches('textarea,input,select')) return;
+    if (e.key === 'Escape') { close(); e.stopPropagation(); return; }
+    if (['t', 's'].includes(e.key.toLowerCase())) return;
+    e.stopPropagation();
+  }, true);
+})();
+</script>
