@@ -33,6 +33,13 @@ The story is the map's first screen: the flow the map opens on. Fill it from the
 - Optional on a step: `travels` (what goes along the arrow, `"run id"`) and `fails` (`{note, evidence}`, where the flow fails; the step is painted red).
 - A walkthrough that is not the story, or a trace made from a capture, is not judged by these rules.
 
+### A condensed story (optional)
+
+The story on the canvas can be large. A condensed story shows the same scenario in a different form: a Domain Storytelling sketch (actors, work objects and numbered sentences) that the app shows in the **Condensed story** tab. Make it only when the `explain-domain` skill is installed. If it is not installed, skip this step: the map is complete without it.
+
+1. Run `explain-domain` in `fragment` mode. Its `SOURCE` is the story walkthrough of `pieces.json` and the code that its steps cite.
+2. Copy the fragment to the map: `flowmap.py condensed <folder> --file <fragment> --name <slug> --title "<scenario>"`. When `explain-domain` splits the story into two or more stories, run the command once for each story, with a different `--name`. The tab shows the stories in the order of their names.
+
 ## 4. Pieces and arrows
 
 **8 to 20 pieces.** One box per thing a person would name on a whiteboard, with the names of the code. Group the pieces into parts of the system with `view` (3 to 6 parts a person would name, for example the client, the service, the data, the outside systems): the atlas draws each part as a square, and a story names the part of each step. `--lint` flags a map of more than eight pieces that all sit in one part. The first piece is a base one, id `resumen`, titled "Resumen", with four `sections` on its page (Qué es, Cómo funciona, Qué es delicado, Qué falta): a person who opens the map starts there. It has no arrows and no `code`, so mark what it says as `deduced` unless you checked it in this session.

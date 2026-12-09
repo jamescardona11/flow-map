@@ -1121,7 +1121,7 @@ function path(d, { dashed = false, pending = false, to = null, look = null, edge
 }
 
 let tour = null, tourAt = 0;  // the walkthrough in progress and its step (see `walkthrough` below)
-let storyArea = null, storyLeave = null, storyMoved = null, storyReset = null;  // set by story-reader.html when the map has a story: the rectangle of its drawing while it is open (Fit takes it); leave it for another mode; whether the reader moved a piece of it, and put them back
+let storyArea = null, storyLeave = null, storyMoved = null, storyReset = null, condensedLeave = null;  // set by story-reader.html when the map has a story: the rectangle of its drawing while it is open (Fit takes it); leave it for another mode; whether the reader moved a piece of it, and put them back
 const edgeEls = new Map();  // edge (or unexplored branch) -> its drawn elements
 // On a large map the arrows between flows are a tangle and the labels cover the thumbnails (and their clicks): the arrows between
 // flows and all the labels are only drawn for the open screen (the dialog lists them all).
@@ -1585,7 +1585,7 @@ function centerAbove(id, box) {
 function tourStart(t = TOURS[0]) {
   if (!t) return;
   if (tour) tourEnd();
-  studyEnd(); storyLeave?.();  // one mode at a time
+  studyEnd(); storyLeave?.(); condensedLeave?.();  // one mode at a time
   tour = t; closeNav();
   document.body.classList.add('touring'); $('tour').hidden = false;
   tourShow(0);
@@ -1655,7 +1655,7 @@ function studyShow() {
 }
 function studyStart() {
   if (!CARDS.length) return;
-  storyLeave?.();
+  storyLeave?.(); condensedLeave?.();
   if (tour) tourEnd();  // one mode at a time
   const k = cardMarks(), due = dueCards(k), at = c => cardOf(k, c.id);  // the cards that are due, weakest first; with none due, all of them, soonest first
   study = { order: (due.length ? due : CARDS.slice()).sort((a, b) => at(a).box - at(b).box || at(a).due - at(b).due), at: 0, shown: false };

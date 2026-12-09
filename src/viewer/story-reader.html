@@ -431,6 +431,7 @@
     follow();  // the room beside the panel changed: the step stays in view
   };
   const show = open => {
+    if (open) condensedLeave?.();
     story.hidden = !open;
     fold.hidden = !open;
     document.body.classList.toggle('story-open', open);

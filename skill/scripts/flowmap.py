@@ -10,6 +10,7 @@ Schema and commands: references/schema.md
 """
 import argparse
 import hashlib
+import html
 import json
 import os
 import re
@@ -400,6 +401,25 @@ def set_html(root, screen_id, file):
     _save(root, data)
 
 
+CONDENSED_FOLDER = "condensed-story"
+CONDENSED_PAGE = '<!DOCTYPE html>\n<html lang="en">\n<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><style>body{{margin:0;background:Canvas}}</style><title>{title}</title></head>\n<body>\n{body}\n</body>\n</html>\n'
+
+
+def set_condensed(root, name, file, title=None):
+    root = Path(root)
+    _load(root)
+    if not ID_PATTERN.match(name or ""):
+        raise FlowMapError(f"--name {name!r} must be lowercase letters, digits and hyphens, starting with a letter or a digit")
+    _check_html(file)
+    text = Path(file).read_text()
+    if not re.search(r"<html[\s>]", text, re.IGNORECASE):
+        text = CONDENSED_PAGE.format(title=html.escape(title or name.replace("-", " "), quote=False), body=text)
+    target = root / CONDENSED_FOLDER / f"{name}.html"
+    target.parent.mkdir(exist_ok=True)
+    write_atomic(target, text)
+    return str(target.relative_to(root))
+
+
 def link(root, from_id, to_id, action, at=None):
     data = _load(root)
     _screen(data, from_id)
@@ -647,6 +667,8 @@ def _parser():
     command("sibling")
     command("baseline", (["--id"], required), (["--image"], required))
     command("html", (["--id"], required), (["--file"], required))
+    command("condensed", (["--file"], dict(required=True, help="self-contained HTML of a domain story sketch, a page or an explain-domain fragment")),
+            (["--name"], dict(required=True, help="lowercase slug: the file is condensed-story/<name>.html")), (["--title"], dict(help="title of the page made around a fragment")))
     command("link", (["--from"], dict(required=True, dest="from_id")), (["--to"], required), (["--action"], required), at)
     command("frontier", (["--from"], dict(required=True, dest="from_id")), (["--action"], required))
     command("journey", (["--id"], required), (["--title"], required),
@@ -714,6 +736,8 @@ def main(argv=None):
             set_baseline(args.root, args.id, args.image)
         elif args.command == "html":
             set_html(args.root, args.id, args.file)
+        elif args.command == "condensed":
+            set_condensed(args.root, args.name, args.file, args.title)
         elif args.command == "update":
             print(json.dumps(update(args.root, args.id, args.image, args.tree), ensure_ascii=False))
         elif args.command == "reuse":

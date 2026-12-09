@@ -447,6 +447,18 @@ describe("live reload", () => {
     expect(html).toContain("/__flowmap-app/events");
   });
 
+  it("tells the open page that the map changed when the skill writes a condensed story, and the page then lists it", async () => {
+    const folder = await buildTitledMapFolder({ title: "Before", png: RED_PNG });
+    await openFolder(folder);
+    const updates = await connectToUpdates();
+
+    await mkdir(join(folder, "condensed-story"), { recursive: true });
+    await writeFile(join(folder, "condensed-story", "one-order.html"), "<!DOCTYPE html><title>One order</title>");
+
+    expect(await until(() => updates.changes() >= 1)).toBe(true);
+    expect((embeddedData((await getPage()).body.toString()) as { condensed?: unknown }).condensed).toEqual([{ file: "condensed-story/one-order.html", title: "One order" }]);
+  });
+
   it("tells a page that comes back to its tab what changed while it was away, and nothing when nothing did", async () => {
     const folder = await buildTitledMapFolder({ title: "Before", png: RED_PNG });
     await openFolder(folder);

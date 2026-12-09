@@ -68,6 +68,10 @@ This folder is the contract between the skill (which writes it) and the Flow Map
 - `at` makes the app draw a clickable area over the source capture (H key). It is written by `link/add --at x,y,w,h` or `hotspots`.
 - `frontier` = actions seen and not explored. They are removed on their own when the same `(from, action)` enters as an edge.
 
+## Condensed stories (`condensed-story/`)
+
+Optional. Each `.html` file in this folder is a self-contained domain story sketch of the map, written by `flowmap.py condensed`. The app lists the files in the order of their names, with the `<title>` of each page (or the file name in words), and shows them in the **Condensed story** tab, in an `<iframe sandbox="allow-scripts">`. A map with no folder has no tab. `map.json` does not name these files, so `version` does not change.
+
 ## Files of a map of pieces
 
 - `pieces.json` is the source; its fields are in [`pieces.md`](pieces.md). `flowmap.py pieces <folder>` checks it and builds `map.json` and the pages of the pieces; `--check` only checks; `--lint` lists weak items (see `pieces.md`).
@@ -100,6 +104,7 @@ Known limitation: dynamic data that is text (names, written dates) does mark `ch
 | `flow <dir> --id F --hide\|--show` | hides or shows a flow when the map opens in the app |
 | `hotspots <dir> [--overwrite]` | derives `at` for each edge by finding, in the source tree, the element the action names; only with trees that carry `Role "label" (x, y, w, h)` frames and if the match is unique; grows tiny elements to a minimum tappable size |
 | `add ... --html FILE` / `html <dir> --id --file FILE` | copies a self-contained HTML mock to `screens-src/<id>.html` and sets `screens[].html`; rejects (exit code 1, writing nothing) anything that loads external resources (`<script src>`, `<link href>`, `@import`, non-`data:` `url()`/`src`, `iframe/object/embed`), anything that is not `.html`/`.htm` or exceeds 5 MB; `update` and `ack` do not touch it |
+| `condensed <dir> --file FILE --name SLUG [--title T]` | copies a self-contained HTML of a domain story sketch (a page, or an `explain-domain` fragment) to `condensed-story/<SLUG>.html`. A fragment (no `<html>`) goes into a minimal page whose `<title>` is `T` (default: `SLUG` in words). The same `SLUG` replaces the file. It rejects (exit code 1, writing nothing) a folder with no `map.json`, a `SLUG` that is not lowercase letters, digits and hyphens, and the same HTML that `html` rejects. The app shows each file in the **Condensed story** tab |
 | `annotations <dir>` | the annotations text (`temp/annotations.json`, written by the app) to hand to Claude; over a folder of maps it gathers those that have annotations |
 | `build`, `serve`, `portal`, `bundle` | **retired**: they print a notice (the viewer lives in the Flow Map app: `flow-map open <dir>`), exit with code 1 and write nothing |
 

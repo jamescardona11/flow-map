@@ -202,3 +202,38 @@ describe("screens that carry an html mock", () => {
     expect(reply.body.toString()).not.toContain("FAKE-TOKEN-0000");
   });
 });
+
+describe("condensed stories", () => {
+  it("serves an .html from condensed-story/ with the sandbox CSP headers", async () => {
+    const folder = await makeRealTempDir("flow-map-condensed-serve-");
+    await mkdir(join(folder, "condensed-story"));
+    await writeFile(join(folder, "map.json"), JSON.stringify(mapWith([{ id: "a1-home" }])));
+    await writeFile(join(folder, "condensed-story", "one-turn.html"), "<figure data-domain-story>sketch</figure>");
+    await openFolder(folder);
+
+    const reply = await send("GET", "/condensed-story/one-turn.html");
+
+    expect(reply.status).toBe(200);
+    expect(reply.body.toString()).toContain("<figure data-domain-story>sketch</figure>");
+    expect(reply.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(reply.headers["content-security-policy"]).toBe(HTML_CSP);
+    expect(reply.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("answers 404 for a path that leaves condensed-story/ and for a symlink that leads out of it", async () => {
+    const root = await makeRealTempDir("flow-map-condensed-escape-");
+    const folder = join(root, "map");
+    await mkdir(join(folder, "condensed-story"), { recursive: true });
+    await writeFile(join(folder, "map.json"), JSON.stringify(mapWith([{ id: "a1-home" }])));
+    await writeFile(join(root, "outside.html"), "OUTSIDE-HTML");
+    await symlink(join(root, "outside.html"), join(folder, "condensed-story", "link.html"));
+    await openFolder(folder);
+
+    for (const path of ["/condensed-story/../map.json", "/condensed-story/%2e%2e/%2e%2e/outside.html", "/condensed-story/link.html"]) {
+      const reply = await send("GET", path);
+
+      expect(reply.status, path).toBe(404);
+      expect(reply.body.toString(), path).not.toContain("OUTSIDE-HTML");
+    }
+  });
+});
