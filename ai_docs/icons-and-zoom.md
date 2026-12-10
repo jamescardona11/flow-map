@@ -6,10 +6,10 @@ A map of pieces is read at three depths: the whole map from far away, one piece 
 
 Below `FAR_Z` (60 % zoom) the canvas has the class `far`:
 
-- A piece has no box. It is the icon of its type or its own icon, larger as the map shrinks (`--k`, set by `applyView`, at most `FAR_K`), and its name in a small caption with a halo so the arrows do not strike through it.
+- A piece is a small box with its icon and its name inside (the node itself, `canvas.far`), larger as the map shrinks (`--k`, set by `applyView`, at most `FAR_K`); the name is cut at two lines. With the look **Icons** (`canvas.bare`) there is no box: only the icon, and its name in a caption with a halo so the arrows do not strike through it.
 - Its line, badges and buttons are hidden. They come back when the piece is **pointed at** (hover) and when the map is brought close; a click opens its page as always.
 - The words on the arrows are hidden too (`visibility`, not `display`, so the layout can still be measured) except those of the piece that is pointed at or focused.
-- The arrows run from icon to icon (`edgesFar`, `edgesIcon` in `drawEdges`), not from box to box, so they do not cross the caption of their own piece. They are drawn again when the map crosses `FAR_Z` and, once far, when the icon has changed its size and the gesture ends. While the story is open the atlas behind it is not drawn again. A return arrow goes round above the icons. Both ends are pieces: `PIECES` is true only when every screen of the map is a piece, so an arrow never ends on a capture.
+- The arrows end on what is seen of the piece (`edgesFar`, `farBox` in `drawEdge`): the small box, or only the icon with Icons. They are measured from the page, not from the layout of the card, so they do not cross the caption of their own piece. They are drawn again when the map crosses `FAR_Z` and, once far, when the icon has changed its size and the gesture ends. While the story is open the atlas behind it is not drawn again. A return arrow goes round above the icons. Both ends are pieces: `PIECES` is true only when every screen of the map is a piece, so an arrow never ends on a capture.
 - Maps of screens are not touched: only `.piece` cards change.
 
 ## One look for every view
@@ -18,8 +18,8 @@ The reader chooses how a piece looks with the control at the bottom left of the 
 
 | Choice | Atlas | Story |
 | --- | --- | --- |
-| Auto | icons below `FAR_Z` (60 %), boxes above | icons |
-| Icons | icons at every zoom | icons |
+| Auto | small boxes (icon and name) below `FAR_Z` (60 %), full cards above | icons |
+| Icons | only icon and name, no box, at every zoom | icons |
 | Boxes | boxes at every zoom | boxes: the card of the story as it was before it drew icons (230 x 80, the icon beside the name and the first line) |
 
 Changing it in the story works the places out again for the size of the other look (`STORY_GRID`); what the reader dragged is not kept, because it was placed for the other size.

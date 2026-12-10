@@ -243,7 +243,13 @@
      is pointed at (hover), or it is opened (click). --k makes the icon and the name larger as the map shrinks, so they keep a size that can be read. */
   #canvas.far .node .piece { display:flex; align-items:flex-start; justify-content:center; min-height:0 !important; border:0; border-radius:0; background:none; box-shadow:none; }
   #canvas.far .node .piece .card { align-items:center; text-align:center; padding:0 6px; }
-  #canvas.far .node .piece .name { max-width:100%; font-size:calc(10px * var(--k)); font-weight:500; line-height:1.2; color:var(--muted); margin:0; text-shadow:0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
+  #canvas.far .node .piece .name { max-width:100%; font-size:calc(10px * var(--k)); font-weight:500; line-height:1.2; color:var(--muted); margin:0; text-shadow:0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg);
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
+  /* far away, left to decide (Auto), the piece keeps a small box: the icon and the name inside it. With Icons (canvas.bare) there is no box, only the icon and the name. */
+  #canvas.far:not(.bare) .node { box-sizing:border-box; padding:8px 4px; border:1.5px solid var(--line2); border-radius:12px; background:var(--panel); }
+  #canvas.far:not(.bare) .node:hover, #canvas.far:not(.bare) .node.cur { background:var(--panel2); border-color:var(--accent); }
+  #canvas.far:not(.bare) .node .piece .name { color:var(--fg); text-shadow:none; }
+  #canvas.far:not(.bare) .node:hover .piece { background:none; box-shadow:none; padding-bottom:0; }
   #canvas.far .node .piece :is(.line, .badges, .chips) { display:none; }
   #canvas.far .node .tag.kind { height:auto; justify-content:center; padding-bottom:4px; }
   #canvas.far .node .tag.kind span { display:none; }
@@ -1174,16 +1180,16 @@ const labelHidden = e => screens.length > BIG_MAP && !touchesOpen(e);
 function drawEdge(e) {
   if (e.from === e.to || !pos[e.from] || !pos[e.to] || crossFlowHidden(e)) return;
   const a = pos[e.from], b = pos[e.to], aw = nodeW(byId[e.from]), bw = nodeW(byId[e.to]);
-  if (edgesFar) {  // far away a piece is its icon: the arrow runs from icon to icon and does not cross the names
-    const h = edgesIcon / 2, ay = a.y + h, by = b.y + h;
+  if (edgesFar) {  // far away a piece is a small box (or only its icon): the arrow runs from what is seen to what is seen and does not cross the names
+    const A = farBox(e.from), B = farBox(e.to);
     if (b.x > a.x) {
-      const sx = a.x + aw / 2 + h + 2, tx = b.x + bw / 2 - h - 2, dx = Math.max(40, (tx - sx) / 2);
-      path(`M${sx},${ay} C${sx + dx},${ay} ${tx - dx},${by} ${tx},${by}`, { to: e.to, look: edgeLook(e), edge: e });
-      if (!labelHidden(e)) edgeLabel([{ x: sx, y: ay }, { x: sx + dx, y: ay }, { x: tx - dx, y: by }, { x: tx, y: by }], e.action, e.to, e);
-    } else {  // a return goes round above the icons
-      const sx = a.x + aw / 2, tx = b.x + bw / 2, yb = Math.min(a.y, b.y) - 55;
-      path(`M${sx},${a.y} C${sx},${yb} ${tx},${yb} ${tx},${b.y}`, { dashed: true, to: e.to, look: edgeLook(e), edge: e });
-      if (!labelHidden(e)) edgeLabel([{ x: sx, y: a.y }, { x: sx, y: yb }, { x: tx, y: yb }, { x: tx, y: b.y }], `${e.action} → ${byId[e.to].title}`, e.to, e);
+      const sx = A.x + A.w + 2, sy = A.y + A.h / 2, tx = B.x - 2, ty = B.y + B.h / 2, dx = Math.max(40, (tx - sx) / 2);
+      path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to, look: edgeLook(e), edge: e });
+      if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx + dx, y: sy }, { x: tx - dx, y: ty }, { x: tx, y: ty }], e.action, e.to, e);
+    } else {  // a return goes round above the pieces
+      const sx = A.x + A.w / 2, tx = B.x + B.w / 2, yb = Math.min(A.y, B.y) - 55;
+      path(`M${sx},${A.y} C${sx},${yb} ${tx},${yb} ${tx},${B.y}`, { dashed: true, to: e.to, look: edgeLook(e), edge: e });
+      if (!labelHidden(e)) edgeLabel([{ x: sx, y: A.y }, { x: sx, y: yb }, { x: tx, y: yb }, { x: tx, y: B.y }], `${e.action} → ${byId[e.to].title}`, e.to, e);
     }
     return;
   }
@@ -1234,12 +1240,16 @@ function track(key, draw) {
 }
 // Far away (see FAR_Z) the arrows are drawn between the icons and not between the boxes: they are drawn again when the map crosses that size,
 // and, once it is there, when the icon has changed its size (it grows as the map shrinks) and the gesture ends.
-let edgesFar = false, edgesIcon = 0;
+let edgesFar = false, edgesScale = 0;
 const farView = () => !!PIECES && atlasShowsIcons(zoom);
 const farScale = () => clamp(.9 / zoom, 1, FAR_K);  // how much the icon and the name are made larger so they stay readable at the size they are seen
-const farIcon = () => 24 * farScale();  // the side of the icon of a piece in the canvas, as the CSS of `.far` sets it
+// What an arrow of the far view ends on, in canvas pixels, as it is seen now: the small box of the piece, or only its icon when the look is Icons.
+function farBox(id) {
+  const n = nodeEl(id), r = ($('canvas').classList.contains('bare') ? n.querySelector('.type-icon') ?? n : n).getBoundingClientRect(), c = $('canvas').getBoundingClientRect();
+  return { x: (r.left - c.left) / zoom, y: (r.top - c.top) / zoom, w: r.width / zoom, h: r.height / zoom };
+}
 function drawEdges() {
-  edgesFar = farView(); edgesIcon = farIcon();
+  edgesFar = farView(); edgesScale = farScale();
   DATA.edges.forEach(e => track(e, () => drawEdge(e)));
   Object.keys(front).forEach(id => track(front[id], () => drawFrontier(id)));
   if (openFlow) track(FLOWMAP, drawFlowLink);
@@ -1402,12 +1412,13 @@ function syncResolution() {
 function applyView() {
   $('canvas').style.transform = `translate(${tx}px,${ty}px) scale(${zoom})`;
   $('zlabel').textContent = Math.round(zoom * 100) + '%';
-  $('canvas').classList.toggle('far', farView());  // far away a piece is its icon and its name; the rest comes back as the map is brought close or pointed at
+  $('canvas').classList.toggle('far', farView());
+  $('canvas').classList.toggle('bare', faceMode === 'icons');  // Icons: no box around the piece  // far away a piece is its icon and its name; the rest comes back as the map is brought close or pointed at
   $('canvas').style.setProperty('--k', farScale().toFixed(2));  // how much the name and the icon are made larger so they stay readable at the size they are seen
   clearTimeout(farTimer);
   if (document.body.classList.contains('story-open')) { /* the atlas is hidden: it is not drawn again behind the story */ }
   else if (edgeEls.size && farView() !== edgesFar) { clearEdges(); drawEdges(); }
-  else if (edgeEls.size && edgesFar) farTimer = setTimeout(() => { if (Math.abs(farIcon() - edgesIcon) > 1) { clearEdges(); drawEdges(); } }, 150);
+  else if (edgeEls.size && edgesFar) farTimer = setTimeout(() => { if (Math.abs(farScale() - edgesScale) > .04) { clearEdges(); drawEdges(); } }, 150);
   clearTimeout(resTimer); resTimer = setTimeout(syncResolution, 150);  // when the gesture ends, not on every frame
 }
 // the space the detail dialog leaves free: the map is centred on what is visible, not on what the dialog covers

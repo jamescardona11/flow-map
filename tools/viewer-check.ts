@@ -3686,35 +3686,40 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // Far away the arrows run from icon to icon: each ends at the icon of its piece and not at the edge of the box, so it does not cross the name; close up they are drawn between the boxes again.
-  async farAwayAnArrowEndsAtTheIconOfItsPiece() {
+  // Far away an arrow ends on what is seen of its piece: the small box when the look is left to decide (Auto), only the icon with Icons; close up it ends at the edge of the card, which is not the icon.
+  async farAwayAnArrowEndsOnWhatIsSeenOfItsPiece() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
     const root = await storyRoot();
     const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
     const zoomTo = (z: number) => w.page.evaluate((value: number) => { (0, eval)(`zoom = ${value}; applyView()`); }, z);
-    // how many arrows end within a few pixels of the icon of their piece, and how many end at all
-    const ends = () => w.page.evaluate(() => {
+    // how many arrows end within a few pixels of `what` of their piece (its node, or its icon), and how many there are
+    const ends = (what: "node" | "icon") => w.page.evaluate((target: string) => {
       const arrows = Array.from(document.querySelectorAll<SVGPathElement>("#svg path[data-from][data-to]"));
       const near = arrows.filter((a) => {
-        const m = a.getScreenCTM()!, len = a.getTotalLength(), p = a.getPointAtLength(len), x = m.a * p.x + m.c * p.y + m.e, y = m.b * p.x + m.d * p.y + m.f;
-        const r = document.querySelector(`#canvas .node[id$="${a.dataset.to}"] .type-icon`)?.getBoundingClientRect();
-        const slack = 6 + (r ? r.width * 0.4 : 0);
-        return !!r && x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack;
+        const m = a.getScreenCTM()!, p = a.getPointAtLength(a.getTotalLength()), x = m.a * p.x + m.c * p.y + m.e, y = m.b * p.x + m.d * p.y + m.f;
+        const node = document.querySelector(`#canvas .node[id$="${a.dataset.to}"]`)!, r = (target === "icon" ? node.querySelector(".type-icon")! : node).getBoundingClientRect();
+        return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8;
       });
-      return { arrows: arrows.length, atIcon: near.length };
-    });
+      return { arrows: arrows.length, near: near.length };
+    }, what);
+    const choose = async (name: string) => { await pressButton(w.page, name); await canvasAtRest(w.page); };
     try {
       await until("the story is drawn", () => storyIsShown(w.page));
       await pressButton(w.page, "Atlas");
       await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
       await canvasAtRest(w.page);
       await zoomTo(0.3);
-      const far = await ends();
-      if (!far.arrows || far.atIcon !== far.arrows) say(`far away ${far.atIcon} of ${far.arrows} arrows end at the icon of their piece`);
+      const auto = await ends("node");
+      if (!auto.arrows || auto.near !== auto.arrows) say(`far away, in Auto, ${auto.near} of ${auto.arrows} arrows end on the box of their piece`);
+      await choose("Icons");
+      await zoomTo(0.3);
+      const icons = await ends("icon");
+      if (icons.near !== icons.arrows) say(`far away, with Icons, ${icons.near} of ${icons.arrows} arrows end on the icon of their piece`);
+      await choose("Auto");
       await zoomTo(1);
-      const close = await ends();
-      if (close.arrows !== far.arrows) say(`close up there are ${close.arrows} arrows, far away ${far.arrows}`);
-      if (close.atIcon === close.arrows) say("close up the arrows should end at the edge of the box, not at the icon");
+      const close = await ends("icon");
+      if (close.arrows !== auto.arrows) say(`close up there are ${close.arrows} arrows, far away ${auto.arrows}`);
+      if (close.near === close.arrows) say("close up the arrows should end at the edge of the card, not at the icon");
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
