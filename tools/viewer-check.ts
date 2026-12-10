@@ -3686,6 +3686,37 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // The card of a step of the tour tells the route (the piece it comes from and the piece it reaches), what travels, where it fails and where it comes from in the code.
+  async theTourCardTellsTheRouteWhatTravelsAndWhereItFails() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!;
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const card = () => w.page.evaluate(() => ({
+      route: Array.from(document.querySelectorAll("#tour .troute .tp")).map((e) => e.textContent), icons: document.querySelectorAll("#tour .troute .type-icon").length,
+      travel: document.querySelector("#tour .travel")?.textContent ?? null, fail: document.querySelector("#tour .tfail")?.textContent ?? null, source: document.querySelector("#tour .tsrc")?.textContent ?? null,
+      dot: document.querySelectorAll("#svg circle.tdot").length,
+    }));
+    try {
+      await until("the page is ready", async () => (await w.page.locator("#canvas .node").count()) > 0);
+      await w.page.evaluate(() => (0, eval)("tourStart(TOURS.find(t => !t.real) || TOURS[0])"));
+      await until("the tour is open", async () => !(await w.page.evaluate(() => document.getElementById("tour")!.hidden)));
+      for (let k = 0; k < story.steps.length; k++) {
+        await w.page.evaluate((i: number) => (0, eval)(`tourShow(${i})`), k);
+        const step = story.steps[k]!, got = await card(), seen: string[] = [];
+        const names = [step.from && story.pieces[step.from], story.pieces[step.piece]].filter(Boolean);
+        if (JSON.stringify(got.route) !== JSON.stringify(names)) seen.push(`route ${JSON.stringify(got.route)}, expected ${JSON.stringify(names)}`);
+        if (got.icons !== names.length) seen.push(`${got.icons} icons for ${names.length} pieces`);
+        if ((got.travel ?? null) !== (step.travels ? `⇢ ${step.travels}` : null)) seen.push(`what travels is ${JSON.stringify(got.travel)}, expected ${JSON.stringify(step.travels ?? null)}`);
+        if (!!got.fail !== !!step.fails || (step.fails && !got.fail?.includes(step.fails.note))) seen.push(`the failure is ${JSON.stringify(got.fail)}`);
+        if (step.fails && !got.fail?.includes(step.fails.words)) seen.push("the failure does not say how sure it is");
+        if (!!got.source !== !!step.code || (step.code && !got.source?.includes(step.code.pattern))) seen.push(`the source is ${JSON.stringify(got.source)}`);
+        if (step.from && got.dot !== 1) seen.push(`${got.dot} dots go along the arrow, expected 1`);
+        if (seen.length) problems.push(`step ${k + 1}: ${seen.join("; ")}`);
+      }
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // Far away an arrow ends on what is seen of its piece: the small box when the look is left to decide (Auto), only the icon with Icons; close up it ends at the edge of the card, which is not the icon.
   async farAwayAnArrowEndsOnWhatIsSeenOfItsPiece() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);

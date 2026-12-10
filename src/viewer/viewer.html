@@ -530,6 +530,16 @@
   .deck p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.45; }
   #tour p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }  /* the note of a step is cut to two lines (its full text is the tooltip); the answer of a card of study is not */
   .deck .tevent { align-self:flex-start; font:12px ui-monospace,Menlo,monospace; color:#cfe3f5; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* the card of a step of a map of pieces: the route (who talks to whom), what travels, where it fails and where it comes from in the code */
+  .deck .troute { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .deck .troute .tp { display:inline-flex; align-items:center; gap:6px; max-width:100%; font:600 12.5px ui-monospace,Menlo,monospace; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:9px; padding:3px 9px; }
+  .deck .troute .tp .type-icon { width:18px; height:18px; flex:none; color:var(--c, #7cc4ff); }
+  .deck .troute .go { color:var(--accent); font-size:16px; line-height:1; }
+  .deck .travel { align-self:flex-start; max-width:100%; font:600 12px ui-monospace,Menlo,monospace; color:#e0a63a; border:1px solid #e0a63a; border-radius:7px; padding:1px 8px; overflow-wrap:anywhere; }
+  .deck .tfail { background:#2a1816; border:1px solid #6b3a37; color:#ff9c9c; border-radius:9px; padding:6px 10px; font-size:13px; line-height:1.4; }
+  .deck .tfail small { color:var(--muted); font-size:12px; }
+  .deck .tsrc { font:12px/1.4 ui-monospace,Menlo,monospace; color:var(--muted); overflow-wrap:anywhere; }
+  #svg circle.tdot { fill:#e0a63a; }
   .deck .tbtns { display:flex; gap:8px; margin-top:4px; align-items:center; }
   .deck .tbtns .sp { flex:1; }
   .deck .tshot { flex:none; width:230px; height:auto; padding:0; border:1px solid var(--line2); border-radius:8px; overflow:hidden; background:var(--bg); cursor:zoom-in; align-self:flex-start; }
@@ -1602,13 +1612,26 @@ function tourPaint() {
     [done.piece, done.from].filter(Boolean).forEach(id => nodeEl(id)?.classList.add('tdone'));
     edgeEls.get(tourEdge(done))?.forEach(n => n.classList.add('tdone'));
   });
+  document.querySelectorAll('#svg circle.tdot').forEach(n => n.remove());
   nodeEl(st.piece)?.classList.add('ton');
   if (st.from) nodeEl(st.from)?.classList.add('ton2');
   if (st.screen) nodeEl(st.screen)?.classList.add('ton2');
+  const line = edgeEls.get(tourEdge(st))?.find(n => n.tagName === 'path' && !n.classList.contains('hit'));
+  if (line && !reduceMotion) {  // what travels is shown as a dot that goes along the arrow of the step
+    const dot = svgEl('circle', { r: 5.5, class: 'tdot' });
+    dot.appendChild(svgEl('animateMotion', { dur: '1.8s', repeatCount: 'indefinite', path: line.getAttribute('d') }));
+    $('svg').appendChild(dot);
+  }
   edgeEls.get(tourEdge(st))?.forEach(n => {
     n.classList.add('ton');
     if (n.tagName === 'path' && !n.classList.contains('hit')) { n.setAttribute('stroke', '#e0a63a'); n.setAttribute('stroke-width', 4); n.setAttribute('marker-end', 'url(#ahw)'); }
   });
+}
+// The route of a step of a map of pieces: the piece it comes from and the piece it reaches, each with its icon; a step with no origin names only its piece.
+function tourRoute(st) {
+  if (!PIECES || !byId[st.piece]) return [];
+  const chip = id => { const m = byId[id].meta || {}, icon = typeIcon(m.type ?? 'service', m.icon); return el('span', 'tp', null, ...(icon ? [icon] : []), byId[id].title); };
+  return [el('div', 'troute', null, ...(st.from && st.from !== st.piece && byId[st.from] ? [chip(st.from), el('span', 'go', '⟶')] : []), chip(st.piece))];
 }
 function tourShow(i) {
   const before = tourEdge(tourStep());
@@ -1632,8 +1655,12 @@ function tourShow(i) {
   close.onclick = tourEnd;
   const body = el('div', 'tbody', null,
     el('div', 'tcount', null, el('span', '', `Step ${tourAt + 1} of ${tour.steps.length}`), dots, ...(TOURS.length > 1 ? [pick] : [])),
-    el('h2', '', st.title || byId[st.piece]?.title),
+    ...tourRoute(st),
+    el('h2', '', (st.title || byId[st.piece]?.title || '').replace(/^\s*\d+\s*·\s*/, '')),
+    ...(st.travels ? [el('span', 'travel', '⇢ ' + st.travels)] : []),
     Object.assign(el('p', '', st.note || ''), { title: st.note || '' }),
+    ...(st.fails ? [el('div', 'tfail', null, el('b', '', 'Fails here · '), st.fails.note, ...(st.fails.evidence ? [el('br'), el('small', '', EV[st.fails.evidence])] : []))] : []),
+    ...(st.code ? [el('code', 'tsrc', `${st.code.path} · ${st.code.pattern}`)] : []),
     ...(st.event ? [el('span', 'tevent', st.event)] : []),
     el('div', 'tbtns', null, prev, next, el('span', 'sp'), open, close));
   const kids = [body];
@@ -1666,6 +1693,7 @@ function tourStart(t = TOURS[0]) {
 function tourEnd() {
   const e = tourEdge(tourStep());
   tour = null; document.body.classList.remove('touring'); $('tour').hidden = true;
+  document.querySelectorAll('#svg circle.tdot').forEach(n => n.remove());
   document.querySelectorAll('.ton,.ton2,.tdone').forEach(n => n.classList.remove('ton', 'ton2', 'tdone'));
   journeyClear();
   if (e) track(e, () => drawEdge(e));
