@@ -3578,6 +3578,9 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.evaluate(() => (0, eval)("tourStart(TOURS.find(t => !t.real) || TOURS[0])"));
       await until("the tour is open", async () => !(await w.page.evaluate(() => document.getElementById("tour")!.hidden)));
       const first = await look();
+      // the note of a step is cut to two lines, the answer of a study card (same panel) is not
+      const clamp = await w.page.evaluate(() => { const lines = (selector: string) => getComputedStyle(document.querySelector(selector)!).getPropertyValue("-webkit-line-clamp"); return { tour: lines("#tour p"), study: lines("#study") === "" ? "" : (() => { const p = document.createElement("p"); document.getElementById("study")!.appendChild(p); const v = getComputedStyle(p).getPropertyValue("-webkit-line-clamp"); p.remove(); return v; })() }; });
+      if (clamp.tour !== "2" || clamp.study !== "none") problems.push(`the note of the tour should be cut to 2 lines and the answer of a study card not (tour ${clamp.tour}, study ${clamp.study})`);
       if (first.dots !== story.steps.length || first.now !== 1 || first.done !== 0 || first.trail !== 0) problems.push(`step 1: ${JSON.stringify(first)}, expected ${story.steps.length} dots, one shown, none told and no trail`);
       await w.page.keyboard.press("ArrowRight"); await w.page.keyboard.press("ArrowRight");
       await until("step 3", async () => (await look()).where.startsWith("Step 3"));

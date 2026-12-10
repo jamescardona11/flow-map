@@ -521,7 +521,8 @@
   .deck .tdots button.now { width:13px; height:13px; background:#e0a63a; box-shadow:0 0 0 3px rgba(224,166,58,.25); }
   .deck .tdots button:hover:not(.now) { background:rgba(224,166,58,.5); }
   .deck h2 { margin:0; font-size:18px; }
-  .deck p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.45; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  .deck p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.45; }
+  #tour p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }  /* the note of a step is cut to two lines (its full text is the tooltip); the answer of a card of study is not */
   .deck .tevent { align-self:flex-start; font:12px ui-monospace,Menlo,monospace; color:#cfe3f5; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .deck .tbtns { display:flex; gap:8px; margin-top:4px; align-items:center; }
   .deck .tbtns .sp { flex:1; }
@@ -1621,7 +1622,7 @@ function tourShow(i) {
   const body = el('div', 'tbody', null,
     el('div', 'tcount', null, el('span', '', `Step ${tourAt + 1} of ${tour.steps.length}`), dots, ...(TOURS.length > 1 ? [pick] : [])),
     el('h2', '', st.title || byId[st.piece]?.title),
-    el('p', '', st.note || ''),
+    Object.assign(el('p', '', st.note || ''), { title: st.note || '' }),
     ...(st.event ? [el('span', 'tevent', st.event)] : []),
     el('div', 'tbtns', null, prev, next, el('span', 'sp'), open, close));
   const kids = [body];

@@ -9,7 +9,7 @@ Below `FAR_Z` (60 % zoom) the canvas has the class `far`:
 - A piece has no box. It is the icon of its type or its own icon, larger as the map shrinks (`--k`, set by `applyView`, at most `FAR_K`), and its name in a small caption with a halo so the arrows do not strike through it.
 - Its line, badges and buttons are hidden. They come back when the piece is **pointed at** (hover) and when the map is brought close; a click opens its page as always.
 - The words on the arrows are hidden too (`visibility`, not `display`, so the layout can still be measured) except those of the piece that is pointed at or focused.
-- The arrows run from icon to icon (`edgesFar`, `edgesIcon` in `drawEdges`), not from box to box, so they do not cross the caption of their own piece. They are drawn again when the map crosses `FAR_Z` and, once far, when the icon has changed its size and the gesture ends. While the story is open the atlas behind it is not drawn again. A return arrow goes round above the icons.
+- The arrows run from icon to icon (`edgesFar`, `edgesIcon` in `drawEdges`), not from box to box, so they do not cross the caption of their own piece. They are drawn again when the map crosses `FAR_Z` and, once far, when the icon has changed its size and the gesture ends. While the story is open the atlas behind it is not drawn again. A return arrow goes round above the icons. Both ends are pieces: `PIECES` is true only when every screen of the map is a piece, so an arrow never ends on a capture.
 - Maps of screens are not touched: only `.piece` cards change.
 
 ## One look for every view
@@ -49,6 +49,8 @@ The atlas and the story are two layout engines on purpose. The atlas places ever
 - The camera frames the piece of the step and the one it comes from (and the screen it names) as large as fits above the card, at most 100 %.
 - The pieces of the steps already told stay lit as a trail (`.tdone`, with their arrows); the piece of the step is at full strength; the rest keep only icon and name. Only the label of the arrow of the step is drawn.
 - The card has one dot for each step (a bar from 25 steps), the told ones filled, the one shown larger; a click on a dot goes to that step. The note is cut to two lines.
+
+The study cards (`#study`) share the panel (`.deck`) and `body.touring` with the tour: with the answer out the board dims, the other pieces lose their line and badges, the arrow labels hide and the piece is framed with `centerAbove`. Only the two-line cut of the note belongs to the tour; the answer of a card is shown whole.
 
 ## What is not done
 
