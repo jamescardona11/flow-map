@@ -9,6 +9,7 @@ Below `FAR_Z` (60 % zoom) the canvas has the class `far`:
 - A piece has no box. It is the icon of its type or its own icon, larger as the map shrinks (`--k`, set by `applyView`, at most `FAR_K`), and its name in a small caption with a halo so the arrows do not strike through it.
 - Its line, badges and buttons are hidden. They come back when the piece is **pointed at** (hover) and when the map is brought close; a click opens its page as always.
 - The words on the arrows are hidden too (`visibility`, not `display`, so the layout can still be measured) except those of the piece that is pointed at or focused.
+- The arrows run from icon to icon (`edgesFar`, `edgesIcon` in `drawEdges`), not from box to box, so they do not cross the caption of their own piece. They are drawn again when the map crosses `FAR_Z` and, once far, when the icon has changed its size and the gesture ends. While the story is open the atlas behind it is not drawn again. A return arrow goes round above the icons.
 - Maps of screens are not touched: only `.piece` cards change.
 
 ## Parts side by side
@@ -35,6 +36,6 @@ Below `FAR_Z` (60 % zoom) the canvas has the class `far`:
 
 ## What is not done
 
-- Arrows still end where the border of the old box was, so one may cross a caption far away.
+- An arrow still crosses the name of a piece that stands between its two ends (the routing is a plain curve), and a return arrow can cross a part title.
 - The change at `FAR_Z` is a jump, not a fade.
-- The icon is one for each type unless the author names one; no map made before the field existed names any.
+- The icon is one for each type unless the author names one; only `deepagents-foundation` and the evals map of monobloco name icons so far.

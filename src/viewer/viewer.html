@@ -1170,6 +1170,19 @@ const labelHidden = e => screens.length > BIG_MAP && !touchesOpen(e);
 function drawEdge(e) {
   if (e.from === e.to || !pos[e.from] || !pos[e.to] || crossFlowHidden(e)) return;
   const a = pos[e.from], b = pos[e.to], aw = nodeW(byId[e.from]), bw = nodeW(byId[e.to]);
+  if (edgesFar) {  // far away a piece is its icon: the arrow runs from icon to icon and does not cross the names
+    const h = edgesIcon / 2, ay = a.y + h, by = b.y + h;
+    if (b.x > a.x) {
+      const sx = a.x + aw / 2 + h + 2, tx = b.x + bw / 2 - h - 2, dx = Math.max(40, (tx - sx) / 2);
+      path(`M${sx},${ay} C${sx + dx},${ay} ${tx - dx},${by} ${tx},${by}`, { to: e.to, look: edgeLook(e), edge: e });
+      if (!labelHidden(e)) edgeLabel([{ x: sx, y: ay }, { x: sx + dx, y: ay }, { x: tx - dx, y: by }, { x: tx, y: by }], e.action, e.to, e);
+    } else {  // a return goes round above the icons
+      const sx = a.x + aw / 2, tx = b.x + bw / 2, yb = Math.min(a.y, b.y) - 55;
+      path(`M${sx},${a.y} C${sx},${yb} ${tx},${yb} ${tx},${b.y}`, { dashed: true, to: e.to, look: edgeLook(e), edge: e });
+      if (!labelHidden(e)) edgeLabel([{ x: sx, y: a.y }, { x: sx, y: yb }, { x: tx, y: yb }, { x: tx, y: b.y }], `${e.action} → ${byId[e.to].title}`, e.to, e);
+    }
+    return;
+  }
   if (b.x > a.x) {
     const sx = a.x + aw, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H / 2, tx = b.x, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H / 2;
     const dx = Math.max(40, (tx - sx) / 2);
@@ -1215,7 +1228,13 @@ function track(key, draw) {
   paintArrow(els);
   if (tour && key === tourEdge(tourStep())) tourPaint();
 }
+// Far away (see FAR_Z) the arrows are drawn between the icons and not between the boxes: they are drawn again when the map crosses that size,
+// and, once it is there, when the icon has changed its size (it grows as the map shrinks) and the gesture ends.
+let edgesFar = false, edgesIcon = 0;
+const farView = () => !!PIECES && zoom < FAR_Z;
+const farIcon = () => 24 * Math.min(FAR_K, .9 / zoom);  // the side of the icon of a piece in the canvas, as the CSS of `.far` sets it
 function drawEdges() {
+  edgesFar = farView(); edgesIcon = farIcon();
   DATA.edges.forEach(e => track(e, () => drawEdge(e)));
   Object.keys(front).forEach(id => track(front[id], () => drawFrontier(id)));
   if (openFlow) track(FLOWMAP, drawFlowLink);
@@ -1409,7 +1428,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The thumbnails are about 560 px tall: enough to see the whole map, and they look soft when zoomed. Past that size
 // they are swapped for the original capture, only the visible ones (on a large map, requesting all at once is the expensive part).
 const intersectsView = r => { const v = viewEl.getBoundingClientRect(); return r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom; };
-let resTimer = 0;
+let resTimer = 0, farTimer = 0;
 function syncResolution() {
   const need = THUMB_H * zoom * (window.devicePixelRatio || 1) > 520;
   document.querySelectorAll('.node img[data-full]').forEach(im => {
@@ -1423,6 +1442,10 @@ function applyView() {
   $('zlabel').textContent = Math.round(zoom * 100) + '%';
   $('canvas').classList.toggle('far', zoom < FAR_Z);  // far away a piece is its icon and its name; the rest comes back as the map is brought close or pointed at
   $('canvas').style.setProperty('--k', Math.min(FAR_K, .9 / zoom).toFixed(2));  // how much the name and the icon are made larger so they stay readable at the size they are seen
+  clearTimeout(farTimer);
+  if (document.body.classList.contains('story-open')) { /* the atlas is hidden: it is not drawn again behind the story */ }
+  else if (edgeEls.size && farView() !== edgesFar) { clearEdges(); drawEdges(); }
+  else if (edgeEls.size && edgesFar) farTimer = setTimeout(() => { if (Math.abs(farIcon() - edgesIcon) > 1) { clearEdges(); drawEdges(); } }, 150);
   clearTimeout(resTimer); resTimer = setTimeout(syncResolution, 150);  // when the gesture ends, not on every frame
 }
 // the space the detail dialog leaves free: the map is centred on what is visible, not on what the dialog covers

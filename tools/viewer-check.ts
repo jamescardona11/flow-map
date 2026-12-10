@@ -3525,7 +3525,9 @@ const scenarios: Record<string, () => Promise<string>> = {
         const drawn = Array.from(canvas.querySelectorAll<Element & { kept?: boolean }>(".node, #svg path[data-from][data-to]"));
         const outside = Array.from(canvas.querySelectorAll(".node")).filter((n) => { const r = n.getBoundingClientRect(); return !(r.left >= view.left - 0.5 && r.right <= view.right + 0.5 && r.top >= view.top - 0.5 && r.bottom <= view.bottom + 0.5); });
         const drawing = Array.from(canvas.querySelectorAll("#storyDrawing .sbox, #storyDrawing .stag, #storyDrawing path, #storyDrawing .lane")).filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === "visible");
-        return { current: canvas.querySelectorAll(".node[aria-current], #svg [aria-current]").length, faded: drawn.filter((e) => strength(e) < 1).length, drawn: drawn.length, kept: drawn.filter((e) => e.kept).length,
+        const nodes = drawn.filter((e) => e.classList.contains("node"));
+        return { current: canvas.querySelectorAll(".node[aria-current], #svg [aria-current]").length, faded: drawn.filter((e) => strength(e) < 1).length, drawn: drawn.length, kept: drawn.filter((e) => e.kept).length, nodes: nodes.length, keptNodes: nodes.filter((e) => e.kept).length,
+          far: (0, eval)("edgesFar") as boolean,
           outside: outside.map((n) => n.id), drawingSeen: drawing.length };
       });
     };
@@ -3542,10 +3544,14 @@ const scenarios: Record<string, () => Promise<string>> = {
       const atlas = await atlasLook();
       if (atlas.drawingSeen) say(`in the atlas ${atlas.drawingSeen} elements of the drawing of the story are still seen`);
       if (atlas.current || atlas.faded) say(`in the atlas ${atlas.current} elements are marked as current and ${atlas.faded} are faded, expected none`);
-      if (atlas.kept !== atlas.drawn || atlas.drawn !== inStory.drawn) say(`in the atlas ${atlas.kept} of ${atlas.drawn} pieces and arrows are the ones it had before (${inStory.drawn}): the atlas was drawn again`);
-      if ((await atlasGeometry(w.page)) !== atlasBefore) say("in the atlas something is in another place than it was");
+      // the arrows of a map of pieces are drawn between the icons far away and between the boxes close up: when the atlas comes back at the other size they are drawn again, and only they
+      const sameArrows = atlas.far === inStory.far, arrowsOnly = (g: string) => JSON.stringify({ ...JSON.parse(g), arrows: 0, labels: 0 });
+      if (atlas.keptNodes !== atlas.nodes || atlas.drawn !== inStory.drawn || (sameArrows && atlas.kept !== atlas.drawn)) say(`in the atlas ${atlas.kept} of ${atlas.drawn} pieces and arrows are the ones it had before (${inStory.drawn}): the atlas was drawn again`);
+      const atlasNow = await atlasGeometry(w.page);
+      if ((sameArrows ? atlasNow !== atlasBefore : arrowsOnly(atlasNow) !== arrowsOnly(atlasBefore))) say("in the atlas something is in another place than it was");
       if (atlas.outside.length) say(`the atlas is not in view: ${JSON.stringify(atlas.outside)} are outside the canvas`);
 
+      await w.page.evaluate(() => document.querySelectorAll<Element & { kept?: boolean }>("#canvas .node, #svg path[data-from][data-to]").forEach((e) => { e.kept = true; }));  // the arrows may have been drawn again at the size of the atlas: these are the ones to keep
       await pressButton(w.page, "Story");
       await until("the story is back", () => storyIsShown(w.page));
       replayProblems(story, await replayLook(w.page), AT).forEach((p) => say(`back in the story: ${p}`));
@@ -3632,6 +3638,39 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.hover("#canvas .node >> nth=0");
       const pointed = await w.page.evaluate(() => { const n = document.querySelector<HTMLElement>("#canvas .node:hover .piece .line"); return !!n && getComputedStyle(n).display !== "none"; });
       if (!pointed) say("far away, pointing at a piece should bring its line back");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // Far away the arrows run from icon to icon: each ends at the icon of its piece and not at the edge of the box, so it does not cross the name; close up they are drawn between the boxes again.
+  async farAwayAnArrowEndsAtTheIconOfItsPiece() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const zoomTo = (z: number) => w.page.evaluate((value: number) => { (0, eval)(`zoom = ${value}; applyView()`); }, z);
+    // how many arrows end within a few pixels of the icon of their piece, and how many end at all
+    const ends = () => w.page.evaluate(() => {
+      const arrows = Array.from(document.querySelectorAll<SVGPathElement>("#svg path[data-from][data-to]"));
+      const near = arrows.filter((a) => {
+        const m = a.getScreenCTM()!, len = a.getTotalLength(), p = a.getPointAtLength(len), x = m.a * p.x + m.c * p.y + m.e, y = m.b * p.x + m.d * p.y + m.f;
+        const r = document.querySelector(`#canvas .node[id$="${a.dataset.to}"] .type-icon`)?.getBoundingClientRect();
+        const slack = 6 + (r ? r.width * 0.4 : 0);
+        return !!r && x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack;
+      });
+      return { arrows: arrows.length, atIcon: near.length };
+    });
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      await canvasAtRest(w.page);
+      await zoomTo(0.3);
+      const far = await ends();
+      if (!far.arrows || far.atIcon !== far.arrows) say(`far away ${far.atIcon} of ${far.arrows} arrows end at the icon of their piece`);
+      await zoomTo(1);
+      const close = await ends();
+      if (close.arrows !== far.arrows) say(`close up there are ${close.arrows} arrows, far away ${far.arrows}`);
+      if (close.atIcon === close.arrows) say("close up the arrows should end at the edge of the box, not at the icon");
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
