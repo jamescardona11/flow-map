@@ -3629,6 +3629,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("the story is drawn", () => storyIsShown(w.page));
       await pressButton(w.page, "Atlas");
       await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      await canvasAtRest(w.page);  // the move to the atlas is an animation: it would overwrite the zoom set below
       await zoomTo(1);
       const near = await look();
       if (near.far || !near.lines || !near.kinds) say(`close up the pieces should keep their line and their tag (far ${near.far}, lines ${near.lines}, tags ${near.kinds})`);
@@ -3638,6 +3639,46 @@ const scenarios: Record<string, () => Promise<string>> = {
       await w.page.hover("#canvas .node >> nth=0");
       const pointed = await w.page.evaluate(() => { const n = document.querySelector<HTMLElement>("#canvas .node:hover .piece .line"); return !!n && getComputedStyle(n).display !== "none"; });
       if (!pointed) say("far away, pointing at a piece should bring its line back");
+    } finally { await w.close(); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
+  // The look of the pieces is one choice for both views (Auto, Icons, Boxes, kept in the browser): the story draws icons or boxes of the size of each look, and the atlas shows icons at every zoom or boxes at every zoom.
+  async thePiecesAreSeenAsIconsOrBoxesInBothViews() {
+    const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
+    const root = await storyRoot();
+    const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
+    const zoomTo = (z: number) => w.page.evaluate((value: number) => { (0, eval)(`zoom = ${value}; applyView()`); }, z);
+    const inStory = () => w.page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>("#storyDrawing .sbox")!, r = box.getBoundingClientRect(), z = (0, eval)("zoom") as number;
+      return { boxes: document.getElementById("storyDrawing")!.classList.contains("boxes"), w: Math.round(r.width / z), h: Math.round(r.height / z), lines: document.querySelectorAll("#storyDrawing .sbox small").length, count: document.querySelectorAll("#storyDrawing .sbox").length };
+    });
+    const far = () => w.page.evaluate(() => document.getElementById("canvas")!.classList.contains("far"));
+    const choose = async (name: string) => { await pressButton(w.page, name); await canvasAtRest(w.page); };
+    try {
+      await until("the story is drawn", () => storyIsShown(w.page));
+      const icons = await inStory();
+      if (icons.boxes || icons.w !== 150 || icons.h !== 100 || icons.lines) say(`left to decide, the story should draw icons of 150 x 100 and no line (${JSON.stringify(icons)})`);
+      await choose("Boxes");
+      const boxes = await inStory();
+      if (!boxes.boxes || boxes.w !== 230 || boxes.h !== 80 || !boxes.lines) say(`as boxes, the story should draw boxes of 230 x 80 with a line (${JSON.stringify(boxes)})`);
+      await w.page.reload();
+      await until("the story is drawn again", () => storyIsShown(w.page));
+      if (!(await inStory()).boxes) say("the choice of boxes was not kept after reloading the page");
+      await choose("Icons");
+      if ((await inStory()).boxes) say("choosing Icons should bring the icons back in the story");
+      await pressButton(w.page, "Atlas");
+      await until("the atlas is shown", async () => !(await storyIsShown(w.page)));
+      await zoomTo(1);
+      if (!(await far())) say("Icons: the atlas should show icons even at 100%");
+      await choose("Boxes");
+      await zoomTo(0.3);
+      if (await far()) say("Boxes: the atlas should show boxes even at 30%");
+      await choose("Auto");
+      await zoomTo(0.3);
+      if (!(await far())) say("Auto: the atlas should show icons at 30%");
+      await zoomTo(1);
+      if (await far()) say("Auto: the atlas should show boxes at 100%");
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";

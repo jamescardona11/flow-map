@@ -1,6 +1,6 @@
 # How a map of pieces is read: icons, distance and the tour
 
-A map of pieces is read at three depths: the whole map from far away, one piece close up, and one flow told step by step. This page says what each depth shows and why. The code is in `src/viewer/viewer.html` (atlas, tour), `src/viewer/story-reader.html` (story) and `skill/scripts/pieces.py` (the `icon` field). The model is Domain Storytelling (https://domainstorytelling.org): pictures first, words only where they carry the story.
+A map of pieces is read at three depths: the whole map from far away, one piece close up, and one flow told step by step. This page says what each depth shows and why. The code is in `src/viewer/piece-face.html` (what the views share: icons, types, the look), `src/viewer/viewer.html` (atlas, tour), `src/viewer/story-reader.html` (story) and `skill/scripts/pieces.py` (the `icon` field). The model is Domain Storytelling (https://domainstorytelling.org): pictures first, words only where they carry the story.
 
 ## Far away: an icon and a name
 
@@ -11,6 +11,22 @@ Below `FAR_Z` (60 % zoom) the canvas has the class `far`:
 - The words on the arrows are hidden too (`visibility`, not `display`, so the layout can still be measured) except those of the piece that is pointed at or focused.
 - The arrows run from icon to icon (`edgesFar`, `edgesIcon` in `drawEdges`), not from box to box, so they do not cross the caption of their own piece. They are drawn again when the map crosses `FAR_Z` and, once far, when the icon has changed its size and the gesture ends. While the story is open the atlas behind it is not drawn again. A return arrow goes round above the icons.
 - Maps of screens are not touched: only `.piece` cards change.
+
+## One look for every view
+
+The reader chooses how a piece looks with the control at the bottom left of the canvas, **Auto · Icons · Boxes**. The choice is one for the atlas and the story and is kept in the browser (`flowmap-face`).
+
+| Choice | Atlas | Story |
+| --- | --- | --- |
+| Auto | icons below `FAR_Z` (60 %), boxes above | icons |
+| Icons | icons at every zoom | icons |
+| Boxes | boxes at every zoom | boxes: the card of the story as it was before it drew icons (230 x 80, the icon beside the name and the first line) |
+
+Changing it in the story works the places out again for the size of the other look (`STORY_GRID`); what the reader dragged is not kept, because it was placed for the other size.
+
+## Why there are two drawings
+
+The atlas and the story are two layout engines on purpose. The atlas places every piece by its part and draws every arrow; the story places the pieces of one flow by layers, in the order of its steps, and numbers the arrows. Story 24 of `map-levels` (3 Dec 2026) asked for the story to be a mode of the atlas canvas with no drawing of its own; the story kept its own drawing (`#storyDrawing`) and that was not undone. Making it a filter over the atlas is still open. What they do share lives in `piece-face.html`, loaded before the viewer's script by `map-page.ts`: the icons and their types, the look the reader chose, and the content and the measures of the box of a piece in the story. `test/icons-contract.test.ts` keeps the list of icons the skill accepts equal to the list the page draws.
 
 ## Parts side by side
 
@@ -38,4 +54,5 @@ Below `FAR_Z` (60 % zoom) the canvas has the class `far`:
 
 - An arrow still crosses the name of a piece that stands between its two ends (the routing is a plain curve), and a return arrow can cross a part title.
 - The change at `FAR_Z` is a jump, not a fade.
+- The two drawings are still two layout engines (see above).
 - The icon is one for each type unless the author names one; only `deepagents-foundation` and the evals map of monobloco name icons so far.

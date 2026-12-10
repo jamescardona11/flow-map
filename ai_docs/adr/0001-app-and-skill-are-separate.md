@@ -25,6 +25,6 @@ Besides the format of the map folder, the app depends on four things in the skil
 - **The text of the comments export,** copied from the skill into `src/annotations.ts` (the format of `temp/annotations.json` and the text of `export`).
 - **Its `init`, which the app runs from its own copy in `skill/`** (`src/scratch-map.ts`) to create the working map; the prompts the app gives Claude, on the other hand, use the path of the installed skill.
 
-- **The list of icons a piece may name.** `meta.icon` of a piece in `map.json` (from `icon` in `pieces.json`) is one of the names in `ICONS` of `skill/scripts/pieces.py`; the app keeps the drawing of each in `ICON_PATHS` of `src/viewer/viewer.html` and leaves out one it does not know. Adding an icon is made in both places.
+- **The list of icons a piece may name.** `meta.icon` of a piece in `map.json` (from `icon` in `pieces.json`) is one of the names in `ICONS` of `skill/scripts/pieces.py`; the app keeps the drawing of each in `ICON_PATHS` of `src/viewer/piece-face.html` and leaves out one it does not know. Adding an icon is made in both places; `test/icons-contract.test.ts` fails when the two lists differ.
 
 The `version` field of `map.json` does not cover this contract: if the skill changes a subcommand, a flag, its path or the text of the export, the app fails without warning. A change to the skill's CLI is made together with `src/new-screen.ts`, `src/recapture.ts`, `src/skill-command.ts` and `src/annotations.ts`. The decision above does not change: there is still no shared code.
