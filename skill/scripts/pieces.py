@@ -90,6 +90,46 @@ ZOOM_HTML = """<div id='zoom' role='dialog' aria-modal='true' aria-label='Enlarg
 </script>"""
 
 
+# The sequence of a page can be played: Back, Next and Play go step by step, the arrow of the step is lit and a dot goes along it, and what travels is written over it.
+# It is the page's own script, like the zoom, so the page stays self-contained; with no `prefers-reduced-motion` check the dot would move for everyone, so it is left out there.
+REPLAY_CSS = """.replay{display:flex;gap:8px;align-items:center;margin:8px 0 0;flex-wrap:wrap}.replay button{font:600 12px system-ui;background:#1a2028;color:#eef1f4;border:1px solid #2a3340;border-radius:999px;padding:4px 12px;cursor:pointer}
+.replay button:disabled{opacity:.4;cursor:default}.replay .now{font:12.5px ui-monospace,Menlo,monospace;color:#8a95a3}.replay .now b{color:#e0a63a;font-weight:600}"""
+REPLAY_JS = """<script>
+(function () {
+  var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, NS = 'http://www.w3.org/2000/svg';
+  document.querySelectorAll('.uml').forEach(function (box) {
+    var svg = box.querySelector('svg[data-sequence]'), arrows = svg ? [].slice.call(svg.querySelectorAll('g[data-arrow]')) : [];
+    if (!arrows.length) return;
+    var at = -1, timer = 0, dyn = document.createElementNS(NS, 'g'), bar = document.createElement('div'), now = document.createElement('span');
+    svg.appendChild(dyn); bar.className = 'replay'; now.className = 'now';
+    function button(text, run) { var b = document.createElement('button'); b.textContent = text; b.onclick = run; bar.appendChild(b); return b; }
+    var back = button('Back', function () { stop(); go(at < 0 ? arrows.length - 1 : at - 1); }), next = button('Next', function () { stop(); go(at + 1); }), play = button('Play', function () { timer ? stop() : start(); });
+    bar.appendChild(now); box.appendChild(bar);
+    function stop() { clearInterval(timer); timer = 0; play.textContent = 'Play'; }
+    function start() { play.textContent = 'Pause'; go(at + 1); timer = setInterval(function () { go(at + 1); }, 1800); }
+    function go(k) {
+      at = k >= arrows.length || k < 0 ? -1 : k;
+      dyn.replaceChildren();
+      arrows.forEach(function (g, i) { g.style.opacity = at < 0 || i <= at ? 1 : 0.25; g.style.filter = at === i ? 'drop-shadow(0 0 3px #7cc4ff)' : ''; g.querySelectorAll('path').forEach(function (p) { p.setAttribute('stroke', at === i ? '#7cc4ff' : '#c9d3dc'); if (p.getAttribute('fill') !== 'none') p.setAttribute('fill', at === i ? '#7cc4ff' : '#c9d3dc'); }); });
+      back.disabled = false; next.textContent = at === arrows.length - 1 ? 'Restart' : 'Next';
+      if (at < 0) { now.textContent = 'All steps shown'; return; }
+      var g = arrows[at], line = g.querySelector('path'), box2 = line.getBBox(), y = Number(g.dataset.y), travels = g.dataset.travels;
+      now.innerHTML = 'Step ' + g.dataset.arrow + (travels ? ' &middot; <b>' + travels.replace(/</g, '&lt;') + '</b> travels' : '');
+      if (travels) { var t = document.createElementNS(NS, 'text'); t.setAttribute('x', box2.x + box2.width / 2); t.setAttribute('y', y + 18); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#e0a63a'); t.setAttribute('font-size', '12'); t.setAttribute('font-weight', '600'); t.setAttribute('stroke', '#10161c'); t.setAttribute('stroke-width', '4'); t.setAttribute('paint-order', 'stroke'); t.textContent = '\u21e2 ' + travels; dyn.appendChild(t); }
+      if (!still) {
+        var dot = document.createElementNS(NS, 'circle'), m = document.createElementNS(NS, 'animateMotion'), d = line.getAttribute('d'), x1 = Number(g.querySelector('circle').getAttribute('cx')), end = box2.x + box2.width, from = box2.x;
+        dot.setAttribute('r', '5'); dot.setAttribute('fill', '#e0a63a');
+        var rightwards = x1 <= box2.x + 12; m.setAttribute('dur', '1.4s'); m.setAttribute('repeatCount', 'indefinite');
+        m.setAttribute('path', rightwards ? 'M' + from + ' ' + y + 'H' + end : 'M' + end + ' ' + y + 'H' + from);
+        dot.appendChild(m); dyn.appendChild(dot);
+      }
+    }
+    go(-1);
+  });
+})();
+</script>"""
+
+
 def _read_json(path):
     with open(path, encoding="utf-8") as f: return json.load(f)
 
@@ -530,7 +570,8 @@ def sequence(n, arch, nodes):
     for i, s, label, top, line_y in rows:
         start, end = x[s["from"]], x[s["piece"]]
         d = 1 if end > start else -1
-        out.append(f"<g data-arrow='{i}' data-from='{html.escape(s['from'], quote=True)}' data-to='{html.escape(s['piece'], quote=True)}' data-y='{line_y}'>"
+        travels = f" data-travels='{html.escape(s['travels'], quote=True)}'" if s.get("travels") else ""
+        out.append(f"<g data-arrow='{i}' data-from='{html.escape(s['from'], quote=True)}' data-to='{html.escape(s['piece'], quote=True)}' data-y='{line_y}'{travels}>"
                    f"<path d='M{start + 10 * d} {line_y}H{end - 8 * d}' stroke='{ink}' stroke-width='1.7' fill='none'/><path d='M{end} {line_y}L{end - 9 * d} {line_y - 4}L{end - 9 * d} {line_y + 4}Z' fill='{ink}'/>"
                    f"<circle cx='{start}' cy='{line_y}' r='10' fill='#12161b' stroke='{ink}' stroke-width='1.5'/><text x='{start}' y='{line_y + 4}' text-anchor='middle' fill='{ink}' font-size='11' font-weight='700'>{i}</text>"
                    f"<text x='{min(start, end) + 16}' y='{top + 14}' fill='#eef1f4' font-size='12.5' stroke='{back}' stroke-width='4' paint-order='stroke'>{_tspans(label, min(start, end) + 16)}</text></g>")
@@ -762,6 +803,7 @@ def page(n, arch, code, nodes, gloss, svgs=None):
     if n.get("uml"):
         h.append("<h2>UML diagrams</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
     if n.get("uml") or drawn or model or states: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
+    if "data-sequence" in "".join(h): h.append(f"<style>{REPLAY_CSS}</style>{REPLAY_JS}")
     for s in n.get("sections", []):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"

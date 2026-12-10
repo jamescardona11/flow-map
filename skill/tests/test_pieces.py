@@ -936,6 +936,18 @@ class PiecesTest(unittest.TestCase):
                 self.assertEqual([a[3] for a in drawn], sorted(a[3] for a in drawn))  # one row under the other, in the order of the story
                 self.assertEqual(len({a[3] for a in drawn}), len(drawn))
 
+    def test_the_sequence_of_a_page_can_be_played_by_its_own_script_and_each_arrow_carries_what_travels_while_a_page_with_no_sequence_has_no_player(self):
+        evals = example("evals-story")
+        pages = self.built_pages(evals, "evals-replay")
+        steps = next(t["steps"] for t in evals["walkthroughs"] if t["id"] == evals["story"]["flow"])
+        svg = re.search(r"<svg[^>]*data-sequence.*?</svg>", pages["runner"], re.S).group(0)
+        carried = {int(n): text for n, text in re.findall(r"data-arrow='(\d+)'[^>]*?data-travels='([^']*)'", svg)}
+        expected = {i: s["travels"] for i, s in enumerate(steps, 1) if s.get("travels") and "runner" in (s["piece"], s.get("from"))}
+        self.assertEqual(carried, expected)  # what travels is on its arrow, and only on the arrows that have it
+        player = "className = 'replay'"  # a line of the script of the player
+        self.assertIn(player, pages["runner"])  # the player is in the page, as its own script
+        self.assertNotIn(player, pages["sampler"])  # a page with no sequence has no player
+
     def test_a_piece_page_has_no_sequence_when_no_story_step_names_it_with_an_arrow_or_the_map_has_no_story_or_only_another_walkthrough_and_the_same_source_built_twice_gives_the_same_page(self):
         evals, session = example("evals-story"), example("session-story")
         origin_less = {**self.story_source([story_step(piece="api", **{"from": None})], other_steps=[story_step()]), "nodes": [{**SOURCE["nodes"][0], "no_diagram": NO_DIAGRAM}, SOURCE["nodes"][1]]}
