@@ -947,6 +947,10 @@ class PiecesTest(unittest.TestCase):
         player = "className = 'replay'"  # a line of the script of the player
         self.assertIn(player, pages["runner"])  # the player is in the page, as its own script
         self.assertNotIn(player, pages["sampler"])  # a page with no sequence has no player
+        life = {"states": ["queued", "running", "done"], "transitions": [{"from": "queued", "to": "running", "on": "picked"}, {"from": "running", "to": "done", "on": "finished"}]}
+        with_states = {**evals, "nodes": [{**n, **life} if n["id"] == "sampler" else n for n in evals["nodes"]]}
+        self.assertIn("className = 'replay states'", self.built_pages(with_states, "evals-states")["sampler"])  # the life cycle of a piece is played by its own script too
+        self.assertNotIn("className = 'replay states'", pages["sampler"])  # and a page with no states has no such player
 
     def test_a_piece_page_has_no_sequence_when_no_story_step_names_it_with_an_arrow_or_the_map_has_no_story_or_only_another_walkthrough_and_the_same_source_built_twice_gives_the_same_page(self):
         evals, session = example("evals-story"), example("session-story")

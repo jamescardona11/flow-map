@@ -48,6 +48,8 @@ The atlas and the story are two layout engines on purpose. The atlas places ever
 
 - The camera frames the piece of the step and the one it comes from (and the screen it names) as large as fits above the card, at most 100 %.
 - The pieces of the steps already told stay lit as a trail (`.tdone`, with their arrows); the piece of the step is at full strength; the rest keep only icon and name. Only the label of the arrow of the step is drawn.
+- A step of a map of pieces shows its route (the piece it comes from and the one it reaches, each with its icon), what it `travels`, the red band of a failure with how sure it is, and its place in the code; a dot goes along its arrow on the canvas (`tourRoute`, `tourPaint`). The same fields feed the card of the story.
+- The sequence and the states drawn on the page of a piece can be played (see `skill/references/pieces.md`).
 - The card has one dot for each step (a bar from 25 steps), the told ones filled, the one shown larger; a click on a dot goes to that step. The note is cut to two lines.
 
 The study cards (`#study`) share the panel (`.deck`) and `body.touring` with the tour: with the answer out the board dims, the other pieces lose their line and badges, the arrow labels hide and the piece is framed with `centerAbove`. Only the two-line cut of the note belongs to the tour; the answer of a card is shown whole.

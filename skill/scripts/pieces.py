@@ -93,7 +93,7 @@ ZOOM_HTML = """<div id='zoom' role='dialog' aria-modal='true' aria-label='Enlarg
 # The sequence of a page can be played: Back, Next and Play go step by step, the arrow of the step is lit and a dot goes along it, and what travels is written over it.
 # It is the page's own script, like the zoom, so the page stays self-contained; with no `prefers-reduced-motion` check the dot would move for everyone, so it is left out there.
 REPLAY_CSS = """.replay{display:flex;gap:8px;align-items:center;margin:8px 0 0;flex-wrap:wrap}.replay button{font:600 12px system-ui;background:#1a2028;color:#eef1f4;border:1px solid #2a3340;border-radius:999px;padding:4px 12px;cursor:pointer}
-.replay button:disabled{opacity:.4;cursor:default}.replay .now{font:12.5px ui-monospace,Menlo,monospace;color:#8a95a3}.replay .now b{color:#e0a63a;font-weight:600}"""
+.replay button:disabled{opacity:.4;cursor:default}.uml .now{font:12.5px ui-monospace,Menlo,monospace;color:#8a95a3}.uml .now b{color:#e0a63a;font-weight:600}"""
 REPLAY_JS = """<script>
 (function () {
   var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches, NS = 'http://www.w3.org/2000/svg';
@@ -125,6 +125,35 @@ REPLAY_JS = """<script>
       }
     }
     go(-1);
+  });
+})();
+</script>"""
+
+
+# The states of a page can be played too: it starts at the first state; the transitions that leave the state it is in are offered as buttons, with their trigger, and a click moves there.
+STATES_JS = """<script>
+(function () {
+  document.querySelectorAll('.uml').forEach(function (box) {
+    var svg = box.querySelector('svg[data-states]');
+    if (!svg) return;
+    var states = [].slice.call(svg.querySelectorAll('g[data-state]')), moves = [].slice.call(svg.querySelectorAll('g[data-transition]'));
+    if (!states.length) return;
+    var start = (svg.querySelector('g[data-state][data-start]') || states[0]).dataset.state, at = start, last = null, bar = document.createElement('div'), now = document.createElement('div');
+    bar.className = 'replay states'; now.className = 'now';
+    box.appendChild(bar); box.appendChild(now);
+    function paint() {
+      states.forEach(function (g) { var on = g.dataset.state === at; g.style.filter = on ? 'drop-shadow(0 0 4px #7cc4ff)' : ''; g.style.opacity = on ? 1 : 0.75; g.querySelectorAll('rect').forEach(function (r) { r.setAttribute('stroke', on ? '#7cc4ff' : ''); r.setAttribute('stroke-width', on ? 2.4 : 1.2); }); });
+      moves.forEach(function (g) { var can = g.dataset.from === at, was = g === last; g.style.opacity = can || was ? 1 : 0.3; g.querySelectorAll('[data-line]').forEach(function (p) { p.setAttribute('stroke', was ? '#e0a63a' : can ? '#7cc4ff' : '#c9d3dc'); p.setAttribute('stroke-width', was || can ? 2.4 : 1.7); }); });
+      bar.replaceChildren();
+      moves.filter(function (g) { return g.dataset.from === at; }).forEach(function (g) {
+        var b = document.createElement('button'); b.textContent = (g.textContent.replace(/\\s+/g, ' ').trim() || 'go') + ' \u2192 ' + g.dataset.to;
+        b.onclick = function () { last = g; at = g.dataset.to; paint(); };
+        bar.appendChild(b);
+      });
+      var reset = document.createElement('button'); reset.textContent = 'Restart'; reset.onclick = function () { at = start; last = null; paint(); }; bar.appendChild(reset);
+      now.textContent = last ? 'In ' + at + ' (from ' + last.dataset.from + ')' : 'In ' + at + ', the first state';
+    }
+    paint();
   });
 })();
 </script>"""
@@ -804,6 +833,7 @@ def page(n, arch, code, nodes, gloss, svgs=None):
         h.append("<h2>UML diagrams</h2>" + "".join(f"<div class='uml'><div class='t'>{esc(d['title'])}<span class='k'>{esc(d.get('kind', ''))}</span></div>" + (f"<p class='cap'>{gloss(d['caption'])}</p>" if d.get("caption") else "") + f"<div class='box'>{(svgs or {}).get((n['id'], d['file']), '')}</div></div>" for d in n["uml"]))
     if n.get("uml") or drawn or model or states: h.append(f"<style>{ZOOM_CSS}</style>{ZOOM_HTML}")
     if "data-sequence" in "".join(h): h.append(f"<style>{REPLAY_CSS}</style>{REPLAY_JS}")
+    if "data-states" in "".join(h): h.append(("" if "data-sequence" in "".join(h) else f"<style>{REPLAY_CSS}</style>") + STATES_JS)
     for s in n.get("sections", []):
         h.append(f"<h2>{esc(s['title'])}</h2><ul>" + "".join(f"<li>{esc(i)}</li>" for i in s["items"]) + "</ul>")
     ev = lambda x: f"<span class='b ev'>{EVIDENCE[x['evidence']]}</span>"
