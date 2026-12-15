@@ -70,3 +70,7 @@ Deleting a map: each map of the start page's list has a **Delete** button that a
 The address names the open map, so a browser reload keeps it. `GET /` with a map open answers `302` to `/?map=<url-encoded folder>`. `GET /?map=<folder>` shows that map: it is the open map, the working map, or a map the catalog lists (then it becomes the open map, the same as `POST /__flowmap-app/open`, and goes to the recents). Any other folder leaves the open map alone and shows the start page. The server still holds one open map, so two tabs on different maps share its files: the last tab that loaded decides which map the capture files come from.
 
 `src/viewer/viewer.html` is a copy of the `/flow-map` skill's viewer, taken on 2026-11-05. From then on it evolves on its own: changes to the skill's viewer do not arrive by themselves ([ADR 0001](adr/0001-app-and-skill-are-separate.md)).
+
+## Reading a map of pieces
+
+Icons, what is shown far away and close up, the story drawing and the tour: [`icons-and-zoom.md`](icons-and-zoom.md).

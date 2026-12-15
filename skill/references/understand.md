@@ -50,6 +50,7 @@ The `type` of a piece decides what its page must have; the page shows a line for
 | `note` | summary |
 | `rule` | summary, facts, code, table |
 
+- **Icon.** Give each piece the `icon` that says what it is at a glance, so the map reads from far away as pictures: `shield` for a guard or a filter, `schedule` for a timer or a watchdog, `hub` or `route` for a router, `smart_toy` for an agent, `psychology` for a model that judges, `api` for an API, `web` for a screen, `play_circle` for what runs, `code` for what runs code, `monitoring` for a monitor, `key` for access. A piece with no `icon` gets the one of its type; do not give every piece one just to have it.
 - **Sequence** is drawn by the build from the story, never written. A `service` or an `actor` that no step of the story names with an arrow has no sequence, and the check refuses it: either bring it into the story, or give it `no_diagram`, a short text with the reason ("Only the nightly job starts it, no story step involves it."). Only the story flow is read.
 - A part you did not read from the code goes in `deduced` (a list of part names, `["facts"]`); it shows in amber and stays on the page.
 - Anchor code with a **pattern** (`code: [{path, pattern}]`), never a line number. The build marks a piece "code changed" when the code under the pattern moves.

@@ -364,6 +364,14 @@ class PiecesTest(unittest.TestCase):
                 self.write(source)
                 self.assertEqual(pieces.problems(str(self.root)), [])
 
+    def test_a_piece_may_name_an_icon_from_the_list_which_reaches_the_map_and_a_piece_that_names_none_has_no_icon_in_it(self):
+        self.write({**SOURCE, "nodes": [{**SOURCE["nodes"][0], "icon": "shield"}, SOURCE["nodes"][1]]})
+        self.assertEqual(pieces.problems(str(self.root)), [])
+        pieces.build(str(self.root), accept=False)
+        screens = {s["id"]: s for s in json.loads((self.root / "map.json").read_text())["screens"]}
+        self.assertEqual(screens["api"]["meta"]["icon"], "shield")
+        self.assertNotIn("icon", screens["db"]["meta"])
+
     def test_a_decision_and_a_risk_keep_their_tags_and_a_tag_with_a_bar_is_refused_naming_the_item(self):
         decision = {"id": "d1", "title": "Queue the orders", "why": "A slow db must not block the api.", "nodes": ["db"], "evidence": "deduced", "tags": ["shop", "PHI"]}
         risk = {**SOURCE["risks"][0], "tags": ["shop"]}
@@ -485,6 +493,8 @@ class PiecesTest(unittest.TestCase):
         def rule(table): return node(type="rule", table=table)
         def with_cases(case): return {**table, "cases": [table["cases"][0], case]}  # the second case is the one that is wrong
         rows = [
+            (node(icon="rocket"), ("api", "icon")),
+            (node(icon=7), ("api", "icon")),
             (node(code=[{"path": "a.py"}]), ("api", "code anchor")),
             (node(code=[{"path": "a.py", "pattern": "("}]), ("api", "code anchor")),
             (node(code=["a.py"]), ("api", "code anchor")),
@@ -925,6 +935,22 @@ class PiecesTest(unittest.TestCase):
                 self.assertEqual([(a[0], a[1], a[2], a[4]) for a in drawn], [(n_, f, t, f"{n_} {text}") for n_, f, t, text in arrows])
                 self.assertEqual([a[3] for a in drawn], sorted(a[3] for a in drawn))  # one row under the other, in the order of the story
                 self.assertEqual(len({a[3] for a in drawn}), len(drawn))
+
+    def test_the_sequence_of_a_page_can_be_played_by_its_own_script_and_each_arrow_carries_what_travels_while_a_page_with_no_sequence_has_no_player(self):
+        evals = example("evals-story")
+        pages = self.built_pages(evals, "evals-replay")
+        steps = next(t["steps"] for t in evals["walkthroughs"] if t["id"] == evals["story"]["flow"])
+        svg = re.search(r"<svg[^>]*data-sequence.*?</svg>", pages["runner"], re.S).group(0)
+        carried = {int(n): text for n, text in re.findall(r"data-arrow='(\d+)'[^>]*?data-travels='([^']*)'", svg)}
+        expected = {i: s["travels"] for i, s in enumerate(steps, 1) if s.get("travels") and "runner" in (s["piece"], s.get("from"))}
+        self.assertEqual(carried, expected)  # what travels is on its arrow, and only on the arrows that have it
+        player = "className = 'replay'"  # a line of the script of the player
+        self.assertIn(player, pages["runner"])  # the player is in the page, as its own script
+        self.assertNotIn(player, pages["sampler"])  # a page with no sequence has no player
+        life = {"states": ["queued", "running", "done"], "transitions": [{"from": "queued", "to": "running", "on": "picked"}, {"from": "running", "to": "done", "on": "finished"}]}
+        with_states = {**evals, "nodes": [{**n, **life} if n["id"] == "sampler" else n for n in evals["nodes"]]}
+        self.assertIn("className = 'replay states'", self.built_pages(with_states, "evals-states")["sampler"])  # the life cycle of a piece is played by its own script too
+        self.assertNotIn("className = 'replay states'", pages["sampler"])  # and a page with no states has no such player
 
     def test_a_piece_page_has_no_sequence_when_no_story_step_names_it_with_an_arrow_or_the_map_has_no_story_or_only_another_walkthrough_and_the_same_source_built_twice_gives_the_same_page(self):
         evals, session = example("evals-story"), example("session-story")

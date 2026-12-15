@@ -8,6 +8,9 @@ const PLACEHOLDER = "/*__FLOWMAP_DATA__*/";
 const VIEWER_PATH = join(import.meta.dirname, "viewer", "viewer.html");
 // What a map of pieces adds to the page lives in its own file, so the viewer and it change without touching each other.
 const PIECES_PATH = join(import.meta.dirname, "viewer", "pieces-reader.html");
+// How a piece looks (icons, types, the look the reader chose): one file the atlas, the story and the pieces' pages share. It goes before the viewer's script.
+const FACE_PATH = join(import.meta.dirname, "viewer", "piece-face.html");
+const FACE_PLACEHOLDER = "<!--__FLOWMAP_PIECE_FACE__-->";
 // The story of one flow, what a map of pieces opens on when its source names one.
 const STORY_PATH = join(import.meta.dirname, "viewer", "story-reader.html");
 
@@ -30,9 +33,9 @@ export async function buildMapPage(folder: string): Promise<string> {
   const checked = await readMap(folder);
   if ("problem" in checked) return buildNoticePage(checked.problem);
   const { map } = checked;
-  const [{ positions: layout }, realFolder, viewer, pieces, story, search] = await Promise.all([
-    readLayout(folder), realpath(folder), readFile(VIEWER_PATH, "utf8"), readFile(PIECES_PATH, "utf8"), readFile(STORY_PATH, "utf8"), readSearchText(folder, map.screens),
+  const [{ positions: layout }, realFolder, viewer, face, pieces, story, search] = await Promise.all([
+    readLayout(folder), realpath(folder), readFile(VIEWER_PATH, "utf8"), readFile(FACE_PATH, "utf8"), readFile(PIECES_PATH, "utf8"), readFile(STORY_PATH, "utf8"), readSearchText(folder, map.screens),
   ]);
   const payload = JSON.stringify({ ...map, search, layout, folder: realFolder }).replaceAll("</", "<\\/");
-  return viewer.replace(PLACEHOLDER, () => `const DATA = ${payload};`).replace("</body>", () => `${pieces}${story}</body>`);
+  return viewer.replace(FACE_PLACEHOLDER, () => face).replace(PLACEHOLDER, () => `const DATA = ${payload};`).replace("</body>", () => `${pieces}${story}</body>`);
 }

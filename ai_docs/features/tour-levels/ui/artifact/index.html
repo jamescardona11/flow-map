@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>The tour and the diagrams inside a piece: proposal</title>
+<style>
+:root{--bg:#0a0d11;--panel:#12161b;--panel2:#171c22;--line:#2a323c;--fg:#e6edf3;--muted:#8792a0;--accent:#7cc4ff;--amber:#e0a63a;--fail:#ff9c9c;--ok:#7be0a6;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:40px 28px 90px}
+h1{font-size:28px;margin:0 0 6px}h2{font-size:21px;margin:54px 0 6px}h3{font-size:15px;margin:22px 0 6px;color:var(--fg)}
+p{margin:6px 0;color:var(--muted)}p b,li b{color:var(--fg)}
+.tag{display:inline-block;font:700 11px/1 system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.cap{font:700 11px/1 system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+button{font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:5px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--muted)}button:disabled{opacity:.4;cursor:default}button.pri{background:var(--accent);color:#06121c;border-color:var(--accent);font-weight:600}
+.ic{width:1em;height:1em;fill:currentColor;vertical-align:-.15em}
+.dots{display:inline-flex;gap:5px;align-items:center}.dots i{width:7px;height:7px;border-radius:50%;background:var(--line);cursor:pointer}.dots i.done{background:var(--accent)}.dots i.now{background:var(--accent);transform:scale(1.5)}
+.chip{display:inline-flex;gap:6px;align-items:center;font:600 12px/1.4 var(--mono);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:1px 8px;background:var(--bg)}
+.chip.amber{border-color:var(--amber);color:var(--amber)}
+.fail{background:#2a1816;border:1px solid #6b3a37;color:var(--fail);border-radius:10px;padding:8px 10px;font-size:13px}
+.fail small{color:var(--muted)}
+code.src{display:block;font:12px/1.4 var(--mono);color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
+.route{display:flex;align-items:center;gap:10px;margin:2px 0 8px}
+.node{display:flex;align-items:center;gap:7px;font:600 13px var(--mono);background:var(--panel2);border:1.5px solid var(--line);border-radius:10px;padding:6px 10px}
+.node svg{width:22px;height:22px;fill:var(--accent)}.arrow{color:var(--accent);font-size:18px}
+.card h4{margin:0 0 4px;font-size:18px}.card p{margin:0 0 8px;color:var(--muted);font-size:13.5px}
+.btns{display:flex;gap:8px;margin-top:12px;align-items:center}.sp{flex:1}
+svg text{font-family:system-ui,sans-serif}
+svg text.halo{paint-order:stroke;stroke:#0a0d11;stroke-width:5px;stroke-linejoin:round}
+.stage{background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.table{width:100%;border-collapse:collapse;font-size:13.5px}.table th,.table td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}.table th{color:var(--muted);font-weight:600}
+.table tr.hit td{background:#14202b;color:var(--fg);box-shadow:inset 0 0 0 0}.table tr.hit td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+select{font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.lead{border-left:3px solid var(--accent);padding:2px 0 2px 12px;margin:14px 0}
+.crumb{font:600 13px var(--mono);color:var(--muted);margin-bottom:8px}.crumb b{color:var(--fg)}
+.opt{position:relative}.opt .pick{position:absolute;top:10px;right:12px;font:700 11px system-ui;color:var(--ok)}
+ul{margin:6px 0 6px 18px;padding:0;color:var(--muted)}
+.sm{font-size:12.5px}
+</style></head><body><main>
+<div class="tag">Proposal · everything can be touched</div>
+<h1>A tour that tells what travels and where, and inner diagrams that move</h1>
+<p>The data of the examples is the one of the evals map (the steps, what travels, the source and the decision table). Every demo uses the same player: that is the idea, <b>one component at different scales</b>.</p>
+
+<h2>A · The tour</h2>
+<h3>A1 · The card of today against the proposal</h3>
+<div class="grid2">
+ <div class="box card"><div class="cap">Today</div>
+  <div class="dots" id="dotsToday"></div>
+  <h4 style="margin-top:8px">The run is handed to a durable worker</h4>
+  <p>The BFF starts a Restate workflow and answers 202 without waiting. The run continues even if the pod restarts, because the work does not live in it.</p>
+  <div class="btns"><button>← Back</button><button class="pri">Next →</button><span class="sp"></span><button>Open piece</button><button>Close</button></div>
+  <p class="sm" style="margin-top:12px">Only a title and a note. It does not say which pieces talk, what travels, where it comes from or where it fails. The arrow on the map is the only thing that hints at it.</p>
+ </div>
+ <div class="box card"><div class="cap">Proposal</div>
+  <div class="dots" id="dotsNew"></div>
+  <div class="route" style="margin-top:8px"><span class="node" id="nA"></span><span class="arrow">⟶</span><span class="node" id="nB"></span></div>
+  <h4>The run is handed to a durable worker</h4>
+  <div><span class="chip amber">⇢ run id</span> <span class="chip">202 Accepted</span></div>
+  <p style="margin-top:8px">The BFF starts a Restate workflow and answers 202 without waiting. The run continues even if the pod restarts.</p>
+  <code class="src">python/services/backofficebff/src/evals/api/routes/experiments.py · ^async def start_experiment</code>
+  <div class="btns"><button>← Back</button><button class="pri">Next →</button><span class="sp"></span><button>Inside ▸</button><button>Open piece</button></div>
+ </div>
+</div>
+<p class="sm">Everything new comes from fields the step already has: <code>from</code> and <code>piece</code> (the route), <code>travels</code>, <code>code</code>, <code>fails</code> and <code>note</code>. «Inside ▸» only shows when the piece has <code>inside</code> (part B).</p>
+
+<h3>A2 · «What goes first?» Three hierarchies for the same card</h3>
+<p>A card cannot hold everything at the same weight: something has to be read first. These are the three options, with the same step.</p>
+<div class="grid3">
+ <div class="box card opt"><span class="pick">My recommendation</span><div class="cap">1 · The route first</div>
+  <div class="route"><span class="node" data-i="bff"></span><span class="arrow">⟶</span><span class="node" data-i="worker"></span></div>
+  <h4>The run is handed to a durable worker</h4><div><span class="chip amber">⇢ run id</span></div>
+  <p class="sm" style="margin-top:8px">It reads as «who talks to whom». The title and what travels are the detail.</p></div>
+ <div class="box card opt"><div class="cap">2 · What travels first</div>
+  <div style="font:700 24px var(--mono);color:var(--amber);margin:2px 0 4px">run id</div>
+  <div class="sm" style="color:var(--muted);margin-bottom:6px">backofficebff → Restate worker</div>
+  <h4 style="font-size:15px">The run is handed to a durable worker</h4>
+  <p class="sm">It reads as «which data moves». It works for a data flow. In a control flow with no payload it stays empty.</p></div>
+ <div class="box card opt"><div class="cap">3 · Where it fails first</div>
+  <div class="fail"><b>Fails here</b><br>An undeclared metric only warns<br><small>verified · step 11</small></div>
+  <h4 style="font-size:15px;margin-top:10px">The row is stored and the run closes</h4>
+  <div class="route"><span class="node" data-i="exp"></span><span class="arrow">⟶</span><span class="node" data-i="dl"></span></div>
+  <p class="sm">It reads as «there is a problem here». Useful for a tour of risks, but noisy if almost no step fails.</p></div>
+</div>
+<p class="sm">They can be combined: the route always on top and, when the step fails, the red band takes the place of the chip.</p>
+
+<h3>A3 · The tour running (press Next, or a dot)</h3>
+<p>The step of now runs along the arrow with a dot; the steps already told stay lit; the card changes with the step. At the end, the last step fails and shows the red band.</p>
+<div id="tourDemo"></div>
+
+<h2>B · The diagrams inside a piece, interactive</h2>
+<p>Today they are hand-made Mermaid painted as SVG: they cannot be seen working. The three kinds that the build already generates from data (sequence, states and decision table) have everything they need to move. Try them.</p>
+
+<h3>B1 · A sequence that plays, with the data that goes on each arrow</h3>
+<div id="seqDemo"></div>
+
+<h3>B2 · States: throw events and watch where the run goes</h3>
+<div id="stateDemo"></div>
+
+<h3>B3 · Decision table: choose the conditions and the row that applies lights up</h3>
+<div id="tableDemo"></div>
+
+<h3>B4 · «Inside»: a map inside the map</h3>
+<p>The piece <b>Experiment</b> has an inside. It opens from the tour («Inside ▸») or from the piece, with the route on top to go back. It is the same player as A3 with other data.</p>
+<div id="insideDemo"></div>
+
+<h2>What each thing costs and decides</h2>
+<ul>
+ <li><b>New card of the tour:</b> almost only the app; the data is already there. It is shared with the story.</li>
+ <li><b>Playing the sequence, the states and the table:</b> the app; the data is already data. The hand-made Mermaid stays static until it is rewritten.</li>
+ <li><b>Inside:</b> changes the format that the skill and the app share (ADR 0001), asks for validation in <code>--check</code> and costs authoring: one story for each inside, with evidence from the code. I propose a limit of 2 levels and only on pieces with declared depth.</li>
+</ul>
+</main>
+<script>
+const ICON = {"api": "<path d=\"m480-400-80-80 80-80 80 80-80 80Zm-85-235L295-735l185-185 185 185-100 100-85-85-85 85ZM225-295 40-480l185-185 100 100-85 85 85 85-100 100Zm510 0L635-395l85-85-85-85 100-100 185 185-185 185ZM480-40 295-225l100-100 85 85 85-85 100 100L480-40Z\"/>", "hub": "<path d=\"M240-40q-50 0-85-35t-35-85q0-50 35-85t85-35q14 0 26 3t23 8l57-71q-28-31-39-70t-5-78l-81-27q-17 25-43 40t-58 15q-50 0-85-35T0-580q0-50 35-85t85-35q50 0 85 35t35 85v8l81 28q20-36 53.5-61t75.5-32v-87q-39-11-64.5-42.5T360-840q0-50 35-85t85-35q50 0 85 35t35 85q0 42-26 73.5T510-724v87q42 7 75.5 32t53.5 61l81-28v-8q0-50 35-85t85-35q50 0 85 35t35 85q0 50-35 85t-85 35q-32 0-58.5-15T739-515l-81 27q6 39-5 77.5T614-340l57 70q11-5 23-7.5t26-2.5q50 0 85 35t35 85q0 50-35 85t-85 35q-50 0-85-35t-35-85q0-20 6.5-38.5T624-232l-57-71q-41 23-87.5 23T392-303l-56 71q11 15 17.5 33.5T360-160q0 50-35 85t-85 35ZM120-540q17 0 28.5-11.5T160-580q0-17-11.5-28.5T120-620q-17 0-28.5 11.5T80-580q0 17 11.5 28.5T120-540Zm120 420q17 0 28.5-11.5T280-160q0-17-11.5-28.5T240-200q-17 0-28.5 11.5T200-160q0 17 11.5 28.5T240-120Zm240-680q17 0 28.5-11.5T520-840q0-17-11.5-28.5T480-880q-17 0-28.5 11.5T440-840q0 17 11.5 28.5T480-800Zm0 440q42 0 71-29t29-71q0-42-29-71t-71-29q-42 0-71 29t-29 71q0 42 29 71t71 29Zm240 240q17 0 28.5-11.5T760-160q0-17-11.5-28.5T720-200q-17 0-28.5 11.5T680-160q0 17 11.5 28.5T720-120Zm120-420q17 0 28.5-11.5T880-580q0-17-11.5-28.5T840-620q-17 0-28.5 11.5T800-580q0 17 11.5 28.5T840-540ZM480-840ZM120-580Zm360 120Zm360-120ZM240-160Zm480 0Z\"/>", "route": "<path d=\"M360-120q-66 0-113-47t-47-113v-327q-35-13-57.5-43.5T120-720q0-50 35-85t85-35q50 0 85 35t35 85q0 39-22.5 69.5T280-607v327q0 33 23.5 56.5T360-200q33 0 56.5-23.5T440-280v-400q0-66 47-113t113-47q66 0 113 47t47 113v327q35 13 57.5 43.5T840-240q0 50-35 85t-85 35q-50 0-85-35t-35-85q0-39 22.5-70t57.5-43v-327q0-33-23.5-56.5T600-760q-33 0-56.5 23.5T520-680v400q0 66-47 113t-113 47ZM240-680q17 0 28.5-11.5T280-720q0-17-11.5-28.5T240-760q-17 0-28.5 11.5T200-720q0 17 11.5 28.5T240-680Zm480 480q17 0 28.5-11.5T760-240q0-17-11.5-28.5T720-280q-17 0-28.5 11.5T680-240q0 17 11.5 28.5T720-200ZM240-720Zm480 480Z\"/>", "schedule": "<path d=\"m612-292 56-56-148-148v-184h-80v216l172 172ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-400Zm0 320q133 0 226.5-93.5T800-480q0-133-93.5-226.5T480-800q-133 0-226.5 93.5T160-480q0 133 93.5 226.5T480-160Z\"/>", "sync": "<path d=\"M160-160v-80h110l-16-14q-52-46-73-105t-21-119q0-111 66.5-197.5T400-790v84q-72 26-116 88.5T240-478q0 45 17 87.5t53 78.5l10 10v-98h80v240H160Zm400-10v-84q72-26 116-88.5T720-482q0-45-17-87.5T650-648l-10-10v98h-80v-240h240v80H690l16 14q49 49 71.5 106.5T800-482q0 111-66.5 197.5T560-170Z\"/>", "bolt": "<path d=\"m422-232 207-248H469l29-227-185 267h139l-30 208ZM320-80l40-280H160l360-520h80l-40 320h240L400-80h-80Zm151-390Z\"/>", "play_circle": "<path d=\"m380-300 280-180-280-180v360ZM480-80q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z\"/>", "code": "<path d=\"M320-240 80-480l240-240 57 57-184 184 183 183-56 56Zm320 0-57-57 184-184-183-183 56-56 240 240-240 240Z\"/>", "smart_toy": "<path d=\"M160-360q-50 0-85-35t-35-85q0-50 35-85t85-35v-80q0-33 23.5-56.5T240-760h120q0-50 35-85t85-35q50 0 85 35t35 85h120q33 0 56.5 23.5T800-680v80q50 0 85 35t35 85q0 50-35 85t-85 35v160q0 33-23.5 56.5T720-120H240q-33 0-56.5-23.5T160-200v-160Zm200-80q25 0 42.5-17.5T420-500q0-25-17.5-42.5T360-560q-25 0-42.5 17.5T300-500q0 25 17.5 42.5T360-440Zm240 0q25 0 42.5-17.5T660-500q0-25-17.5-42.5T600-560q-25 0-42.5 17.5T540-500q0 25 17.5 42.5T600-440ZM320-280h320v-80H320v80Zm-80 80h480v-480H240v480Zm240-240Z\"/>", "psychology": "<path d=\"M240-80v-172q-57-52-88.5-121.5T120-520q0-150 105-255t255-105q125 0 221.5 73.5T827-615l52 205q5 19-7 34.5T840-360h-80v120q0 33-23.5 56.5T680-160h-80v80h-80v-160h160v-200h108l-38-155q-23-91-98-148t-172-57q-116 0-198 81t-82 197q0 60 24.5 114t69.5 96l26 24v208h-80Zm254-360Zm-54 80h80l6-50q8-3 14.5-7t11.5-9l46 20 40-68-40-30q2-8 2-16t-2-16l40-30-40-68-46 20q-5-5-11.5-9t-14.5-7l-6-50h-80l-6 50q-8 3-14.5 7t-11.5 9l-46-20-40 68 40 30q-2 8-2 16t2 16l-40 30 40 68 46-20q5 5 11.5 9t14.5 7l6 50Zm40-100q-25 0-42.5-17.5T420-520q0-25 17.5-42.5T480-580q25 0 42.5 17.5T540-520q0 25-17.5 42.5T480-460Z\"/>", "shield": "<path d=\"M480-80q-139-35-229.5-159.5T160-516v-244l320-120 320 120v244q0 152-90.5 276.5T480-80Zm0-84q104-33 172-132t68-220v-189l-240-90-240 90v189q0 121 68 220t172 132Zm0-316Z\"/>", "key": "<path d=\"M280-400q-33 0-56.5-23.5T200-480q0-33 23.5-56.5T280-560q33 0 56.5 23.5T360-480q0 33-23.5 56.5T280-400Zm0 160q-100 0-170-70T40-480q0-100 70-170t170-70q67 0 121.5 33t86.5 87h352l120 120-180 180-80-60-80 60-85-60h-47q-32 54-86.5 87T280-240Zm0-80q56 0 98.5-34t56.5-86h125l58 41 82-61 71 55 75-75-40-40H435q-14-52-56.5-86T280-640q-66 0-113 47t-47 113q0 66 47 113t113 47Z\"/>", "fact_check": "<path d=\"M160-120q-33 0-56.5-23.5T80-200v-560q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v560q0 33-23.5 56.5T800-120H160Zm0-80h640v-560H160v560Zm40-80h200v-80H200v80Zm382-80 198-198-57-57-141 142-57-57-56 57 113 113Zm-382-80h200v-80H200v80Zm0-160h200v-80H200v80Zm-40 400v-560 560Z\"/>", "monitoring": "<path d=\"M120-120v-80l80-80v160h-80Zm160 0v-240l80-80v320h-80Zm160 0v-320l80 81v239h-80Zm160 0v-239l80-80v319h-80Zm160 0v-400l80-80v480h-80ZM120-327v-113l280-280 160 160 280-280v113L560-447 400-607 120-327Z\"/>", "search": "<path d=\"M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Z\"/>", "visibility": "<path d=\"M480-320q75 0 127.5-52.5T660-500q0-75-52.5-127.5T480-680q-75 0-127.5 52.5T300-500q0 75 52.5 127.5T480-320Zm0-72q-45 0-76.5-31.5T372-500q0-45 31.5-76.5T480-608q45 0 76.5 31.5T588-500q0 45-31.5 76.5T480-392Zm0 192q-146 0-266-81.5T40-500q54-137 174-218.5T480-800q146 0 266 81.5T920-500q-54 137-174 218.5T480-200Zm0-300Zm0 220q113 0 207.5-59.5T832-500q-50-101-144.5-160.5T480-720q-113 0-207.5 59.5T128-500q50 101 144.5 160.5T480-280Z\"/>", "web": "<path d=\"M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h420v-140H160v140Zm500 0h140v-360H660v360ZM160-460h420v-140H160v140Z\"/>", "mail": "<path d=\"M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm320-280L160-640v400h640v-400L480-440Zm0-80 320-200H160l320 200ZM160-640v-80 480-400Z\"/>", "list": "<path d=\"M280-600v-80h560v80H280Zm0 160v-80h560v80H280Zm0 160v-80h560v80H280ZM160-600q-17 0-28.5-11.5T120-640q0-17 11.5-28.5T160-680q17 0 28.5 11.5T200-640q0 17-11.5 28.5T160-600Zm0 160q-17 0-28.5-11.5T120-480q0-17 11.5-28.5T160-520q17 0 28.5 11.5T200-480q0 17-11.5 28.5T160-440Zm0 160q-17 0-28.5-11.5T120-320q0-17 11.5-28.5T160-360q17 0 28.5 11.5T200-320q0 17-11.5 28.5T160-280Z\"/>", "folder": "<path d=\"M160-160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h240l80 80h320q33 0 56.5 23.5T880-640v400q0 33-23.5 56.5T800-160H160Zm0-80h640v-400H447l-80-80H160v480Zm0 0v-480 480Z\"/>", "description": "<path d=\"M320-240h320v-80H320v80Zm0-160h320v-80H320v80ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h320l240 240v480q0 33-23.5 56.5T720-80H240Zm280-520v-200H240v640h480v-440H520ZM240-800v200-200 640-640Z\"/>", "settings": "<path d=\"m370-80-16-128q-13-5-24.5-12T307-235l-119 50L78-375l103-78q-1-7-1-13.5v-27q0-6.5 1-13.5L78-585l110-190 119 50q11-8 23-15t24-12l16-128h220l16 128q13 5 24.5 12t22.5 15l119-50 110 190-103 78q1 7 1 13.5v27q0 6.5-2 13.5l103 78-110 190-118-50q-11 8-23 15t-24 12L590-80H370Zm70-80h79l14-106q31-8 57.5-23.5T639-327l99 41 39-68-86-65q5-14 7-29.5t2-31.5q0-16-2-31.5t-7-29.5l86-65-39-68-99 42q-22-23-48.5-38.5T533-694l-13-106h-79l-14 106q-31 8-57.5 23.5T321-633l-99-41-39 68 86 64q-5 15-7 30t-2 32q0 16 2 31t7 30l-86 65 39 68 99-42q22 23 48.5 38.5T427-266l13 106Zm42-180q58 0 99-41t41-99q0-58-41-99t-99-41q-59 0-99.5 41T342-480q0 58 40.5 99t99.5 41Zm-2-140Z\"/>", "person": "<path d=\"M480-480q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47ZM160-160v-112q0-34 17.5-62.5T224-378q62-31 126-46.5T480-440q66 0 130 15.5T736-378q29 15 46.5 43.5T800-272v112H160Zm80-80h480v-32q0-11-5.5-20T700-306q-54-27-109-40.5T480-360q-56 0-111 13.5T260-306q-9 5-14.5 14t-5.5 20v32Zm240-320q33 0 56.5-23.5T560-640q0-33-23.5-56.5T480-720q-33 0-56.5 23.5T400-640q0 33 23.5 56.5T480-560Zm0-80Zm0 400Z\"/>", "computer": "<path d=\"M40-120v-80h880v80H40Zm120-120q-33 0-56.5-23.5T80-320v-440q0-33 23.5-56.5T160-840h640q33 0 56.5 23.5T880-760v440q0 33-23.5 56.5T800-240H160Zm0-80h640v-440H160v440Zm0 0v-440 440Z\"/>", "database": "<path d=\"M480-120q-151 0-255.5-46.5T120-280v-400q0-66 105.5-113T480-840q149 0 254.5 47T840-680v400q0 67-104.5 113.5T480-120Zm0-479q89 0 179-25.5T760-679q-11-29-100.5-55T480-760q-91 0-178.5 25.5T200-679q14 30 101.5 55T480-599Zm0 199q42 0 81-4t74.5-11.5q35.5-7.5 67-18.5t57.5-25v-120q-26 14-57.5 25t-67 18.5Q600-528 561-524t-81 4q-42 0-82-4t-75.5-11.5Q287-543 256-554t-56-25v120q25 14 56 25t66.5 18.5Q358-408 398-404t82 4Zm0 200q46 0 93.5-7t87.5-18.5q40-11.5 67-26t32-29.5v-98q-26 14-57.5 25t-67 18.5Q600-328 561-324t-81 4q-42 0-82-4t-75.5-11.5Q287-343 256-354t-56-25v99q5 15 31.5 29t66.5 25.5q40 11.5 88 18.5t94 7Z\"/>", "cloud": "<path d=\"M260-160q-91 0-155.5-63T40-377q0-78 47-139t123-78q25-92 100-149t170-57q117 0 198.5 81.5T760-520q69 8 114.5 59.5T920-340q0 75-52.5 127.5T740-160H260Zm0-80h480q42 0 71-29t29-71q0-42-29-71t-71-29h-60v-80q0-83-58.5-141.5T480-720q-83 0-141.5 58.5T280-520h-20q-58 0-99 41t-41 99q0 58 41 99t99 41Zm220-240Z\"/>", "sticky_note_2": "<path d=\"M200-200h360v-200h200v-360H200v560Zm0 80q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v400L600-120H200Zm80-280v-80h200v80H280Zm0-160v-80h400v80H280Zm-80 360v-560 560Z\"/>", "balance": "<path d=\"M80-120v-80h360v-447q-26-9-45-28t-28-45H240l120 280q0 50-41 85t-99 35q-58 0-99-35t-41-85l120-280h-80v-80h247q12-35 43-57.5t70-22.5q39 0 70 22.5t43 57.5h247v80h-80l120 280q0 50-41 85t-99 35q-58 0-99-35t-41-85l120-280H593q-9 26-28 45t-45 28v447h360v80H80Zm585-320h150l-75-174-75 174Zm-520 0h150l-75-174-75 174Zm335-280q17 0 28.5-11.5T520-760q0-17-11.5-28.5T480-800q-17 0-28.5 11.5T440-760q0 17 11.5 28.5T480-720Z\"/>"};
+const svgIcon = n => `<svg viewBox="0 -960 960 960" aria-hidden="true">${ICON[n]}</svg>`;
+const NODEHTML = (icon, name) => `${svgIcon(icon)}<span>${name}</span>`;
+const $ = s => document.querySelector(s), el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+const SVGNS = 'http://www.w3.org/2000/svg', se = (t, a = {}) => { const e = document.createElementNS(SVGNS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+const dotsHtml = (n, at) => Array.from({ length: n }, (_, k) => `<i class="${k < at ? 'done' : k === at ? 'now' : ''}"></i>`).join('');
+$('#dotsToday').innerHTML = dotsHtml(8, 2); $('#dotsNew').innerHTML = dotsHtml(8, 2);
+const NODES = { ui: ['web', 'Backoffice UI'], bff: ['api', 'backofficebff'], worker: ['sync', 'Restate worker'], exp: ['play_circle', 'Experiment'], dl: ['database', 'datalayer'], eval: ['fact_check', 'Evaluators'], dispatch: ['route', 'Run dispatch'], reg: ['search', 'Dataset registry'], replay: ['smart_toy', 'Replayed services'], judge: ['psychology', 'LLM judges'] };
+$('#nA').innerHTML = NODEHTML(...NODES.bff); $('#nB').innerHTML = NODEHTML(...NODES.worker);
+document.querySelectorAll('[data-i]').forEach(n => { n.innerHTML = NODEHTML(...NODES[n.dataset.i]); });
+
+/* ---------- the player of a flow: a small canvas and a card (A3 and B4 use the same one) ---------- */
+function FlowPlayer(root, { nodes, pos, steps, claim, insideOf }) {
+  let at = 0; const W = 760, H = 250, BW = 132, BH = 54;
+  root.innerHTML = ''; const wrap = el('div', 'grid2'); wrap.style.gridTemplateColumns = '1.5fr 1fr'; root.append(wrap);
+  const stage = el('div', 'stage'); const svg = se('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%' }); stage.append(svg);
+  svg.innerHTML = `<defs><marker id="ah${root.id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+  const card = el('div', 'box card'); wrap.append(stage, card);
+  const boxes = {}, lines = [];
+  steps.forEach((s, i) => { const a = pos[s.from], b = pos[s.to]; const p = se('path', { fill: 'none', 'stroke-width': 1.8, 'marker-end': `url(#ah${root.id})` });
+    const x1 = a[0] + (b[0] > a[0] ? BW : 0), y1 = a[1] + BH / 2, x2 = b[0] + (b[0] > a[0] ? 0 : BW), y2 = b[1] + BH / 2, dx = Math.max(30, Math.abs(x2 - x1) / 2) * (b[0] >= a[0] ? 1 : -1);
+    const same = Math.abs(a[0] - b[0]) < 5; const d = same ? `M${a[0] + BW / 2},${a[1] + BH} C${a[0] + BW / 2},${a[1] + BH + 40} ${b[0] + BW / 2},${b[1] - 40} ${b[0] + BW / 2},${b[1]}` : `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+    p.setAttribute('d', d); svg.append(p); lines.push(p); });
+  Object.entries(pos).forEach(([id, [x, y]]) => { const g = se('g'); const r = se('rect', { x, y, width: BW, height: BH, rx: 11, fill: '#12161b', 'stroke-width': 1.5 }); const ic = se('svg', { x: x + 10, y: y + 15, width: 24, height: 24, viewBox: '0 -960 960 960' }); ic.innerHTML = ICON[nodes[id][0]]; ic.setAttribute('fill', '#7cc4ff');
+    const t = se('text', { x: x + 42, y: y + 32, fill: '#e6edf3', 'font-size': 12.5, 'font-weight': 600 }); t.textContent = nodes[id][1]; g.append(r, ic, t); svg.append(g); boxes[id] = r; });
+  const motion = se('g'); svg.append(motion);
+  function paint() {
+    const s = steps[at]; motion.replaceChildren();
+    Object.entries(boxes).forEach(([id, r]) => { const here = id === s.from || id === s.to; const seen = steps.slice(0, at + 1).some(t => t.from === id || t.to === id); r.setAttribute('stroke', here ? (s.fails ? '#ff9c9c' : '#7cc4ff') : '#2a323c'); r.setAttribute('opacity', seen ? 1 : .35); r.setAttribute('stroke-width', here ? 2.4 : 1.5); });
+    lines.forEach((p, i) => { const cur = i === at; p.setAttribute('stroke', cur ? (s.fails ? '#ff9c9c' : '#7cc4ff') : i < at ? '#5b7a99' : '#2a323c'); p.setAttribute('stroke-width', cur ? 2.6 : 1.8); p.setAttribute('stroke-dasharray', cur ? '8 6' : ''); p.setAttribute('opacity', i <= at ? 1 : .5); });
+    const d = lines[at].getAttribute('d'); const dot = se('circle', { r: 5.5, fill: s.fails ? '#ff9c9c' : '#e0a63a' }); const m = se('animateMotion', { dur: '1.6s', repeatCount: 'indefinite', path: d }); dot.append(m); motion.append(dot);
+    const L = lines[at]; const pt = L.getPointAtLength(L.getTotalLength() * .5); const tag = se('g'); const tx = se('text', { x: pt.x, y: pt.y - 10, 'text-anchor': 'middle', fill: '#e0a63a', 'font-size': 12, 'font-family': 'ui-monospace,Menlo,monospace', 'font-weight': 600, class: 'halo' }); tx.textContent = s.travels ? '⇢ ' + s.travels : ''; tag.append(tx); motion.append(tag);
+    const A = nodes[s.from], B = nodes[s.to];
+    card.innerHTML = `<div class="cap">Step ${at + 1} of ${steps.length} <span class="dots" style="margin-left:8px">${dotsHtml(steps.length, at)}</span></div>
+      <div class="route"><span class="node">${NODEHTML(...A)}</span><span class="arrow">⟶</span><span class="node">${NODEHTML(...B)}</span></div>
+      <h4>${s.title}</h4>${s.travels ? `<div><span class="chip amber">⇢ ${s.travels}</span></div>` : ''}
+      <p style="margin-top:8px">${s.note}</p>
+      ${s.fails ? `<div class="fail"><b>Fails here</b> · ${s.fails}<br><small>${s.evidence || 'verified'}</small></div>` : ''}
+      ${s.src ? `<code class="src">${s.src}</code>` : ''}
+      <div class="btns"><button id="b${root.id}">← Back</button><button class="pri" id="n${root.id}">${at === steps.length - 1 ? 'Finish ↺' : 'Next →'}</button><span class="sp"></span>${insideOf && insideOf[s.to] ? `<button id="i${root.id}">Inside ▸ ${nodes[s.to][1]}</button>` : ''}</div>`;
+    card.querySelector('#b' + root.id).disabled = at === 0;
+    card.querySelector('#b' + root.id).onclick = () => { at--; paint(); };
+    card.querySelector('#n' + root.id).onclick = () => { at = at === steps.length - 1 ? 0 : at + 1; paint(); };
+    const ib = card.querySelector('#i' + root.id); if (ib) ib.onclick = () => insideOf[s.to]();
+    card.querySelectorAll('.dots i').forEach((d, k) => { d.onclick = () => { at = k; paint(); }; });
+  }
+  paint();
+}
+const MAIN = {
+  nodes: NODES,
+  pos: { ui: [20, 20], bff: [20, 130], dl: [330, 20], worker: [330, 130], exp: [590, 130] },
+  steps: [
+    { from: 'ui', to: 'bff', title: 'A person launches the experiment', travels: 'dataset, config, samples', note: 'POST /evals/experiments needs the editor role and answers 202 without waiting.', src: 'backofficebff/src/evals/api/routes/experiments.py · ^async def start_experiment' },
+    { from: 'bff', to: 'dl', title: 'The cohort is frozen and the run rows are created', travels: 'sample ids', note: 'One experiment with a fixed list of sample ids, and one run row per repetition.', src: 'backofficebff/src/evals/api/routes/experiments.py · create_experiment_with_cohort' },
+    { from: 'bff', to: 'worker', title: 'The run is handed to a durable worker', travels: 'run id', note: 'The BFF starts a Restate workflow and answers 202. The run continues even if the pod restarts.', src: 'backofficebff/src/evals/restate/run_workflow.py · ^class RunWorkflow' },
+    { from: 'worker', to: 'exp', title: 'The worker rebuilds the Experiment', travels: 'config', note: 'The worker has no memory of the request: it builds the Experiment again from the stored config.', src: 'evals-core/experiment.py · ^class Experiment' },
+    { from: 'exp', to: 'dl', title: 'The row is stored and the run closes', travels: 'scores', note: 'Each sample result is written and the run row is closed.', src: 'evals-core/experiment.py · async def _store_results' },
+    { from: 'exp', to: 'dl', title: 'An undeclared metric only warns', travels: 'metric name', note: 'An evaluator that emits a metric it did not declare does not stop the run.', fails: 'the run ends well, only a log warning remains, and the dataset list does not offer the metric', evidence: 'verified · read in the code', src: 'evals-core/evaluators.py · ^def _validate_metrics' }
+  ],
+  insideOf: { exp: () => openInside() }
+};
+FlowPlayer($('#tourDemo'), MAIN);
+
+/* ---------- B1 sequence ---------- */
+(function () {
+  const root = $('#seqDemo'); const P = ['ui', 'bff', 'worker', 'exp', 'dl'], N = NODES, W = 760, H = 380, colW = W / P.length, X = i => colW * i + colW / 2;
+  const M = [{ f: 'ui', t: 'bff', l: 'POST /experiments', pay: '{dataset, config, samples}' }, { f: 'bff', t: 'dl', l: 'freeze cohort', pay: '{sample_ids[]} → run rows' }, { f: 'bff', t: 'worker', l: 'start workflow', pay: '{run_id}' }, { f: 'bff', t: 'ui', l: '202 Accepted', pay: '{run_id}', ret: 1 }, { f: 'worker', t: 'exp', l: 'rebuild Experiment', pay: '{config}' }, { f: 'exp', t: 'dl', l: 'store results', pay: '{scores[]}' }, { f: 'exp', t: 'worker', l: 'run closed', pay: '{status: done}', ret: 1 }];
+  let at = 0, timer = null; const wrap = el('div', 'box'); root.append(wrap);
+  const svg = se('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%' }); const bar = el('div', 'btns'); const flight = el('div', 'sm'); wrap.append(svg, flight, bar);
+  svg.innerHTML = `<defs><marker id="sq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+  P.forEach((id, i) => { const g = se('g'); g.append(se('rect', { x: X(i) - 62, y: 8, width: 124, height: 34, rx: 9, fill: '#171c22', stroke: '#2a323c' })); const t = se('text', { x: X(i), y: 30, 'text-anchor': 'middle', fill: '#e6edf3', 'font-size': 12.5, 'font-weight': 600 }); t.textContent = N[id][1]; g.append(t); g.append(se('line', { x1: X(i), x2: X(i), y1: 44, y2: H - 6, stroke: '#2a323c', 'stroke-dasharray': '4 5' })); svg.append(g); });
+  const rowY = k => 80 + k * 44; const msgs = [], dyn = se('g');
+  M.forEach((m, k) => { const x1 = X(P.indexOf(m.f)), x2 = X(P.indexOf(m.t)), y = rowY(k), g = se('g'); const ln = se('line', { x1, x2: x2 - Math.sign(x2 - x1) * 4, y1: y, y2: y, 'stroke-width': 1.8, 'marker-end': 'url(#sq)' }); if (m.ret) ln.setAttribute('stroke-dasharray', '5 4'); const tx = se('text', { x: (x1 + x2) / 2, y: y - 7, 'text-anchor': 'middle', 'font-size': 12.5 }); tx.textContent = `${k + 1} · ${m.l}`; g.append(ln, tx); svg.append(g); msgs.push({ ln, tx, x1, x2, y }); });
+  svg.append(dyn);
+  const prev = el('button', '', '← Back'), next = el('button', 'pri', 'Next →'), play = el('button', '', '▶ Play'); bar.append(prev, next, play);
+  function paint() {
+    dyn.replaceChildren(); msgs.forEach((m, k) => { const col = k === at ? '#7cc4ff' : k < at ? '#5b7a99' : '#3a4450'; m.ln.setAttribute('stroke', col); m.tx.setAttribute('fill', k === at ? '#e6edf3' : k < at ? '#9fb2c6' : '#5b6672'); m.ln.setAttribute('stroke-width', k === at ? 2.6 : 1.8); });
+    const m = msgs[at]; const dot = se('circle', { r: 5.5, fill: '#e0a63a' }); dot.append(se('animateMotion', { dur: '1.4s', repeatCount: 'indefinite', path: `M${m.x1},${m.y} L${m.x2},${m.y}` })); dyn.append(dot);
+    const t = se('text', { x: (m.x1 + m.x2) / 2, y: m.y + 17, 'text-anchor': 'middle', fill: '#e0a63a', 'font-size': 12, 'font-family': 'ui-monospace,Menlo,monospace', 'font-weight': 600, class: 'halo' }); t.textContent = '⇢ ' + M[at].pay; dyn.append(t);
+    flight.innerHTML = `<b style="color:var(--fg)">In flight now:</b> <span class="chip amber">${M[at].pay}</span> &nbsp; from <b>${N[M[at].f][1]}</b> to <b>${N[M[at].t][1]}</b>`;
+    prev.disabled = at === 0; next.textContent = at === M.length - 1 ? 'Restart ↺' : 'Next →';
+  }
+  prev.onclick = () => { at--; paint(); }; next.onclick = () => { at = at === M.length - 1 ? 0 : at + 1; paint(); };
+  play.onclick = () => { if (timer) { clearInterval(timer); timer = null; play.textContent = '▶ Play'; return; } play.textContent = '❚❚ Pause'; timer = setInterval(() => { at = (at + 1) % M.length; paint(); }, 1700); };
+  paint();
+})();
+
+/* ---------- B2 states ---------- */
+(function () {
+  const root = $('#stateDemo'); const W = 760, H = 240; const S = { queued: [30, 70], running: [250, 70], scoring: [470, 70], done: [610, 170], failed: [250, 170] };
+  const T = [{ f: 'queued', t: 'running', on: 'worker picks the run' }, { f: 'running', t: 'scoring', on: 'all samples produced' }, { f: 'scoring', t: 'done', on: 'evaluators finished' }, { f: 'running', t: 'failed', on: 'runner raised' }, { f: 'scoring', t: 'failed', on: 'evaluator raised' }, { f: 'failed', t: 'queued', on: 'retry' }];
+  let cur = 'queued', last = null; const wrap = el('div', 'box'); root.append(wrap); const svg = se('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%' }); const bar = el('div', 'btns'); const note = el('div', 'sm'); wrap.append(svg, note, bar);
+  svg.innerHTML = `<defs><marker id="st" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+  const BW = 100, BH = 40; const lines = T.map(t => { const a = S[t.f], b = S[t.t]; const x1 = a[0] + BW / 2, y1 = a[1] + BH / 2, x2 = b[0] + BW / 2, y2 = b[1] + BH / 2; const ang = Math.atan2(y2 - y1, x2 - x1); const cut = (x, y, dx, dy) => { const k = Math.min(Math.abs(BW / 2 / (dx || 1e-9)), Math.abs(BH / 2 / (dy || 1e-9))); return [x + dx * k, y + dy * k]; }; const dx = Math.cos(ang), dy = Math.sin(ang); const s = cut(x1, y1, dx, dy), e = cut(x2, y2, -dx, -dy); const off = t.t === 'queued' && t.f === 'failed' ? 0 : 0; const p = se('path', { d: `M${s[0]},${s[1]} L${e[0] - dx * 5},${e[1] - dy * 5}`, 'marker-end': 'url(#st)', 'stroke-width': 1.8, fill: 'none' }); svg.append(p); return p; });
+  const labels = T.map((t, i) => { const a = S[t.f], b = S[t.t]; const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len, sgn = (t.f === 'failed' || t.t === 'failed' || t.t === 'done') ? 1 : -1; const x = (a[0] + b[0]) / 2 + BW / 2 + nx * 14 * sgn * (dx >= 0 ? 1 : -1), y = (a[1] + b[1]) / 2 + BH / 2 + ny * 14 * sgn * (dx >= 0 ? 1 : -1) - (dy === 0 ? 8 : 0); const tx = se('text', { x, y, 'text-anchor': 'middle', 'font-size': 11.5, class: 'halo' }); tx.textContent = t.on; svg.append(tx); return tx; });
+  const rects = {}; Object.entries(S).forEach(([n, [x, y]]) => { const g = se('g'); const r = se('rect', { x, y, width: BW, height: BH, rx: 20, fill: '#12161b', 'stroke-width': 1.6 }); const t = se('text', { x: x + BW / 2, y: y + 25, 'text-anchor': 'middle', fill: '#e6edf3', 'font-size': 13, 'font-weight': 600 }); t.textContent = n; g.append(r, t); svg.append(g); rects[n] = r; });
+  function paint() {
+    Object.entries(rects).forEach(([n, r]) => { r.setAttribute('stroke', n === cur ? (n === 'failed' ? '#ff9c9c' : '#7cc4ff') : '#2a323c'); r.setAttribute('stroke-width', n === cur ? 3 : 1.6); r.setAttribute('fill', n === cur ? (n === 'failed' ? '#2a1816' : '#10202e') : '#12161b'); });
+    T.forEach((t, i) => { const can = t.f === cur, was = last === i; lines[i].setAttribute('stroke', was ? '#e0a63a' : can ? '#7cc4ff' : '#2f3842'); lines[i].setAttribute('stroke-width', was ? 3 : can ? 2.2 : 1.4); labels[i].setAttribute('fill', can ? '#cfe6fa' : was ? '#e0a63a' : '#5b6672'); });
+    bar.replaceChildren(el('span', 'sm', 'Events possible from <b style="color:var(--fg)">' + cur + '</b>:')); T.forEach((t, i) => { if (t.f !== cur) return; const b = el('button', t.t === 'failed' ? '' : 'pri', t.on + ' → ' + t.t); b.onclick = () => { cur = t.t; last = i; paint(); }; bar.append(b); });
+    const rs = el('button', '', '↺ restart'); rs.onclick = () => { cur = 'queued'; last = null; paint(); }; bar.append(el('span', 'sp'), rs);
+    note.innerHTML = last == null ? 'First state: <b>queued</b>. Only the events that exist from the current state are offered.' : `Last transition: <span class="chip amber">${T[last].f} → ${T[last].t}</span> because «${T[last].on}»`;
+  }
+  paint();
+})();
+
+/* ---------- B3 decision table ---------- */
+(function () {
+  const root = $('#tableDemo'); const wrap = el('div', 'box'); root.append(wrap);
+  const rows = [{ a: 'yes', b: 'yes', res: 'The metric is scored and the dataset list offers it.', ev: 'read' }, { a: 'yes', b: 'no', res: 'The metric is scored and stored, but the dataset list does not offer it.', ev: 'read' }, { a: 'no', b: 'any', res: 'The run ends well. Only a log warning remains and the dataset list does not offer the metric.', ev: 'verified' }];
+  wrap.innerHTML = `<div class="cap">What happens when an evaluator emits a metric?</div><div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label class="sm">The evaluator declared it <select id="ca"><option>yes</option><option>no</option></select></label><label class="sm">The dataset offers it <select id="cb"><option>yes</option><option>no</option></select></label></div>
+  <table class="table"><thead><tr><th>Declared by the evaluator</th><th>Offered by the dataset</th><th>Result</th><th>Evidence</th></tr></thead><tbody></tbody></table>`;
+  const tb = wrap.querySelector('tbody'); rows.forEach(r => tb.append(el('tr', '', `<td>${r.a}</td><td>${r.b}</td><td>${r.res}</td><td><span class="chip">${r.ev}</span></td>`)));
+  const run = () => { const a = $('#ca').value, b = $('#cb').value; const hit = rows.findIndex(r => r.a === a && (r.b === b || r.b === 'any')); [...tb.children].forEach((tr, i) => tr.classList.toggle('hit', i === hit)); };
+  $('#ca').onchange = $('#cb').onchange = run; run();
+})();
+
+/* ---------- B4 inside ---------- */
+const INSIDE = {
+  nodes: { cfg: ['settings', 'Config'], runner: ['play_circle', 'Runner'], evals: ['fact_check', 'Evaluators'], agg: ['monitoring', 'Aggregations'], store: ['database', 'Result store'] },
+  pos: { cfg: [20, 20], runner: [20, 130], evals: [330, 130], agg: [330, 20], store: [590, 130] },
+  steps: [
+    { from: 'cfg', to: 'runner', title: 'The config picks the runner of the dataset', travels: 'dataset name', note: 'The registry returns the DatasetDefinition and its runner.', src: 'evals-core/registry.py · def get_eval_for_dataset' },
+    { from: 'runner', to: 'evals', title: 'Each sample output goes to the evaluators', travels: 'output, gold', note: 'Every evaluator gets the output and, when it needs it, the gold.', src: 'evals-core/experiment.py · async def _evaluate' },
+    { from: 'evals', to: 'agg', title: 'The evaluations are aggregated', travels: 'Evaluation[]', note: 'Aggregations and derived metrics are computed over the run.', src: 'evals-core/aggregations.py · ^def aggregate' },
+    { from: 'agg', to: 'store', title: 'The aggregates are stored', travels: 'metrics', note: 'Written through datalayer, one row per metric.', src: 'evals-core/experiment.py · async def _store_results' }
+  ]
+};
+function openInside() {
+  const root = $('#insideDemo'); root.innerHTML = `<div class="crumb"><span style="cursor:pointer;color:var(--accent)" id="up">Atlas</span> › <b>Experiment</b> <span class="chip" style="margin-left:8px">inside · 5 pieces</span></div><div id="insideBody"></div>`;
+  $('#up').onclick = closeInside; FlowPlayer($('#insideBody'), INSIDE);
+}
+function closeInside() { $('#insideDemo').innerHTML = `<div class="box"><div class="crumb"><b>Atlas</b></div><p class="sm">This is the level above. In the tour of A3 reach step 4 and press <b>Inside ▸ Experiment</b>, or press here:</p><div class="btns"><button class="pri" id="openIn">Open the inside of Experiment ▸</button></div></div>`; $('#openIn').onclick = openInside; }
+closeInside();
+</script></body></html>

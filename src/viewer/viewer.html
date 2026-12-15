@@ -194,11 +194,13 @@
   #canvas img { -webkit-user-drag:none; pointer-events:none; }
   #resetLayout { position:absolute; left:14px; bottom:56px; z-index:6; background:rgba(18,22,27,.92); border-radius:999px; }
   #resetLayout:disabled { opacity:.5; cursor:default; }
+  /* how a piece looks (icons or boxes): at the corner of the canvas, over the map, and not in the header, which is full */
+  #faceGroup { position:absolute; left:14px; bottom:14px; z-index:6; background:rgba(18,22,27,.92); }
   #hint { position:absolute; right:16px; bottom:12px; max-width:300px; color:var(--muted); font-size:12px; pointer-events:none; background:rgba(11,13,16,.72); padding:4px 10px; border-radius:12px; }
-  #zoomGroup, #compareGroup, #capGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
-  #zoomGroup button, #compareGroup button, #capGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
-  #zoomGroup button:hover:not(:disabled), #compareGroup button:hover:not(:disabled), #capGroup button:hover:not(:disabled) { background:#202833; }
-  #compareGroup button.active, #capGroup button.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
+  #zoomGroup, #compareGroup, #capGroup, #faceGroup { flex:none; display:flex; align-items:center; height:32px; border:1px solid var(--line2); border-radius:999px; background:var(--panel2); }
+  #zoomGroup button, #compareGroup button, #capGroup button, #faceGroup button { height:30px; padding:0 10px; border:0; border-radius:999px; background:none; }
+  #zoomGroup button:hover:not(:disabled), #compareGroup button:hover:not(:disabled), #capGroup button:hover:not(:disabled), #faceGroup button:hover:not(:disabled) { background:#202833; }
+  #compareGroup button.active, #capGroup button.active, #faceGroup button.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
   #compareGroup button:disabled { opacity:.45; cursor:default; }
   #finishedBtn { flex:none; height:32px; border-radius:999px; }
   #finishedBtn.active { background:var(--raise); color:var(--fg); box-shadow:inset 0 0 0 1px var(--line2); }
@@ -229,7 +231,7 @@
   .node img { display:block; background:#000; border-radius:10px; border:2px solid var(--c); object-fit:contain; width:100%; }
   .node:hover img, .node.cur img { filter:brightness(1.15); box-shadow:0 0 0 3px var(--c); }
   /* A piece of a system (meta.kind = "piece"): a compact card. Its type sets --t; the diagram shows on request. */
-  .type-icon { position:static; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; color:var(--muted); }
+  .type-icon { position:static; flex:none; fill:currentColor; stroke:none; color:var(--muted); }
   .node .tag.kind .type-icon { width:14px; height:14px; align-self:center; }
   .node .tag.kind span { font-size:10px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
   .node .piece { --t:var(--line2); display:block; position:relative; box-sizing:border-box; border:1.5px solid var(--t); border-radius:12px; background:var(--panel); transition:background .12s, border-color .12s; }
@@ -237,6 +239,37 @@
   .node .piece .card { display:flex; flex-direction:column; gap:3px; padding:14px 16px; white-space:normal; }
   .node .piece .name { font:600 15px ui-monospace,"SF Mono",Menlo,monospace; color:var(--fg); margin-bottom:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .node .piece .line { font-size:13px; line-height:1.35; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* Far away (canvas.far, below FAR_Z): a piece is a small box with its icon and its name (only the icon and the name with the look Icons), like the pictures of Domain Storytelling; the line, the badges and the buttons wait until the map is brought close, the piece
+     is pointed at (hover), or it is opened (click). --k makes the icon and the name larger as the map shrinks, so they keep a size that can be read. */
+  #canvas.far .node .piece { display:flex; align-items:flex-start; justify-content:center; min-height:0 !important; border:0; border-radius:0; background:none; box-shadow:none; }
+  #canvas.far .node .piece .card { align-items:center; text-align:center; padding:0 6px; }
+  #canvas.far .node .piece .name { max-width:100%; font-size:calc(10px * var(--k)); font-weight:500; line-height:1.2; color:var(--muted); margin:0; text-shadow:0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg);
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
+  /* far away, left to decide (Auto), the piece keeps a small box: the icon and the name inside it. With Icons (canvas.bare) there is no box, only the icon and the name. */
+  #canvas.far:not(.bare) .node { box-sizing:border-box; padding:8px 4px; border:1.5px solid var(--line2); border-radius:12px; background:var(--panel); }
+  #canvas.far:not(.bare) .node:hover, #canvas.far:not(.bare) .node.cur { background:var(--panel2); border-color:var(--accent); }
+  #canvas.far:not(.bare) .node .piece .name { color:var(--fg); text-shadow:none; }
+  #canvas.far:not(.bare) .node:hover .piece { background:none; box-shadow:none; padding-bottom:0; }
+  #canvas.far .node .piece :is(.line, .badges, .chips) { display:none; }
+  #canvas.far .node .tag.kind { height:auto; justify-content:center; padding-bottom:4px; }
+  #canvas.far .node .tag.kind span { display:none; }
+  #canvas.far .node .tag.kind .type-icon { width:calc(24px * var(--k)); height:calc(24px * var(--k)); color:var(--t, var(--c)); }
+  /* the words on the arrows come back only for the piece that is pointed at (or focused), and as large as the names */
+  #canvas.far .lab { visibility:hidden; font-size:calc(9px * var(--k)); padding:2px 6px; max-width:calc(110px * var(--k)); }
+  #canvas.far[data-focus] .lab:not(.faded) { visibility:visible; }
+  #canvas.far .node:hover { z-index:8; }
+  #canvas.far .node:hover .piece { background:var(--panel2); box-shadow:0 0 0 1.5px var(--accent); border-radius:12px; padding-bottom:6px; }
+  #canvas.far .node:hover .piece .name { color:var(--fg); }
+  #canvas.far .node:hover .piece .line { display:block; font-size:calc(10px * var(--k)); white-space:normal; }
+  #canvas.far .node:hover .piece .badges { display:flex; }
+  #canvas.far .node:hover .piece .badges .badge { font-size:calc(8px * var(--k)); }
+  /* the tour: the step and the piece it comes from keep all their detail; the rest is only an icon and a name */
+  body.touring #canvas .node:not(.ton, .ton2) .piece :is(.line, .badges, .chips) { display:none; }
+  body.touring #canvas .node.ton .piece :is(.line, .badges), body.touring #canvas .node.ton2 .piece :is(.line, .badges) { display:revert; }
+  body.touring #canvas .node.ton .piece .badges, body.touring #canvas .node.ton2 .piece .badges { display:flex; }
+  body.touring #canvas .node .piece .chips { display:none; }
+  body.touring .lab.ton { z-index:4; font-size:15px; font-weight:600; padding:5px 12px; border-color:#e0a63a; max-width:260px; }
+  body.touring .lab:not(.ton) { visibility:hidden; }
   .node .piece.t-database { --t:#3f8f86; border-radius:12px 12px 22px 22px / 12px 12px 14px 14px; border-bottom-width:4px; }
   .node .piece.t-external { --t:#5b6675; border-style:dashed; background:transparent; }
   .node .piece.t-actor { --t:#6f7c8c; border-left-width:4px; }  /* who starts: the same box as the rest, marked on the side it starts from */
@@ -482,15 +515,31 @@
   }
 
   /* walkthrough: one step lights one piece and the arrow that reaches it; the rest of the map dims */
-  .deck { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:30; width:min(760px, calc(100vw - 32px)); display:flex; gap:14px; padding:14px 16px; background:var(--panel); border:1px solid var(--line2); border-radius:14px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
+  .deck { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:30; width:min(640px, calc(100vw - 32px)); display:flex; gap:14px; padding:12px 16px; background:var(--panel); border:1px solid var(--line2); border-radius:14px; box-shadow:0 18px 48px rgba(0,0,0,.55); }
   .deck .tbody { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
   .deck .tcount { font:600 11px system-ui; letter-spacing:.08em; text-transform:uppercase; color:#e0a63a; display:flex; gap:10px; align-items:center; }
   .deck .tcount select { font:inherit; text-transform:none; letter-spacing:0; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:1px 4px; }
   .deck .tbar { flex:1; height:3px; background:var(--line2); border-radius:2px; overflow:hidden; }
   .deck .tbar i { display:block; height:100%; background:#e0a63a; transition:width .2s; }
-  .deck h2 { margin:0; font-size:16px; }
+  .deck .tdots { flex:1; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .deck .tdots button { width:9px; height:9px; min-width:0; padding:0; border-radius:50%; border:1.5px solid #e0a63a; background:none; cursor:pointer; }
+  .deck .tdots button.done { background:#e0a63a; }
+  .deck .tdots button.now { width:13px; height:13px; background:#e0a63a; box-shadow:0 0 0 3px rgba(224,166,58,.25); }
+  .deck .tdots button:hover:not(.now) { background:rgba(224,166,58,.5); }
+  .deck h2 { margin:0; font-size:18px; }
   .deck p { margin:0; color:var(--muted); font-size:13.5px; line-height:1.45; }
+  #tour p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }  /* the note of a step is cut to two lines (its full text is the tooltip); the answer of a card of study is not */
   .deck .tevent { align-self:flex-start; font:12px ui-monospace,Menlo,monospace; color:#cfe3f5; background:var(--bg); border:1px solid var(--line2); border-radius:6px; padding:3px 8px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* the card of a step of a map of pieces: the route (who talks to whom), what travels, where it fails and where it comes from in the code */
+  .deck .troute { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .deck .troute .tp { display:inline-flex; align-items:center; gap:6px; max-width:100%; font:600 12.5px ui-monospace,Menlo,monospace; color:var(--fg); background:var(--bg); border:1px solid var(--line2); border-radius:9px; padding:3px 9px; }
+  .deck .troute .tp .type-icon { width:18px; height:18px; flex:none; color:var(--c, #7cc4ff); }
+  .deck .troute .go { color:var(--accent); font-size:16px; line-height:1; }
+  .deck .travel { align-self:flex-start; max-width:100%; font:600 12px ui-monospace,Menlo,monospace; color:#e0a63a; border:1px solid #e0a63a; border-radius:7px; padding:1px 8px; overflow-wrap:anywhere; }
+  .deck .tfail { background:#2a1816; border:1px solid #6b3a37; color:#ff9c9c; border-radius:9px; padding:6px 10px; font-size:13px; line-height:1.4; }
+  .deck .tfail small { color:var(--muted); font-size:12px; }
+  .deck .tsrc { font:12px/1.4 ui-monospace,Menlo,monospace; color:var(--muted); overflow-wrap:anywhere; }
+  #svg circle.tdot { fill:#e0a63a; }
   .deck .tbtns { display:flex; gap:8px; margin-top:4px; align-items:center; }
   .deck .tbtns .sp { flex:1; }
   .deck .tshot { flex:none; width:230px; height:auto; padding:0; border:1px solid var(--line2); border-radius:8px; overflow:hidden; background:var(--bg); cursor:zoom-in; align-self:flex-start; }
@@ -500,10 +549,12 @@
   body.touring .node { opacity:.16; transition:opacity .2s; }
   body.touring .node.tstep { opacity:.7; }
   .node .jstep { position:absolute; left:-8px; top:26px; z-index:2; box-sizing:border-box; min-width:22px; height:22px; padding:0 5px; border-radius:11px; background:#e0a63a; color:#111; font:700 12px/22px system-ui; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,.5); pointer-events:none; }
+  body.touring .node.tdone { opacity:.5; }
   body.touring .node.ton2 { opacity:.7; }
   body.touring .node.ton { opacity:1; }
   body.touring .node.ton .piece { border-color:#e0a63a; box-shadow:0 0 0 4px rgba(224,166,58,.18); }
   body.touring #svg > path, body.touring .lab { opacity:.1; }
+  body.touring #svg > path.tdone { opacity:.45; }
   body.touring #svg > path.ton, body.touring .lab.ton { opacity:1; }
   body.touring .zone { opacity:.35; }
   .deck .tanswer { color:var(--fg); }
@@ -676,7 +727,7 @@
 <section id="sheet" hidden></section>
 <aside id="tour" class="deck" hidden aria-label="Walkthrough"></aside>
 <aside id="study" class="deck" hidden aria-label="Question cards"></aside>
-<div id="view"><div id="empty" hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><button id="resetLayout" title="Put every piece back where the automatic layout has it" disabled>↺ Reset layout</button><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d9bd6"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
+<div id="view"><div id="empty" hidden></div><div id="faceGroup" role="group" aria-label="How a piece looks" title="Auto: the atlas shows small boxes with the icon when it is far and full cards when it is close, the story shows icons. Icons: every piece is its icon and its name. Boxes: every piece is a box with its first line." hidden></div><div id="hint">Scroll to pan · Ctrl/⌘ + scroll or pinch to zoom · drag the background to move · drag a screen to arrange · click it for details<span id="hintGroup" hidden> · shift-click or press Space on a screen to group them</span></div><button id="resetLayout" title="Put every piece back where the automatic layout has it" disabled>↺ Reset layout</button><div id="canvas"><svg id="svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d3dc"/></marker><marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#8792a0"/></marker><marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,5 L0,10 z" fill="#3d9bd6"/></marker><marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a63a"/></marker></defs></svg></div></div>
 
 <aside id="nav" hidden role="dialog" aria-label="Screen detail">
   <div id="navHead">
@@ -774,6 +825,7 @@
   <button id="fullClose" type="button">Close</button>
 </div>
 
+<!--__FLOWMAP_PIECE_FACE__-->
 <script>
 /*__FLOWMAP_DATA__*/
 
@@ -967,13 +1019,20 @@ function layout() {
     }
     return { local, w: cols * (cw + GAP_X), h: BAND_HEAD + rows * ROW_PITCH + (flow === FLOWMAP ? 90 : 20) };
   });
-  // a large map spreads the flows into lanes, each under the shortest, so it is not a tower; a small one stacks them
-  const lanes = Array.from({ length: screens.length > BIG_MAP ? LANES : 1 }, () => ({ top: 20, w: 0, bands: [] }));
-  bands.forEach(band => {
-    const lane = lanes.reduce((best, l) => l.top < best.top ? l : best);
-    lane.bands.push({ band, y: lane.top });
-    lane.top += band.h; lane.w = Math.max(lane.w, band.w);
-  });
+  // A large map spreads the flows into lanes, each under the shortest, so it is not a tower. A map of pieces with three flows or more does the same with the number of lanes (one to three) that
+  // lets Fit show it largest in the room the canvas has; any other small map stacks its flows.
+  const pack = count => {
+    const lanes = Array.from({ length: count }, () => ({ top: 20, w: 0, bands: [] }));
+    bands.forEach(band => {
+      const lane = lanes.reduce((best, l) => l.top < best.top ? l : best);
+      lane.bands.push({ band, y: lane.top });
+      lane.top += band.h; lane.w = Math.max(lane.w, band.w);
+    });
+    return lanes;
+  };
+  const fitOf = lanes => Math.min((viewEl.clientWidth - 80) / (LEFT + lanes.reduce((sum, l) => sum + l.w + 120, 0)), (viewEl.clientHeight - 100) / Math.max(...lanes.map(l => l.top)));
+  const tries = screens.length > BIG_MAP ? [LANES] : PIECES && bands.length >= 3 ? Array.from({ length: Math.min(LANES, bands.length) }, (_, k) => k + 1) : [1];
+  const lanes = tries.map(pack).reduce((best, l) => fitOf(l) > fitOf(best) + 0.02 ? l : best);
   // each lane starts after the real width of the one before it, so a narrow lane leaves no hole
   let laneX = LEFT;
   lanes.forEach(lane => {
@@ -1131,6 +1190,19 @@ const labelHidden = e => screens.length > BIG_MAP && !touchesOpen(e);
 function drawEdge(e) {
   if (e.from === e.to || !pos[e.from] || !pos[e.to] || crossFlowHidden(e)) return;
   const a = pos[e.from], b = pos[e.to], aw = nodeW(byId[e.from]), bw = nodeW(byId[e.to]);
+  if (edgesFar) {  // far away a piece is a small box (or only its icon): the arrow runs from what is seen to what is seen and does not cross the names
+    const A = farBox(e.from), B = farBox(e.to);
+    if (b.x > a.x) {
+      const sx = A.x + A.w + 2, sy = A.y + A.h / 2, tx = B.x - 2, ty = B.y + B.h / 2, dx = Math.max(40, (tx - sx) / 2);
+      path(`M${sx},${sy} C${sx + dx},${sy} ${tx - dx},${ty} ${tx},${ty}`, { to: e.to, look: edgeLook(e), edge: e });
+      if (!labelHidden(e)) edgeLabel([{ x: sx, y: sy }, { x: sx + dx, y: sy }, { x: tx - dx, y: ty }, { x: tx, y: ty }], e.action, e.to, e);
+    } else {  // a return goes round above the pieces
+      const sx = A.x + A.w / 2, tx = B.x + B.w / 2, yb = Math.min(A.y, B.y) - 55;
+      path(`M${sx},${A.y} C${sx},${yb} ${tx},${yb} ${tx},${B.y}`, { dashed: true, to: e.to, look: edgeLook(e), edge: e });
+      if (!labelHidden(e)) edgeLabel([{ x: sx, y: A.y }, { x: sx, y: yb }, { x: tx, y: yb }, { x: tx, y: B.y }], `${e.action} → ${byId[e.to].title}`, e.to, e);
+    }
+    return;
+  }
   if (b.x > a.x) {
     const sx = a.x + aw, sy = a.y + TAG_H + shotH(byId[e.from]) + THUMB_H / 2, tx = b.x, ty = b.y + TAG_H + shotH(byId[e.to]) + THUMB_H / 2;
     const dx = Math.max(40, (tx - sx) / 2);
@@ -1176,7 +1248,18 @@ function track(key, draw) {
   paintArrow(els);
   if (tour && key === tourEdge(tourStep())) tourPaint();
 }
+// Far away (see FAR_Z) the arrows end on what is seen of a piece, its small box or only its icon, and not on the card: they are drawn again when the map crosses that size,
+// and, once it is there, when the icon has changed its size (it grows as the map shrinks) and the gesture ends, and when the look takes the boxes away or brings them back.
+let edgesFar = false, edgesScale = 0, edgesBare = false;  // what the arrows on the canvas were drawn for: far or close, the scale of the icons, and whether the boxes are left out (Icons)
+const farView = () => !!PIECES && atlasShowsIcons(zoom);
+const farScale = () => clamp(.9 / zoom, 1, FAR_K);  // how much the icon and the name are made larger so they stay readable at the size they are seen
+// What an arrow of the far view ends on, in canvas pixels, as it is seen now: the small box of the piece, or only its icon when the look is Icons.
+function farBox(id) {
+  const n = nodeEl(id), r = ($('canvas').classList.contains('bare') ? n.querySelector('.type-icon') ?? n : n).getBoundingClientRect(), c = $('canvas').getBoundingClientRect();
+  return { x: (r.left - c.left) / zoom, y: (r.top - c.top) / zoom, w: r.width / zoom, h: r.height / zoom };
+}
 function drawEdges() {
+  edgesFar = farView(); edgesScale = farScale(); edgesBare = faceMode === 'icons';
   DATA.edges.forEach(e => track(e, () => drawEdge(e)));
   Object.keys(front).forEach(id => track(front[id], () => drawFrontier(id)));
   if (openFlow) track(FLOWMAP, drawFlowLink);
@@ -1202,25 +1285,7 @@ const scheduleEdges = id => {
 // meta.highlight marks the piece the view is about. What there is to look at stays closed: `meta.media` lists it as
 // [{ kind: 'screen' | 'diagram', ref: <id of the screen that holds the image and its detail page> }], one chip per kind.
 // A chip opens its images inside the card; a piece with nothing to show offers to ask for a graphic.
-const PIECE_TYPES = { service: 'Service', database: 'Data store', external: 'External', actor: 'Client', diagram: 'Diagram', note: 'Note', rule: 'Rule', screen: 'Real screen' };
 const MEDIA_KINDS = { screen: 'Flow map', diagram: 'Diagram' };
-// The icon of a type of piece, one stroke in a 24 x 24 box, drawn beside the tag of its card and in its box of the story (story-reader.html uses `typeIcon` too). It is decoration: the type is
-// in the tag. A diagram and a real screen have none; a type that is not known gets the icon of a service, like its tag.
-const TYPE_ICONS = {
-  service: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
-  database: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-  external: '<path d="M7 18.5a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 9a4.5 4.5 0 0 1 .5 9.5z"/>',
-  actor: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5"/>',
-  note: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
-  rule: '<path d="M12 4v16M7 20h10M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
-};
-function typeIcon(type) {
-  const kind = PIECE_TYPES[type] ? type : 'service';
-  if (!TYPE_ICONS[kind]) return null;
-  const icon = svgEl('svg', { class: 'type-icon', viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false', 'data-icon': kind });
-  icon.innerHTML = TYPE_ICONS[kind];
-  return icon;
-}
 const mediaOpen = new Map();  // piece id -> { kind, i }: the image open in its card
 const mediaOf = s => {
   const own = (s.meta.media || []).filter(x => byId[x.ref] && MEDIA_KINDS[x.kind]);
@@ -1298,7 +1363,7 @@ function drawNodes() {
   shownScreens().forEach(s => {
     const p = pos[s.id];
     const tag = s.meta?.kind === 'piece'
-      ? el('div', 'tag kind', null, ...[typeIcon(s.meta.type)].filter(Boolean), el('span', '', PIECE_TYPES[s.meta.type] || PIECE_TYPES.service))
+      ? el('div', 'tag kind', null, ...[typeIcon(s.meta.type, s.meta.icon)].filter(Boolean), el('span', '', PIECE_TYPES[s.meta.type] || PIECE_TYPES.service))
       : el('div', 'tag', null, el('span', '', s.id), el('b', '', s.title), ...(s.status === 'changed' ? [el('span', 'pill', 'changed')] : []));
     tag.title = s.title;
     const img = thumbImg(thumbOf(s));
@@ -1339,13 +1404,13 @@ function drawNodes() {
 // ---------- infinite canvas: pan and zoom ----------
 // Nothing scrolls: the world (#canvas) moves with translate + scale and the background dots follow the same movement.
 let zoom = 1, tx = 20, ty = 20, animId = 0;
-const MIN_Z = .05, MAX_Z = 2, FOCUS_Z = .45, viewEl = $('view');
+const MIN_Z = .05, MAX_Z = 2, FOCUS_Z = .45, FAR_Z = .6, FAR_K = 2.4, viewEl = $('view');
 const clampZ = z => clamp(z, MIN_Z, MAX_Z);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The thumbnails are about 560 px tall: enough to see the whole map, and they look soft when zoomed. Past that size
 // they are swapped for the original capture, only the visible ones (on a large map, requesting all at once is the expensive part).
 const intersectsView = r => { const v = viewEl.getBoundingClientRect(); return r.right > v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom; };
-let resTimer = 0;
+let resTimer = 0, farTimer = 0;
 function syncResolution() {
   const need = THUMB_H * zoom * (window.devicePixelRatio || 1) > 520;
   document.querySelectorAll('.node img[data-full]').forEach(im => {
@@ -1357,6 +1422,13 @@ function syncResolution() {
 function applyView() {
   $('canvas').style.transform = `translate(${tx}px,${ty}px) scale(${zoom})`;
   $('zlabel').textContent = Math.round(zoom * 100) + '%';
+  $('canvas').classList.toggle('far', farView());
+  $('canvas').classList.toggle('bare', faceMode === 'icons');  // Icons: no box around the piece
+  $('canvas').style.setProperty('--k', farScale().toFixed(2));  // how much the name and the icon are made larger so they stay readable at the size they are seen
+  clearTimeout(farTimer);
+  if (document.body.classList.contains('story-open')) { /* the atlas is hidden: it is not drawn again behind the story */ }
+  else if (edgeEls.size && (farView() !== edgesFar || (edgesFar && (faceMode === 'icons') !== edgesBare))) { clearEdges(); drawEdges(); }  // the arrows end on what is seen: it changes when the map crosses FAR_Z and when the look drops or brings back the boxes
+  else if (edgeEls.size && edgesFar) farTimer = setTimeout(() => { if (Math.abs(farScale() - edgesScale) > .04) { clearEdges(); drawEdges(); } }, 150);
   clearTimeout(resTimer); resTimer = setTimeout(syncResolution, 150);  // when the gesture ends, not on every frame
 }
 // the space the detail dialog leaves free: the map is centred on what is visible, not on what the dialog covers
@@ -1531,17 +1603,35 @@ function journeyPaint() {
   });
 }
 function tourPaint() {
-  document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+  document.querySelectorAll('.ton,.ton2,.tdone').forEach(n => n.classList.remove('ton', 'ton2', 'tdone'));
   journeyPaint();
   const st = tourStep();
   if (!st) return;
+  // the trail: the pieces and the arrows of the steps already told stay lit, softly, so the person sees the way that was walked
+  tour.steps.slice(0, tourAt).forEach(done => {
+    [done.piece, done.from].filter(Boolean).forEach(id => nodeEl(id)?.classList.add('tdone'));
+    edgeEls.get(tourEdge(done))?.forEach(n => n.classList.add('tdone'));
+  });
+  document.querySelectorAll('#svg circle.tdot').forEach(n => n.remove());
   nodeEl(st.piece)?.classList.add('ton');
   if (st.from) nodeEl(st.from)?.classList.add('ton2');
   if (st.screen) nodeEl(st.screen)?.classList.add('ton2');
+  const line = edgeEls.get(tourEdge(st))?.find(n => n.tagName === 'path' && !n.classList.contains('hit'));
+  if (line && !reduceMotion) {  // what travels is shown as a dot that goes along the arrow of the step
+    const dot = svgEl('circle', { r: 5.5, class: 'tdot' });
+    dot.appendChild(svgEl('animateMotion', { dur: '1.8s', repeatCount: 'indefinite', path: line.getAttribute('d') }));
+    $('svg').appendChild(dot);
+  }
   edgeEls.get(tourEdge(st))?.forEach(n => {
     n.classList.add('ton');
     if (n.tagName === 'path' && !n.classList.contains('hit')) { n.setAttribute('stroke', '#e0a63a'); n.setAttribute('stroke-width', 4); n.setAttribute('marker-end', 'url(#ahw)'); }
   });
+}
+// The route of a step of a map of pieces: the piece it comes from and the piece it reaches, each with its icon; a step with no origin names only its piece.
+function tourRoute(st) {
+  if (!PIECES || !byId[st.piece]) return [];
+  const chip = id => { const m = byId[id].meta || {}, icon = typeIcon(m.type ?? 'service', m.icon); return el('span', 'tp', null, ...(icon ? [icon] : []), byId[id].title); };
+  return [el('div', 'troute', null, ...(st.from && st.from !== st.piece && byId[st.from] ? [chip(st.from), el('span', 'go', '⟶')] : []), chip(st.piece))];
 }
 function tourShow(i) {
   const before = tourEdge(tourStep());
@@ -1553,7 +1643,10 @@ function tourShow(i) {
   const pick = el('select');
   TOURS.forEach(t => pick.appendChild(Object.assign(el('option', '', t.title), { value: t.id, selected: t === tour })));
   pick.onchange = () => tourStart(TOURS.find(t => t.id === pick.value));
-  const bar = el('span', 'tbar', null, el('i')); bar.firstChild.style.width = (100 * (tourAt + 1) / tour.steps.length) + '%';
+  // one dot for each step (a bar when there are many): the ones told are filled, the one shown is larger, and a click goes to it
+  const dots = tour.steps.length <= 24
+    ? el('span', 'tdots', null, ...tour.steps.map((_, k) => { const d = el('button', k < tourAt ? 'done' : k === tourAt ? 'now' : '', ''); d.title = `Step ${k + 1}`; d.setAttribute('aria-label', `Go to step ${k + 1}`); d.onclick = () => tourShow(k); return d; }))
+    : (() => { const bar = el('span', 'tbar', null, el('i')); bar.firstChild.style.width = (100 * (tourAt + 1) / tour.steps.length) + '%'; return bar; })();
   const prev = el('button', '', '← Back'), next = el('button', '', tourAt === tour.steps.length - 1 ? 'Finish' : 'Next →'), open = el('button', '', 'Open piece'), close = el('button', '', 'Close');
   prev.disabled = tourAt === 0;
   prev.onclick = () => tourShow(tourAt - 1);
@@ -1561,9 +1654,13 @@ function tourShow(i) {
   open.onclick = () => openNav(st.piece, true);
   close.onclick = tourEnd;
   const body = el('div', 'tbody', null,
-    el('div', 'tcount', null, el('span', '', `Step ${tourAt + 1} of ${tour.steps.length}`), bar, ...(TOURS.length > 1 ? [pick] : [])),
-    el('h2', '', st.title || byId[st.piece]?.title),
-    el('p', '', st.note || ''),
+    el('div', 'tcount', null, el('span', '', `Step ${tourAt + 1} of ${tour.steps.length}`), dots, ...(TOURS.length > 1 ? [pick] : [])),
+    ...tourRoute(st),
+    el('h2', '', (st.title || byId[st.piece]?.title || '').replace(/^\s*\d+\s*·\s*/, '')),
+    ...(st.travels ? [el('span', 'travel', '⇢ ' + st.travels)] : []),
+    Object.assign(el('p', '', st.note || ''), { title: st.note || '' }),
+    ...(st.fails ? [el('div', 'tfail', null, el('b', '', 'Fails here · '), st.fails.note, ...(st.fails.evidence ? [el('br'), el('small', '', EV[st.fails.evidence])] : []))] : []),
+    ...(st.code ? [el('code', 'tsrc', `${st.code.path} · ${st.code.pattern}`)] : []),
     ...(st.event ? [el('span', 'tevent', st.event)] : []),
     el('div', 'tbtns', null, prev, next, el('span', 'sp'), open, close));
   const kids = [body];
@@ -1578,9 +1675,12 @@ function tourShow(i) {
   // the piece goes to the middle of what the card leaves free
   centerAbove(st.piece, box);
 }
+// The piece of the step and the piece it comes from go to the middle of what the card leaves free, as large as fits (at most 100%).
 function centerAbove(id, box) {
-  const z = Math.max(zoom, .8), r = screenBox(id), free = viewEl.clientHeight - box.offsetHeight - 18;
-  animateTo(z, visibleW() / 2 - (r.x + r.w / 2) * z, Math.max(60, free / 2) - (r.y + r.h / 2) * z);
+  const st = tourStep(), ids = [id, st?.from, st?.screen].filter(x => x && pos[x]), rects = ids.map(screenBox);
+  const x0 = Math.min(...rects.map(r => r.x)), y0 = Math.min(...rects.map(r => r.y)), w = Math.max(...rects.map(r => r.x + r.w)) - x0, h = Math.max(...rects.map(r => r.y + r.h)) - y0;
+  const free = viewEl.clientHeight - box.offsetHeight - 18, pad = 60, z = clampZ(Math.min(1, (visibleW() - 2 * pad) / w, (free - pad) / h));
+  animateTo(z, visibleW() / 2 - (x0 + w / 2) * z, free / 2 - (y0 + h / 2) * z);
 }
 function tourStart(t = TOURS[0]) {
   if (!t) return;
@@ -1593,7 +1693,8 @@ function tourStart(t = TOURS[0]) {
 function tourEnd() {
   const e = tourEdge(tourStep());
   tour = null; document.body.classList.remove('touring'); $('tour').hidden = true;
-  document.querySelectorAll('.ton,.ton2').forEach(n => n.classList.remove('ton', 'ton2'));
+  document.querySelectorAll('#svg circle.tdot').forEach(n => n.remove());
+  document.querySelectorAll('.ton,.ton2,.tdone').forEach(n => n.classList.remove('ton', 'ton2', 'tdone'));
   journeyClear();
   if (e) track(e, () => drawEdge(e));
   if (view === 'tour') { view = 'explain'; markView(); }
@@ -1760,6 +1861,8 @@ function setView(next) {
 }
 if (PIECES) {  // everything that is not "where am I, what am I looking at" goes under More
   document.body.classList.add('pieces');
+  mountFaceControl();
+  onFaceChange(applyView);  // the look changes what is drawn far and close: the arrows are redone by applyView when they were drawn for the other look
   $('more').hidden = false;
   $('q').placeholder = 'Search pieces ( / )';
   $('changesBtn').textContent = 'Capture history';

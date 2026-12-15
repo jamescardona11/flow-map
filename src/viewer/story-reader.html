@@ -71,14 +71,23 @@
   #storyDrawing .lane-grip { position:absolute; left:0; right:0; top:0; height:44px; pointer-events:auto; cursor:grab; touch-action:none; user-select:none; border-radius:18px 18px 0 0; }
   #storyDrawing .lane-grip:hover { background:color-mix(in srgb, var(--part) 10%, transparent); }
   #storyDrawing .lane-name { position:absolute; right:20px; top:16px; max-width:calc(100% - 40px); margin:0; text-align:right; font:700 13px/1.25 system-ui; letter-spacing:.09em; text-transform:uppercase; color:var(--part); text-shadow:0 0 6px var(--bg), 0 0 6px var(--bg); }
-  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:230px; height:80px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); border-radius:12px; cursor:pointer; touch-action:none; user-select:none; transition:opacity .2s, border-color .2s; }
-  #storyDrawing .sbox .type-icon { width:26px; height:26px; }
-  #storyDrawing .sbox .sname { flex:1; min-width:0; }
-  #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:600 14.5px/1.3 var(--mono); overflow-wrap:anywhere; }
-  #storyDrawing .sbox small { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
+  /* a piece in the story is its icon (in the colour of its part) and its name under it: no box, no line; the line is in the tooltip and the whole piece opens with a click */
+  #storyDrawing .sbox { position:absolute; box-sizing:border-box; width:var(--box-w); height:var(--box-h); display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:6px; padding:6px 4px 0; border-radius:12px; cursor:pointer; touch-action:none; user-select:none; transition:opacity .2s, box-shadow .2s; }
+  #storyDrawing .sbox:hover { background:var(--panel2); }
+  /* the other look, a box: the icon beside the name and the first line, on a card with a border (the story as it was before it drew icons) */
+  #storyDrawing.boxes .sbox { flex-direction:row; align-items:center; justify-content:flex-start; gap:12px; padding:0 16px; background:var(--panel); border:1.5px solid var(--line2); transition:opacity .2s, border-color .2s; }
+  #storyDrawing.boxes .sbox:hover { background:var(--panel); border-color:var(--muted); }
+  #storyDrawing.boxes .sbox .type-icon { flex:none; width:26px; height:26px; }
+  #storyDrawing.boxes .sbox .sname { flex:1; min-width:0; }
+  #storyDrawing.boxes .sbox b { text-align:left; font:600 14.5px/1.3 var(--mono); text-shadow:none; }
+  #storyDrawing.boxes .sbox small { display:block; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12.5px; line-height:1.3; }
+  #storyDrawing.boxes .sbox[aria-current] { border-color:var(--accent); box-shadow:none; }
+  #storyDrawing.boxes .sbox.failing[aria-current] { border-color:var(--fail); box-shadow:none; }
+  #storyDrawing .sbox .type-icon { width:46px; height:46px; color:var(--part, var(--muted)); }
+  #storyDrawing .sbox b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:100%; text-align:center; font:600 13.5px/1.25 system-ui; overflow-wrap:anywhere; text-shadow:0 0 4px var(--bg), 0 0 4px var(--bg); }
   #storyDrawing .sbox:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  #storyDrawing .sbox[aria-current] { border-color:var(--accent); }
-  #storyDrawing .sbox.failing[aria-current] { border-color:var(--fail); }
+  #storyDrawing .sbox[aria-current] { box-shadow:0 0 0 2px var(--accent); background:var(--panel); }
+  #storyDrawing .sbox.failing[aria-current] { box-shadow:0 0 0 2px var(--fail); }
   #storyDrawing .sbox.later, #storyDrawing .stag.later { opacity:.4; }
   #storyDrawing path[data-arrow] { fill:none; stroke:var(--edge); stroke-width:1.8; transition:opacity .2s; }
   #storyDrawing path[data-arrow].later { opacity:.28; }
@@ -88,11 +97,15 @@
   #storyDrawing .pulse { fill:var(--accent); }
   #storyDrawing .halo.fail { stroke:var(--fail); }
   #storyDrawing .pulse.fail { fill:var(--fail); }
-  #storyDrawing .stag { position:absolute; box-sizing:border-box; display:flex; align-items:flex-start; gap:10px; width:max-content; max-width:330px; padding:6px 14px 6px 6px; border-radius:14px; background:var(--bg); color:var(--fg); font-size:14.5px; line-height:1.35; transition:opacity .2s; }
+  #storyDrawing .stag { position:absolute; box-sizing:border-box; display:flex; align-items:flex-start; gap:10px; width:max-content; max-width:330px; padding:5px 12px 5px 5px; border-radius:14px; background:var(--bg); color:var(--fg); font-size:13.5px; line-height:1.35; transition:opacity .2s; }
   #storyDrawing .stag.alone { padding-right:6px; }
   #storyDrawing .stag .num { flex:none; box-sizing:border-box; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; border:2px solid var(--edge); background:var(--bg); color:var(--edge); font:700 13.5px system-ui; }
-  #storyDrawing .stag .stext { display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-width:250px; padding-top:3px; }
-  #storyDrawing .stag .travels { max-width:none; padding:0 8px; border:1px solid var(--line2); border-radius:7px; color:var(--muted); font:600 12.5px/1.5 var(--mono); overflow-wrap:anywhere; }
+  #storyDrawing .stag .stext { display:flex; flex-direction:column; align-items:flex-start; gap:5px; max-width:210px; padding-top:3px; }
+  #storyDrawing .stag .stext > span:first-child { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  /* what travels is not part of the tag's size: it opens under the tag of the step that is replayed, or of the one that is pointed at, so the drawing reads as a number and a few words on each arrow */
+  #storyDrawing .stag .travels { display:none; position:absolute; left:42px; top:calc(100% - 4px); z-index:3; width:max-content; max-width:260px; padding:1px 8px; border:1px solid var(--line2); border-radius:7px; background:var(--bg); box-shadow:0 6px 16px rgba(0,0,0,.45); color:var(--muted); font:600 12.5px/1.5 var(--mono); overflow-wrap:anywhere; }
+  #storyDrawing .stag[aria-current] .travels, #storyDrawing .stag:hover .travels { display:block; }
+  #storyDrawing .stag:hover { z-index:4; }
   #storyDrawing .stag[aria-current] { color:var(--accent); }
   #storyDrawing .stag[aria-current] .num { border-color:var(--accent); background:#152029; }
   #storyDrawing .stag.fail, #storyDrawing .stag.fail[aria-current] { color:var(--fail); }
@@ -120,7 +133,11 @@
 
   // The measures of the drawing, in canvas pixels (the design board CanvasLevels): a box, the space between boxes of one row, between lanes and between rows, the padding of a lane, the room a tag
   // keeps from a box and from another tag, and the room that is added under a row when a tag has no free spot.
-  const BOX_W = 230, BOX_H = 80, SIDE_GAP = 40, LANE_GAP = 74, ROW = 180, LANE_PAD = 48, LANE_TOP = 60, MARGIN = 60, TOP = 70, SHIFT = 16, ROOM = 40, MAX_ROOMS = 16, KEEP_X = 14, KEEP_Y = 10, COLUMN_GAP = 120, READABLE_ZOOM = .6, PANEL_W = 340;  // COLUMN_GAP: the room for the arrows that go from the end of a column to the top of the next; PANEL_W is the width of #story in CSS
+  // The box and the gaps between boxes and rows depend on the look the reader chose (`STORY_GRID` in piece-face.html): `useGrid` sets them, and they are set again when the look changes.
+  let BOX_W, BOX_H, SIDE_GAP, ROW, COLUMN_GAP;
+  const useGrid = () => ({ BOX_W, BOX_H, SIDE_GAP, ROW, COLUMN_GAP } = STORY_GRID[storyShowsBoxes() ? 'boxes' : 'icons']);
+  useGrid();
+  const LANE_GAP = 74, LANE_PAD = 48, LANE_TOP = 60, MARGIN = 60, TOP = 70, SHIFT = 16, ROOM = 40, MAX_ROOMS = 16, KEEP_X = 14, KEEP_Y = 10, READABLE_ZOOM = .6, PANEL_W = 340;  // COLUMN_GAP: the room for the arrows that go from the end of a column to the top of the next; PANEL_W is the width of #story in CSS
   let across = 1;  // the columns the layers of a story of one part are cut into (chosen once, when the story is opened)
   const mark = (e, on, name, value = '') => { if (on) e.setAttribute(name, value); else e.removeAttribute(name); };
   const hits = (a, b, kx = 0, ky = 0) => a.x < b.x + b.w + kx && a.x + a.w > b.x - kx && a.y < b.y + b.h + ky && a.y + a.h > b.y - ky;
@@ -251,22 +268,30 @@
     const pad = 40, free = viewEl.clientWidth - PANEL_W - 24, vw = free > 0 ? free : viewEl.clientWidth;
     return clampZ(Math.min(1, (vw - 2 * pad) / (a.x1 - a.x0), (viewEl.clientHeight - pad - roomUnderFit(pad)) / (a.y1 - a.y0)));
   };
-  let { room, plan } = settle();
-  if (!plan.lanes.length) {  // one part: the fewest columns that fit at READABLE_ZOOM, or else the number that fits largest
-    let best = { z: fitZoom(extentOf(plan)), room, plan, columns: 1 };
-    for (across = 2; best.z < READABLE_ZOOM && across <= Math.max(...Object.values(plan.layer)) + 1; across++) {
-      const tried = settle(), z = fitZoom(extentOf(tried.plan));
-      if (z > best.z) best = { z, ...tried, columns: across };
+  // The place of everything for the look that is on: the layers cut into the fewest columns that fit at READABLE_ZOOM when the story has one part, else the number that fits largest.
+  let room, plan;
+  function arrange() {
+    useGrid();
+    across = 1;
+    ({ room, plan } = settle());
+    if (!plan.lanes.length) {
+      let best = { z: fitZoom(extentOf(plan)), room, plan, columns: 1 };
+      for (across = 2; best.z < READABLE_ZOOM && across <= Math.max(...Object.values(plan.layer)) + 1; across++) {
+        const tried = settle(), z = fitZoom(extentOf(tried.plan));
+        if (z > best.z) best = { z, ...tried, columns: across };
+      }
+      ({ room, plan } = best);
+      across = best.columns;
     }
-    ({ room, plan } = best);
-    across = best.columns;
   }
+  arrange();
   // The elements are made once and `draw` puts them where `plan` says: the room added under the layers stays as the first layout left it, so a box that is dragged never makes another one jump.
   const boxes = new Map(), arrows = [];
   Object.keys(plan.at).forEach(id => {
-    const box = el('div', 'sbox', null, ...[typeIcon(byId[id].meta?.type)].filter(Boolean), el('div', 'sname', null, el('b', '', byId[id].title), ...(byId[id].meta?.lines?.[0] ? [el('small', '', byId[id].meta.lines[0])] : [])));
+    const box = el('div', 'sbox', null, ...storyFace(byId[id], storyShowsBoxes()));
     box.dataset.piece = id;
-    box.title = byId[id].title;
+    box.title = [byId[id].title, byId[id].meta?.lines?.[0]].filter(Boolean).join(' · ');
+    box.style.setProperty('--part', flowOf[byId[id].flow].color);
     box.onclick = () => openNav(id, true);
     pressable(box);
     boxes.set(id, box);
@@ -287,6 +312,8 @@
   let area;
   function draw() {
     plan = place(room, sizes);
+    drawing.classList.toggle('boxes', storyShowsBoxes());
+    drawing.style.setProperty('--box-w', BOX_W + 'px'); drawing.style.setProperty('--box-h', BOX_H + 'px');
     boxes.forEach((box, id) => {
       const p = plan.at[id];
       box.style.left = p.x + 'px'; box.style.top = p.y + 'px';
@@ -399,6 +426,14 @@
   drawing.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); } }, true);
   storyMoved = () => Object.keys(moved).length > 0;
   storyReset = () => { Object.keys(moved).forEach(id => delete moved[id]); redraw(); fit(); };
+  // The reader chose another look (icons or boxes): the boxes change their content and size, so the places are worked out again; what was dragged is not kept, because it was placed for the other size.
+  onFaceChange(() => {
+    boxes.forEach((box, id) => box.replaceChildren(...storyFace(byId[id], storyShowsBoxes())));
+    Object.keys(moved).forEach(id => delete moved[id]);
+    arrange();
+    redraw();
+    if (!story.hidden) fit();
+  });
 
   const list = el('ol');
   list.dataset.steps = '';
