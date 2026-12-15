@@ -55,7 +55,7 @@ const FACES = { auto: 'Auto', icons: 'Icons', boxes: 'Boxes' };
 let faceMode = 'auto';
 const faceListeners = [];
 const onFaceChange = run => faceListeners.push(run);
-const atlasShowsIcons = z => faceMode === 'icons' || (faceMode === 'auto' && z < FAR_Z);  // the atlas: icons when asked for, or far away when it is left to decide
+const atlasShowsIcons = z => faceMode === 'icons' || (faceMode === 'auto' && z < FAR_Z);  // the atlas is seen far (an icon and a name: a small box, or no box with Icons) when asked for, or when it is left to decide and the zoom is under FAR_Z
 const storyShowsBoxes = () => faceMode === 'boxes';
 // The measures of the grid of the story, in canvas pixels, for each look: a box, the space between boxes of a row, between rows, and the room for the arrows that go from the end of a column to the top of the next.
 const STORY_GRID = { icons: { BOX_W: 150, BOX_H: 100, SIDE_GAP: 60, ROW: 200, COLUMN_GAP: 300 }, boxes: { BOX_W: 230, BOX_H: 80, SIDE_GAP: 40, ROW: 180, COLUMN_GAP: 120 } };

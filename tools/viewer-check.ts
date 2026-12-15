@@ -3629,7 +3629,7 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
-  // Far away a piece is its icon and its name (like a Domain Storytelling picture); its line and badges wait until the map is brought close or the piece is pointed at. In the tour the piece of the
+  // Far away a piece is a small box with its icon and its name (like a Domain Storytelling picture); its line and badges wait until the map is brought close or the piece is pointed at. In the tour the piece of the
   // step keeps its detail and the others are an icon and a name.
   async farAwayAPieceIsAnIconAndAName() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
@@ -3691,9 +3691,9 @@ const scenarios: Record<string, () => Promise<string>> = {
       if (await far()) say("Boxes: the atlas should show boxes even at 30%");
       await choose("Auto");
       await zoomTo(0.3);
-      if (!(await far())) say("Auto: the atlas should show icons at 30%");
+      if (!(await far())) say("Auto: the atlas should be seen far (small boxes) at 30%");
       await zoomTo(1);
-      if (await far()) say("Auto: the atlas should show boxes at 100%");
+      if (await far()) say("Auto: the atlas should show full cards at 100%");
     } finally { await w.close(); }
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
