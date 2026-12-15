@@ -19,6 +19,8 @@ interface Locator {
   isVisible(): Promise<boolean>;
   isDisabled(): Promise<boolean>;
   count(): Promise<number>;
+  innerText(): Promise<string>;
+  allInnerTexts(): Promise<string[]>;
   focus(): Promise<void>;
   click(options?: { timeout?: number }): Promise<void>;
   first(): Locator;
@@ -49,7 +51,10 @@ interface Page {
   inputValue(selector: string): Promise<string>;
   setInputFiles(selector: string, files: { name: string; mimeType: string; buffer: Buffer }[]): Promise<void>;
   getAttribute(selector: string, name: string): Promise<string | null>;
-  locator(selector: string): Locator;
+  locator(selector: string, options?: { hasText?: string }): Locator;
+  getByRole(role: string, options: { name: string | RegExp; exact?: boolean }): Locator;
+  on(event: "pageerror", handler: (error: Error) => void): void;
+  waitForTimeout(ms: number): Promise<void>;
   evaluate<T>(fn: () => T): Promise<T>;
   evaluate<A, T>(fn: (arg: A) => T, arg: A): Promise<T>;
   addInitScript(fn: () => void): Promise<void>;
@@ -3544,7 +3549,7 @@ const scenarios: Record<string, () => Promise<string>> = {
       const atlas = await atlasLook();
       if (atlas.drawingSeen) say(`in the atlas ${atlas.drawingSeen} elements of the drawing of the story are still seen`);
       if (atlas.current || atlas.faded) say(`in the atlas ${atlas.current} elements are marked as current and ${atlas.faded} are faded, expected none`);
-      // the arrows of a map of pieces are drawn between the icons far away and between the boxes close up: when the atlas comes back at the other size they are drawn again, and only they
+      // the arrows of a map of pieces end on what is seen of a piece far away and on the edge of its card close up: when the atlas comes back at the other size they are drawn again, and only they
       const sameArrows = atlas.far === inStory.far, arrowsOnly = (g: string) => JSON.stringify({ ...JSON.parse(g), arrows: 0, labels: 0 });
       if (atlas.keptNodes !== atlas.nodes || atlas.drawn !== inStory.drawn || (sameArrows && atlas.kept !== atlas.drawn)) say(`in the atlas ${atlas.kept} of ${atlas.drawn} pieces and arrows are the ones it had before (${inStory.drawn}): the atlas was drawn again`);
       const atlasNow = await atlasGeometry(w.page);
@@ -3579,7 +3584,14 @@ const scenarios: Record<string, () => Promise<string>> = {
       await until("the tour is open", async () => !(await w.page.evaluate(() => document.getElementById("tour")!.hidden)));
       const first = await look();
       // the note of a step is cut to two lines, the answer of a study card (same panel) is not
-      const clamp = await w.page.evaluate(() => { const lines = (selector: string) => getComputedStyle(document.querySelector(selector)!).getPropertyValue("-webkit-line-clamp"); return { tour: lines("#tour p"), study: lines("#study") === "" ? "" : (() => { const p = document.createElement("p"); document.getElementById("study")!.appendChild(p); const v = getComputedStyle(p).getPropertyValue("-webkit-line-clamp"); p.remove(); return v; })() }; });
+      const clamp = await w.page.evaluate(() => {
+        const clampOf = (element: Element) => getComputedStyle(element).getPropertyValue("-webkit-line-clamp");
+        const paragraphOfStudy = document.createElement("p");  // the study panel may have no paragraph yet: a new one shows what its rule gives
+        document.getElementById("study")!.appendChild(paragraphOfStudy);
+        const clamps = { tour: clampOf(document.querySelector("#tour p")!), study: clampOf(paragraphOfStudy) };
+        paragraphOfStudy.remove();
+        return clamps;
+      });
       if (clamp.tour !== "2" || clamp.study !== "none") problems.push(`the note of the tour should be cut to 2 lines and the answer of a study card not (tour ${clamp.tour}, study ${clamp.study})`);
       if (first.dots !== story.steps.length || first.now !== 1 || first.done !== 0 || first.trail !== 0) problems.push(`step 1: ${JSON.stringify(first)}, expected ${story.steps.length} dots, one shown, none told and no trail`);
       await w.page.keyboard.press("ArrowRight"); await w.page.keyboard.press("ArrowRight");
@@ -3717,6 +3729,51 @@ const scenarios: Record<string, () => Promise<string>> = {
     if (problems.length) throw new Error(problems.join(" | "));
     return "ok";
   },
+  // The generated page of a piece plays its own sequence and states with its own scripts: this opens the files the skill wrote, with no server, as the page is opened from the folder.
+  async aPiecePageCanPlayItsSequenceAndItsStates() {
+    const problems: string[] = [], root = await storyRoot(), source = await readExample("evals-story");
+    const life = { states: ["queued", "running", "done"], transitions: [{ from: "queued", to: "running", on: "picked" }, { from: "running", to: "done", on: "finished" }] };
+    const folder = await buildPiecesMap(root, { ...source, nodes: source.nodes.map((n: { id: string }) => (n.id === "scorers" ? { ...n, ...life } : n)) });
+    const browser = await chromium.launch(), page = await browser.newPage(), errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const text = (selector: string) => page.locator(selector).first().innerText();
+    const strokes = () => page.evaluate(() => Array.from(document.querySelectorAll("svg[data-states] g[data-state]")).map((g) => ({ state: (g as SVGElement).dataset.state, stroke: getComputedStyle(g.querySelector("rect")!).stroke })));
+    try {
+      await page.goto(`file://${join(folder, "screens-src", "runner.html")}`);
+      const arrows = await page.locator("svg[data-sequence] g[data-arrow]").count();
+      if (arrows < 2) problems.push(`the sequence has ${arrows} arrows`);
+      const bar = () => page.locator(".replay:not(.states) button").allInnerTexts();
+      if (JSON.stringify(await bar()) !== JSON.stringify(["Back", "Next", "Play"])) problems.push(`the sequence offers ${JSON.stringify(await bar())}`);
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      const first = await page.evaluate(() => { const g = document.querySelector("svg[data-sequence] g[data-arrow]")!; return { travels: (g as SVGElement).dataset.travels ?? "", lit: getComputedStyle(g.querySelector("path")!).stroke, dots: document.querySelectorAll("svg[data-sequence] circle animateMotion").length }; });
+      if (!(await text(".uml .now")).startsWith("Step")) problems.push(`the line under the sequence says ${JSON.stringify(await text(".uml .now"))}`);
+      if (first.lit !== "rgb(124, 196, 255)") problems.push(`the arrow of the step is ${first.lit}, not lit`);
+      if (first.travels && !(await text(".uml .now")).includes(first.travels)) problems.push("what travels is not written under the sequence");
+      if (first.dots !== 1) problems.push(`${first.dots} dots go along the arrow`);
+      await page.getByRole("button", { name: "Play", exact: true }).click();
+      if ((await bar())[2] !== "Pause") problems.push("Play does not turn into Pause");
+      await page.getByRole("button", { name: "Pause", exact: true }).click();
+      for (let k = 0; k < arrows && !(await text(".uml .now")).includes("All steps"); k++) await page.getByRole("button", { name: /^(Next|Restart)$/ }).click();
+      if (!(await text(".uml .now")).includes("All steps")) problems.push(`after the last step the line says ${JSON.stringify(await text(".uml .now"))}`);
+
+      await page.goto(`file://${join(folder, "screens-src", "scorers.html")}`);
+      const before = await strokes();
+      if (before.length !== 3 || before.some((s) => s.stroke === "none")) problems.push(`the states start with the borders ${JSON.stringify(before)}`);
+      if (before[0]!.stroke !== "rgb(124, 196, 255)") problems.push("the first state is not the one lit");
+      const offered = () => page.locator(".replay.states button").allInnerTexts();
+      if (!(await offered()).some((t) => t.endsWith("running")) || (await offered()).some((t) => t.endsWith("done"))) problems.push(`from the first state the buttons are ${JSON.stringify(await offered())}`);
+      await page.locator(".replay.states button", { hasText: "running" }).click();
+      const after = await strokes();
+      if (after.some((s) => s.stroke === "none")) problems.push(`a state lost its border: ${JSON.stringify(after)}`);
+      if (after[1]!.stroke !== "rgb(124, 196, 255)" || after[0]!.stroke === "rgb(124, 196, 255)") problems.push(`the run did not move to the second state: ${JSON.stringify(after)}`);
+      if (!(await offered()).some((t) => t.endsWith("done"))) problems.push(`from the second state the buttons are ${JSON.stringify(await offered())}`);
+      await page.getByRole("button", { name: "Restart", exact: true }).click();
+      if ((await strokes())[0]!.stroke !== "rgb(124, 196, 255)") problems.push("Restart does not go back to the first state");
+      if (errors.length) problems.push(`page errors: ${errors.join("; ")}`);
+    } finally { await browser.close(); await rm(root, { recursive: true, force: true }); }
+    if (problems.length) throw new Error(problems.join(" | "));
+    return "ok";
+  },
   // Far away an arrow ends on what is seen of its piece: the small box when the look is left to decide (Auto), only the icon with Icons; close up it ends at the edge of the card, which is not the icon.
   async farAwayAnArrowEndsOnWhatIsSeenOfItsPiece() {
     const problems: string[] = [], story = EXAMPLE_STORIES[0]!, say = (problem: string) => problems.push(problem);
@@ -3724,15 +3781,15 @@ const scenarios: Record<string, () => Promise<string>> = {
     const w = await openedMap(root, await buildPiecesMap(root, await readExample(story.name)));
     const zoomTo = (z: number) => w.page.evaluate((value: number) => { (0, eval)(`zoom = ${value}; applyView()`); }, z);
     // how many arrows end within a few pixels of `what` of their piece (its node, or its icon), and how many there are
-    const ends = (what: "node" | "icon") => w.page.evaluate((target: string) => {
+    const ends = (what: "node" | "icon", slack = 8) => w.page.evaluate(([target, slack]: [string, number]) => {
       const arrows = Array.from(document.querySelectorAll<SVGPathElement>("#svg path[data-from][data-to]"));
       const near = arrows.filter((a) => {
         const m = a.getScreenCTM()!, p = a.getPointAtLength(a.getTotalLength()), x = m.a * p.x + m.c * p.y + m.e, y = m.b * p.x + m.d * p.y + m.f;
         const node = document.querySelector(`#canvas .node[id$="${a.dataset.to}"]`)!, r = (target === "icon" ? node.querySelector(".type-icon")! : node).getBoundingClientRect();
-        return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 && y <= r.bottom + 8;
+        return x >= r.left - slack && x <= r.right + slack && y >= r.top - slack && y <= r.bottom + slack;
       });
       return { arrows: arrows.length, near: near.length };
-    }, what);
+    }, [what, slack] as [string, number]);
     const choose = async (name: string) => { await pressButton(w.page, name); await canvasAtRest(w.page); };
     try {
       await until("the story is drawn", () => storyIsShown(w.page));
@@ -3742,9 +3799,9 @@ const scenarios: Record<string, () => Promise<string>> = {
       await zoomTo(0.3);
       const auto = await ends("node");
       if (!auto.arrows || auto.near !== auto.arrows) say(`far away, in Auto, ${auto.near} of ${auto.arrows} arrows end on the box of their piece`);
-      await choose("Icons");
-      await zoomTo(0.3);
-      const icons = await ends("icon");
+      await w.page.waitForTimeout(400);  // the zoom has been at rest: the arrows are not waiting to be drawn again for its sake, so only the look can move them
+      await choose("Icons");  // the zoom is left where it was: the look alone drops the boxes, and the arrows have to follow
+      const icons = await ends("icon", 2);  // the end of an arrow is 2 pixels of the canvas from the icon: a few of the screen, less than the margin of the box that is gone
       if (icons.near !== icons.arrows) say(`far away, with Icons, ${icons.near} of ${icons.arrows} arrows end on the icon of their piece`);
       await choose("Auto");
       await zoomTo(1);

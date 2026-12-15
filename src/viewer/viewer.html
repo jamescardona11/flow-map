@@ -239,7 +239,7 @@
   .node .piece .card { display:flex; flex-direction:column; gap:3px; padding:14px 16px; white-space:normal; }
   .node .piece .name { font:600 15px ui-monospace,"SF Mono",Menlo,monospace; color:var(--fg); margin-bottom:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .node .piece .line { font-size:13px; line-height:1.35; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  /* Far away (canvas.far, below FAR_Z): a piece is its icon and its name, like the pictures of Domain Storytelling; the line, the badges and the buttons wait until the map is brought close, the piece
+  /* Far away (canvas.far, below FAR_Z): a piece is a small box with its icon and its name (only the icon and the name with the look Icons), like the pictures of Domain Storytelling; the line, the badges and the buttons wait until the map is brought close, the piece
      is pointed at (hover), or it is opened (click). --k makes the icon and the name larger as the map shrinks, so they keep a size that can be read. */
   #canvas.far .node .piece { display:flex; align-items:flex-start; justify-content:center; min-height:0 !important; border:0; border-radius:0; background:none; box-shadow:none; }
   #canvas.far .node .piece .card { align-items:center; text-align:center; padding:0 6px; }
@@ -1248,9 +1248,9 @@ function track(key, draw) {
   paintArrow(els);
   if (tour && key === tourEdge(tourStep())) tourPaint();
 }
-// Far away (see FAR_Z) the arrows are drawn between the icons and not between the boxes: they are drawn again when the map crosses that size,
-// and, once it is there, when the icon has changed its size (it grows as the map shrinks) and the gesture ends.
-let edgesFar = false, edgesScale = 0;
+// Far away (see FAR_Z) the arrows end on what is seen of a piece, its small box or only its icon, and not on the card: they are drawn again when the map crosses that size,
+// and, once it is there, when the icon has changed its size (it grows as the map shrinks) and the gesture ends, and when the look takes the boxes away or brings them back.
+let edgesFar = false, edgesScale = 0, edgesBare = false;  // what the arrows on the canvas were drawn for: far or close, the scale of the icons, and whether the boxes are left out (Icons)
 const farView = () => !!PIECES && atlasShowsIcons(zoom);
 const farScale = () => clamp(.9 / zoom, 1, FAR_K);  // how much the icon and the name are made larger so they stay readable at the size they are seen
 // What an arrow of the far view ends on, in canvas pixels, as it is seen now: the small box of the piece, or only its icon when the look is Icons.
@@ -1259,7 +1259,7 @@ function farBox(id) {
   return { x: (r.left - c.left) / zoom, y: (r.top - c.top) / zoom, w: r.width / zoom, h: r.height / zoom };
 }
 function drawEdges() {
-  edgesFar = farView(); edgesScale = farScale();
+  edgesFar = farView(); edgesScale = farScale(); edgesBare = faceMode === 'icons';
   DATA.edges.forEach(e => track(e, () => drawEdge(e)));
   Object.keys(front).forEach(id => track(front[id], () => drawFrontier(id)));
   if (openFlow) track(FLOWMAP, drawFlowLink);
@@ -1423,11 +1423,11 @@ function applyView() {
   $('canvas').style.transform = `translate(${tx}px,${ty}px) scale(${zoom})`;
   $('zlabel').textContent = Math.round(zoom * 100) + '%';
   $('canvas').classList.toggle('far', farView());
-  $('canvas').classList.toggle('bare', faceMode === 'icons');  // Icons: no box around the piece  // far away a piece is its icon and its name; the rest comes back as the map is brought close or pointed at
+  $('canvas').classList.toggle('bare', faceMode === 'icons');  // Icons: no box around the piece
   $('canvas').style.setProperty('--k', farScale().toFixed(2));  // how much the name and the icon are made larger so they stay readable at the size they are seen
   clearTimeout(farTimer);
   if (document.body.classList.contains('story-open')) { /* the atlas is hidden: it is not drawn again behind the story */ }
-  else if (edgeEls.size && farView() !== edgesFar) { clearEdges(); drawEdges(); }
+  else if (edgeEls.size && (farView() !== edgesFar || (edgesFar && (faceMode === 'icons') !== edgesBare))) { clearEdges(); drawEdges(); }  // the arrows end on what is seen: it changes when the map crosses FAR_Z and when the look drops or brings back the boxes
   else if (edgeEls.size && edgesFar) farTimer = setTimeout(() => { if (Math.abs(farScale() - edgesScale) > .04) { clearEdges(); drawEdges(); } }, 150);
   clearTimeout(resTimer); resTimer = setTimeout(syncResolution, 150);  // when the gesture ends, not on every frame
 }

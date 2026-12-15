@@ -111,13 +111,14 @@ REPLAY_JS = """<script>
       at = k >= arrows.length || k < 0 ? -1 : k;
       dyn.replaceChildren();
       arrows.forEach(function (g, i) { g.style.opacity = at < 0 || i <= at ? 1 : 0.25; g.style.filter = at === i ? 'drop-shadow(0 0 3px #7cc4ff)' : ''; g.querySelectorAll('path').forEach(function (p) { p.setAttribute('stroke', at === i ? '#7cc4ff' : '#c9d3dc'); if (p.getAttribute('fill') !== 'none') p.setAttribute('fill', at === i ? '#7cc4ff' : '#c9d3dc'); }); });
-      back.disabled = false; next.textContent = at === arrows.length - 1 ? 'Restart' : 'Next';
+      next.textContent = at === arrows.length - 1 ? 'Restart' : 'Next';
       if (at < 0) { now.textContent = 'All steps shown'; return; }
       var g = arrows[at], line = g.querySelector('path'), box2 = line.getBBox(), y = Number(g.dataset.y), travels = g.dataset.travels;
-      now.innerHTML = 'Step ' + g.dataset.arrow + (travels ? ' &middot; <b>' + travels.replace(/</g, '&lt;') + '</b> travels' : '');
+      now.replaceChildren('Step ' + g.dataset.arrow);
+      if (travels) { var strong = document.createElement('b'); strong.textContent = travels; now.append(' \u00b7 ', strong, ' travels'); }
       if (travels) { var t = document.createElementNS(NS, 'text'); t.setAttribute('x', box2.x + box2.width / 2); t.setAttribute('y', y + 18); t.setAttribute('text-anchor', 'middle'); t.setAttribute('fill', '#e0a63a'); t.setAttribute('font-size', '12'); t.setAttribute('font-weight', '600'); t.setAttribute('stroke', '#10161c'); t.setAttribute('stroke-width', '4'); t.setAttribute('paint-order', 'stroke'); t.textContent = '\u21e2 ' + travels; dyn.appendChild(t); }
       if (!still) {
-        var dot = document.createElementNS(NS, 'circle'), m = document.createElementNS(NS, 'animateMotion'), d = line.getAttribute('d'), x1 = Number(g.querySelector('circle').getAttribute('cx')), end = box2.x + box2.width, from = box2.x;
+        var dot = document.createElementNS(NS, 'circle'), m = document.createElementNS(NS, 'animateMotion'), x1 = Number(g.querySelector('circle').getAttribute('cx')), end = box2.x + box2.width, from = box2.x;
         dot.setAttribute('r', '5'); dot.setAttribute('fill', '#e0a63a');
         var rightwards = x1 <= box2.x + 12; m.setAttribute('dur', '1.4s'); m.setAttribute('repeatCount', 'indefinite');
         m.setAttribute('path', rightwards ? 'M' + from + ' ' + y + 'H' + end : 'M' + end + ' ' + y + 'H' + from);
@@ -142,7 +143,7 @@ STATES_JS = """<script>
     bar.className = 'replay states'; now.className = 'now';
     box.appendChild(bar); box.appendChild(now);
     function paint() {
-      states.forEach(function (g) { var on = g.dataset.state === at; g.style.filter = on ? 'drop-shadow(0 0 4px #7cc4ff)' : ''; g.style.opacity = on ? 1 : 0.75; g.querySelectorAll('rect').forEach(function (r) { r.setAttribute('stroke', on ? '#7cc4ff' : ''); r.setAttribute('stroke-width', on ? 2.4 : 1.2); }); });
+      states.forEach(function (g) { var on = g.dataset.state === at; g.style.filter = on ? 'drop-shadow(0 0 4px #7cc4ff)' : ''; g.style.opacity = on ? 1 : 0.75; g.querySelectorAll('rect').forEach(function (r) { if (!r.dataset.stroke) r.dataset.stroke = r.getAttribute('stroke') || '#c9d3dc'; r.setAttribute('stroke', on ? '#7cc4ff' : r.dataset.stroke); r.setAttribute('stroke-width', on ? 2.4 : 1.2); }); });
       moves.forEach(function (g) { var can = g.dataset.from === at, was = g === last; g.style.opacity = can || was ? 1 : 0.3; g.querySelectorAll('[data-line]').forEach(function (p) { p.setAttribute('stroke', was ? '#e0a63a' : can ? '#7cc4ff' : '#c9d3dc'); p.setAttribute('stroke-width', was || can ? 2.4 : 1.7); }); });
       bar.replaceChildren();
       moves.filter(function (g) { return g.dataset.from === at; }).forEach(function (g) {

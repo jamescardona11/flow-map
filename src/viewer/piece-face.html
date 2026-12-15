@@ -1,7 +1,7 @@
 <!-- How a piece of a map of pieces looks, for every view that draws one. It is placed in the page before the viewer's script (map-page.ts), so the atlas (viewer.html) and the story (story-reader.html)
      read the same icons, the same types and the same choice of look instead of each one keeping its own:
      - the icons (Material Symbols) and the icon a type of piece has when it names none, with `typeIcon`;
-     - the look the reader chose, `faceMode`: `auto` (the atlas shows icons when it is seen far away and boxes when it is close; the story shows icons), `icons` (every piece is its icon and its name, in both
+     - the look the reader chose, `faceMode`: `auto` (the atlas shows small boxes with the icon when it is seen far away and full cards when it is close; the story shows icons), `icons` (every piece is its icon and its name, in both
        views) or `boxes` (every piece is a box with its name and its first line, in both views). The choice is kept in the browser and the control for it is `#faceGroup`;
      - what the story needs to draw a piece in either look: the measures of its grid and the content of its box.
      The functions that draw are in the views; what only one view needs is not here. -->
