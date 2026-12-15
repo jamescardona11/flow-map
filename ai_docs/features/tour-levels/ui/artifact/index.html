@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><title>Tour y diagramas internos: propuesta</title>
+<html lang="en"><head><meta charset="utf-8"><title>The tour and the diagrams inside a piece: proposal</title>
 <style>
 :root{--bg:#0a0d11;--panel:#12161b;--panel2:#171c22;--line:#2a323c;--fg:#e6edf3;--muted:#8792a0;--accent:#7cc4ff;--amber:#e0a63a;--fail:#ff9c9c;--ok:#7be0a6;--mono:ui-monospace,"SF Mono",Menlo,monospace}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
@@ -36,21 +36,21 @@ select{font:inherit;color:var(--fg);background:var(--panel2);border:1px solid va
 ul{margin:6px 0 6px 18px;padding:0;color:var(--muted)}
 .sm{font-size:12.5px}
 </style></head><body><main>
-<div class="tag">Propuesta · se puede tocar todo</div>
-<h1>Un Tour que cuenta qué viaja y adónde, y diagramas internos que se mueven</h1>
-<p>Los datos de los ejemplos son los del mapa de evals (los pasos, lo que viaja, la fuente y la tabla de decisión). Cada demo usa el mismo reproductor: ahí está la idea, <b>un solo componente en distintas escalas</b>.</p>
+<div class="tag">Proposal · everything can be touched</div>
+<h1>A tour that tells what travels and where, and inner diagrams that move</h1>
+<p>The data of the examples is the one of the evals map (the steps, what travels, the source and the decision table). Every demo uses the same player: that is the idea, <b>one component at different scales</b>.</p>
 
-<h2>A · El Tour</h2>
-<h3>A1 · La tarjeta de hoy frente a la propuesta</h3>
+<h2>A · The tour</h2>
+<h3>A1 · The card of today against the proposal</h3>
 <div class="grid2">
- <div class="box card"><div class="cap">Hoy</div>
+ <div class="box card"><div class="cap">Today</div>
   <div class="dots" id="dotsToday"></div>
   <h4 style="margin-top:8px">The run is handed to a durable worker</h4>
   <p>The BFF starts a Restate workflow and answers 202 without waiting. The run continues even if the pod restarts, because the work does not live in it.</p>
   <div class="btns"><button>← Back</button><button class="pri">Next →</button><span class="sp"></span><button>Open piece</button><button>Close</button></div>
-  <p class="sm" style="margin-top:12px">Solo título y nota. No dice qué piezas hablan, qué viaja, de dónde sale ni dónde falla. La flecha del mapa es lo único que lo sugiere.</p>
+  <p class="sm" style="margin-top:12px">Only a title and a note. It does not say which pieces talk, what travels, where it comes from or where it fails. The arrow on the map is the only thing that hints at it.</p>
  </div>
- <div class="box card"><div class="cap">Propuesta</div>
+ <div class="box card"><div class="cap">Proposal</div>
   <div class="dots" id="dotsNew"></div>
   <div class="route" style="margin-top:8px"><span class="node" id="nA"></span><span class="arrow">⟶</span><span class="node" id="nB"></span></div>
   <h4>The run is handed to a durable worker</h4>
@@ -60,53 +60,53 @@ ul{margin:6px 0 6px 18px;padding:0;color:var(--muted)}
   <div class="btns"><button>← Back</button><button class="pri">Next →</button><span class="sp"></span><button>Inside ▸</button><button>Open piece</button></div>
  </div>
 </div>
-<p class="sm">Todo lo nuevo sale de campos que ya existen en el paso: <code>from</code> y <code>piece</code> (la ruta), <code>travels</code>, <code>code</code>, <code>fails</code> y <code>note</code>. «Inside ▸» solo aparece si la pieza tiene <code>inside</code> (parte B).</p>
+<p class="sm">Everything new comes from fields the step already has: <code>from</code> and <code>piece</code> (the route), <code>travels</code>, <code>code</code>, <code>fails</code> and <code>note</code>. «Inside ▸» only shows when the piece has <code>inside</code> (part B).</p>
 
-<h3>A2 · «¿Qué va primero?» Tres jerarquías para la misma tarjeta</h3>
-<p>Una tarjeta no cabe con todo en el mismo peso: hay que elegir qué se lee primero. Estas son las tres opciones, con el mismo paso.</p>
+<h3>A2 · «What goes first?» Three hierarchies for the same card</h3>
+<p>A card cannot hold everything at the same weight: something has to be read first. These are the three options, with the same step.</p>
 <div class="grid3">
- <div class="box card opt"><span class="pick">Mi recomendación</span><div class="cap">1 · La ruta primero</div>
+ <div class="box card opt"><span class="pick">My recommendation</span><div class="cap">1 · The route first</div>
   <div class="route"><span class="node" data-i="bff"></span><span class="arrow">⟶</span><span class="node" data-i="worker"></span></div>
   <h4>The run is handed to a durable worker</h4><div><span class="chip amber">⇢ run id</span></div>
-  <p class="sm" style="margin-top:8px">Se lee «quién habla con quién». El título y lo que viaja son el detalle.</p></div>
- <div class="box card opt"><div class="cap">2 · Lo que viaja primero</div>
+  <p class="sm" style="margin-top:8px">It reads as «who talks to whom». The title and what travels are the detail.</p></div>
+ <div class="box card opt"><div class="cap">2 · What travels first</div>
   <div style="font:700 24px var(--mono);color:var(--amber);margin:2px 0 4px">run id</div>
   <div class="sm" style="color:var(--muted);margin-bottom:6px">backofficebff → Restate worker</div>
   <h4 style="font-size:15px">The run is handed to a durable worker</h4>
-  <p class="sm">Se lee «qué dato se mueve». Funciona para un flujo de datos. En un flujo de control sin payload queda vacío.</p></div>
- <div class="box card opt"><div class="cap">3 · Dónde falla primero</div>
+  <p class="sm">It reads as «which data moves». It works for a data flow. In a control flow with no payload it stays empty.</p></div>
+ <div class="box card opt"><div class="cap">3 · Where it fails first</div>
   <div class="fail"><b>Fails here</b><br>An undeclared metric only warns<br><small>verified · step 11</small></div>
   <h4 style="font-size:15px;margin-top:10px">The row is stored and the run closes</h4>
   <div class="route"><span class="node" data-i="exp"></span><span class="arrow">⟶</span><span class="node" data-i="dl"></span></div>
-  <p class="sm">Se lee «aquí hay un problema». Útil para un tour de riesgos, pero ruidoso si casi ningún paso falla.</p></div>
+  <p class="sm">It reads as «there is a problem here». Useful for a tour of risks, but noisy if almost no step fails.</p></div>
 </div>
-<p class="sm">Se pueden combinar: la ruta siempre arriba y, si el paso falla, la franja roja sustituye al chip.</p>
+<p class="sm">They can be combined: the route always on top and, when the step fails, the red band takes the place of the chip.</p>
 
-<h3>A3 · El Tour en marcha (pulsa Next, o un punto)</h3>
-<p>El paso actual recorre la flecha con un punto; los pasos contados quedan encendidos; la tarjeta cambia con el paso. Al final, el último paso falla y muestra la franja roja.</p>
+<h3>A3 · The tour running (press Next, or a dot)</h3>
+<p>The step of now runs along the arrow with a dot; the steps already told stay lit; the card changes with the step. At the end, the last step fails and shows the red band.</p>
 <div id="tourDemo"></div>
 
-<h2>B · Los diagramas internos, interactivos</h2>
-<p>Hoy son Mermaid a mano pintado como SVG: no se pueden ver funcionar. Los tres tipos que el build ya genera desde datos (secuencia, estados y tabla de decisión) tienen todo lo necesario para animarse. Pruébalos.</p>
+<h2>B · The diagrams inside a piece, interactive</h2>
+<p>Today they are hand-made Mermaid painted as SVG: they cannot be seen working. The three kinds that the build already generates from data (sequence, states and decision table) have everything they need to move. Try them.</p>
 
-<h3>B1 · Secuencia que se reproduce, con el dato que va en cada flecha</h3>
+<h3>B1 · A sequence that plays, with the data that goes on each arrow</h3>
 <div id="seqDemo"></div>
 
-<h3>B2 · Estados: lanza eventos y mira por dónde pasa el run</h3>
+<h3>B2 · States: throw events and watch where the run goes</h3>
 <div id="stateDemo"></div>
 
-<h3>B3 · Tabla de decisión: elige las condiciones y se enciende la fila que aplica</h3>
+<h3>B3 · Decision table: choose the conditions and the row that applies lights up</h3>
 <div id="tableDemo"></div>
 
-<h3>B4 · «Inside»: un mapa dentro del mapa</h3>
-<p>La pieza <b>Experiment</b> tiene un interior. Se abre desde el Tour («Inside ▸») o desde la pieza, con la ruta arriba para volver. Es el mismo reproductor de A3 con otros datos.</p>
+<h3>B4 · «Inside»: a map inside the map</h3>
+<p>The piece <b>Experiment</b> has an inside. It opens from the tour («Inside ▸») or from the piece, with the route on top to go back. It is the same player as A3 with other data.</p>
 <div id="insideDemo"></div>
 
-<h2>Qué cuesta y qué decide cada cosa</h2>
+<h2>What each thing costs and decides</h2>
 <ul>
- <li><b>Tarjeta nueva del Tour:</b> casi solo la app; los datos ya están. Se comparte con el Story.</li>
- <li><b>Reproducir secuencia, estados y tabla:</b> la app; los datos ya son datos. Los Mermaid a mano siguen estáticos hasta reescribirlos.</li>
- <li><b>Inside:</b> cambia el formato que comparten la skill y la app (ADR 0001), pide validación en <code>--check</code> y cuesta autoría: una historia por interior, con evidencia de código. Propongo tope de 2 niveles y solo en piezas con profundidad declarada.</li>
+ <li><b>New card of the tour:</b> almost only the app; the data is already there. It is shared with the story.</li>
+ <li><b>Playing the sequence, the states and the table:</b> the app; the data is already data. The hand-made Mermaid stays static until it is rewritten.</li>
+ <li><b>Inside:</b> changes the format that the skill and the app share (ADR 0001), asks for validation in <code>--check</code> and costs authoring: one story for each inside, with evidence from the code. I propose a limit of 2 levels and only on pieces with declared depth.</li>
 </ul>
 </main>
 <script>
@@ -189,8 +189,8 @@ FlowPlayer($('#tourDemo'), MAIN);
     dyn.replaceChildren(); msgs.forEach((m, k) => { const col = k === at ? '#7cc4ff' : k < at ? '#5b7a99' : '#3a4450'; m.ln.setAttribute('stroke', col); m.tx.setAttribute('fill', k === at ? '#e6edf3' : k < at ? '#9fb2c6' : '#5b6672'); m.ln.setAttribute('stroke-width', k === at ? 2.6 : 1.8); });
     const m = msgs[at]; const dot = se('circle', { r: 5.5, fill: '#e0a63a' }); dot.append(se('animateMotion', { dur: '1.4s', repeatCount: 'indefinite', path: `M${m.x1},${m.y} L${m.x2},${m.y}` })); dyn.append(dot);
     const t = se('text', { x: (m.x1 + m.x2) / 2, y: m.y + 17, 'text-anchor': 'middle', fill: '#e0a63a', 'font-size': 12, 'font-family': 'ui-monospace,Menlo,monospace', 'font-weight': 600, class: 'halo' }); t.textContent = '⇢ ' + M[at].pay; dyn.append(t);
-    flight.innerHTML = `<b style="color:var(--fg)">En vuelo ahora:</b> <span class="chip amber">${M[at].pay}</span> &nbsp; de <b>${N[M[at].f][1]}</b> a <b>${N[M[at].t][1]}</b>`;
-    prev.disabled = at === 0; next.textContent = at === M.length - 1 ? 'Reiniciar ↺' : 'Next →';
+    flight.innerHTML = `<b style="color:var(--fg)">In flight now:</b> <span class="chip amber">${M[at].pay}</span> &nbsp; from <b>${N[M[at].f][1]}</b> to <b>${N[M[at].t][1]}</b>`;
+    prev.disabled = at === 0; next.textContent = at === M.length - 1 ? 'Restart ↺' : 'Next →';
   }
   prev.onclick = () => { at--; paint(); }; next.onclick = () => { at = at === M.length - 1 ? 0 : at + 1; paint(); };
   play.onclick = () => { if (timer) { clearInterval(timer); timer = null; play.textContent = '▶ Play'; return; } play.textContent = '❚❚ Pause'; timer = setInterval(() => { at = (at + 1) % M.length; paint(); }, 1700); };
@@ -209,9 +209,9 @@ FlowPlayer($('#tourDemo'), MAIN);
   function paint() {
     Object.entries(rects).forEach(([n, r]) => { r.setAttribute('stroke', n === cur ? (n === 'failed' ? '#ff9c9c' : '#7cc4ff') : '#2a323c'); r.setAttribute('stroke-width', n === cur ? 3 : 1.6); r.setAttribute('fill', n === cur ? (n === 'failed' ? '#2a1816' : '#10202e') : '#12161b'); });
     T.forEach((t, i) => { const can = t.f === cur, was = last === i; lines[i].setAttribute('stroke', was ? '#e0a63a' : can ? '#7cc4ff' : '#2f3842'); lines[i].setAttribute('stroke-width', was ? 3 : can ? 2.2 : 1.4); labels[i].setAttribute('fill', can ? '#cfe6fa' : was ? '#e0a63a' : '#5b6672'); });
-    bar.replaceChildren(el('span', 'sm', 'Eventos posibles desde <b style="color:var(--fg)">' + cur + '</b>:')); T.forEach((t, i) => { if (t.f !== cur) return; const b = el('button', t.t === 'failed' ? '' : 'pri', t.on + ' → ' + t.t); b.onclick = () => { cur = t.t; last = i; paint(); }; bar.append(b); });
-    const rs = el('button', '', '↺ reiniciar'); rs.onclick = () => { cur = 'queued'; last = null; paint(); }; bar.append(el('span', 'sp'), rs);
-    note.innerHTML = last == null ? 'Estado inicial: <b>queued</b>. Solo se ofrecen los eventos que existen desde el estado actual.' : `Última transición: <span class="chip amber">${T[last].f} → ${T[last].t}</span> por «${T[last].on}»`;
+    bar.replaceChildren(el('span', 'sm', 'Events possible from <b style="color:var(--fg)">' + cur + '</b>:')); T.forEach((t, i) => { if (t.f !== cur) return; const b = el('button', t.t === 'failed' ? '' : 'pri', t.on + ' → ' + t.t); b.onclick = () => { cur = t.t; last = i; paint(); }; bar.append(b); });
+    const rs = el('button', '', '↺ restart'); rs.onclick = () => { cur = 'queued'; last = null; paint(); }; bar.append(el('span', 'sp'), rs);
+    note.innerHTML = last == null ? 'First state: <b>queued</b>. Only the events that exist from the current state are offered.' : `Last transition: <span class="chip amber">${T[last].f} → ${T[last].t}</span> because «${T[last].on}»`;
   }
   paint();
 })();
@@ -220,7 +220,7 @@ FlowPlayer($('#tourDemo'), MAIN);
 (function () {
   const root = $('#tableDemo'); const wrap = el('div', 'box'); root.append(wrap);
   const rows = [{ a: 'yes', b: 'yes', res: 'The metric is scored and the dataset list offers it.', ev: 'read' }, { a: 'yes', b: 'no', res: 'The metric is scored and stored, but the dataset list does not offer it.', ev: 'read' }, { a: 'no', b: 'any', res: 'The run ends well. Only a log warning remains and the dataset list does not offer the metric.', ev: 'verified' }];
-  wrap.innerHTML = `<div class="cap">¿Qué pasa cuando un evaluador emite una métrica?</div><div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label class="sm">El evaluador la declaró <select id="ca"><option>yes</option><option>no</option></select></label><label class="sm">El dataset la ofrece <select id="cb"><option>yes</option><option>no</option></select></label></div>
+  wrap.innerHTML = `<div class="cap">What happens when an evaluator emits a metric?</div><div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label class="sm">The evaluator declared it <select id="ca"><option>yes</option><option>no</option></select></label><label class="sm">The dataset offers it <select id="cb"><option>yes</option><option>no</option></select></label></div>
   <table class="table"><thead><tr><th>Declared by the evaluator</th><th>Offered by the dataset</th><th>Result</th><th>Evidence</th></tr></thead><tbody></tbody></table>`;
   const tb = wrap.querySelector('tbody'); rows.forEach(r => tb.append(el('tr', '', `<td>${r.a}</td><td>${r.b}</td><td>${r.res}</td><td><span class="chip">${r.ev}</span></td>`)));
   const run = () => { const a = $('#ca').value, b = $('#cb').value; const hit = rows.findIndex(r => r.a === a && (r.b === b || r.b === 'any')); [...tb.children].forEach((tr, i) => tr.classList.toggle('hit', i === hit)); };
@@ -242,6 +242,6 @@ function openInside() {
   const root = $('#insideDemo'); root.innerHTML = `<div class="crumb"><span style="cursor:pointer;color:var(--accent)" id="up">Atlas</span> › <b>Experiment</b> <span class="chip" style="margin-left:8px">inside · 5 pieces</span></div><div id="insideBody"></div>`;
   $('#up').onclick = closeInside; FlowPlayer($('#insideBody'), INSIDE);
 }
-function closeInside() { $('#insideDemo').innerHTML = `<div class="box"><div class="crumb"><b>Atlas</b></div><p class="sm">Este es el nivel de arriba. En el Tour de A3 llega al paso 4 y pulsa <b>Inside ▸ Experiment</b>, o pulsa aquí:</p><div class="btns"><button class="pri" id="openIn">Abrir el interior de Experiment ▸</button></div></div>`; $('#openIn').onclick = openInside; }
+function closeInside() { $('#insideDemo').innerHTML = `<div class="box"><div class="crumb"><b>Atlas</b></div><p class="sm">This is the level above. In the tour of A3 reach step 4 and press <b>Inside ▸ Experiment</b>, or press here:</p><div class="btns"><button class="pri" id="openIn">Open the inside of Experiment ▸</button></div></div>`; $('#openIn').onclick = openInside; }
 closeInside();
 </script></body></html>
